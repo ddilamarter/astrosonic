@@ -1,0 +1,2977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AstroSonic Prototype V0.45 (Cosmic Reverb Chamber Master)</title>
+    <style>
+        :root {
+            /* Theme 1: Deep Space (Default) */
+            --bg-color: #0d0f12;
+            --panel-bg: #1a1d24;
+            --accent: #00e5ff;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            --border: #2d3748;
+            color-scheme: dark;
+        }
+
+        body[data-theme="martian"] {
+            --bg-color: #120908;
+            --panel-bg: #241412;
+            --accent: #ff4a22;
+            --text-main: #f0e6e2;
+            --text-muted: #b89f94;
+            --border: #482a25;
+            color-scheme: dark;
+        }
+
+        body[data-theme="nebula"] {
+            --bg-color: #0a0614;
+            --panel-bg: #171029;
+            --accent: #d926ff;
+            --text-main: #ebe2f0;
+            --text-muted: #a494b8;
+            --border: #3b2861;
+            color-scheme: dark;
+        }
+
+        body[data-theme="orbital"] {
+            --bg-color: #f1f5f9;       
+            --panel-bg: #ffffff;       
+            --accent: #0284c7;         
+            --text-main: #0f172a;      
+            --text-muted: #64748b;     
+            --border: #cbd5e1;
+            color-scheme: light;
+        }
+
+        body[data-theme="monolith"] {
+            --bg-color: #000000;
+            --panel-bg: #000000;
+            --accent: #ffffff;
+            --text-main: #ffffff;
+            --text-muted: #666666;
+            --border: #333333;
+            color-scheme: dark;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+            transition: background-color 0.3s, color 0.3s;
+        }
+        
+        /* Minimal Header */
+        .app-header {
+            background-color: rgba(0,0,0,0.5); 
+            border-bottom: 1px solid var(--border);
+            padding: 14px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        
+        body[data-theme="orbital"] .app-header { background-color: #0f172a; }
+        body[data-theme="orbital"] .settings-link { color: #cbd5e1; }
+        body[data-theme="orbital"] .settings-link:hover { color: #fff; }
+
+        .logo { font-weight: 800; font-size: 1.2rem; letter-spacing: 2px; color: var(--accent); transition: color 0.3s;}
+        .user-menu { display: flex; align-items: center; gap: 20px; position: relative; }
+        
+        .ableton-link { 
+            font-size: 0.85rem; 
+            color: var(--accent); 
+            font-weight: 600; 
+            cursor: pointer; 
+            display: flex; 
+            align-items: center; 
+            gap: 6px; 
+            background: rgba(128, 128, 128, 0.1); 
+            padding: 6px 12px; 
+            border-radius: 4px; 
+            border: 1px solid var(--accent); 
+            transition: 0.2s;
+            user-select: none;
+        }
+        .ableton-link:hover { background: var(--accent); color: var(--bg-color); }
+        .ableton-link.active {
+            background: var(--accent);
+            color: var(--bg-color);
+            box-shadow: 0 0 10px var(--accent);
+        }
+        
+        .settings-link { font-size: 0.85rem; color: var(--text-muted); cursor: pointer; transition: 0.2s; }
+        .settings-link:hover { color: var(--text-main); }
+        .avatar { width: 32px; height: 32px; background: var(--border); border-radius: 50%; color: var(--text-main); text-align: center; line-height: 32px; font-weight: 600; font-size: 0.85rem; cursor: pointer; border: 2px solid transparent; transition: 0.2s; }
+        .avatar:hover { border-color: var(--accent); }
+        
+        /* Settings Modal */
+        .settings-modal {
+            display: none; position: absolute; top: 40px; right: 40px;
+            background: var(--panel-bg); border: 1px solid var(--border);
+            padding: 20px; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            width: 200px; z-index: 100;
+        }
+        .settings-modal h3 { margin-top: 0; font-size: 1rem; color: var(--text-main); border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 15px; }
+        .theme-btn {
+            display: block; width: 100%; padding: 10px; margin-bottom: 10px;
+            background: rgba(128,128,128,0.1); border: 1px solid var(--border);
+            color: var(--text-muted); border-radius: 4px; cursor: pointer;
+            text-align: left; transition: 0.2s; font-size: 0.85rem;
+        }
+        .theme-btn:hover { border-color: var(--accent); color: var(--text-main); }
+        
+        /* 3-Column Main Layout */
+        .main-container { display: flex; flex: 1; overflow: hidden; }
+        
+        /* Column 1: Library */
+        .col-left {
+            width: 300px; background-color: var(--panel-bg);
+            border-right: 1px solid var(--border); padding: 20px 15px 20px 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        
+        .search-bar {
+            background: rgba(128,128,128,0.1);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 10px;
+            border-radius: 6px;
+            width: 100%;
+            box-sizing: border-box;
+            margin-bottom: 15px;
+            font-size: 0.9rem;
+        }
+        .search-bar::placeholder { color: var(--text-muted); }
+
+        details.dataset-group { margin-bottom: 14px; }
+        summary.dataset-category { 
+            font-weight: 700; color: var(--text-muted); text-transform: uppercase; 
+            font-size: 0.72rem; cursor: pointer; padding: 6px 0; list-style: none; 
+            display: flex; align-items: center; justify-content: space-between;
+            letter-spacing: 0.6px;
+        }
+        summary.dataset-category::-webkit-details-marker { display: none; }
+        summary.dataset-category::after { content: "▼"; font-size: 0.6rem; transition: transform 0.2s;}
+        details[open] summary.dataset-category::after { transform: rotate(180deg); }
+
+        .dataset-item {
+            padding: 10px 12px; background: rgba(128,128,128,0.05);
+            border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+            margin-bottom: 6px; margin-top: 4px; transition: 0.2s;
+        }
+        .dataset-item:hover { border-color: var(--text-muted); }
+        .dataset-item.active { border-color: var(--accent); background: rgba(128,128,128,0.14); }
+        .dataset-title { font-weight: 600; font-size: 0.88rem; }
+        .dataset-desc { font-size: 0.72rem; color: var(--text-muted); margin-top: 3px; line-height: 1.3;}
+
+        /* Column 2: Workspace with Pinned Monitor Deck */
+        .col-center {
+            flex: 1; 
+            padding: 20px 30px; 
+            display: flex; 
+            flex-direction: column; 
+            gap: 16px; 
+            overflow: hidden; 
+            box-sizing: border-box;
+        }
+
+        /* Pinned Visualizer Deck */
+        .visualizer-deck {
+            flex-shrink: 0;
+            background: rgba(128,128,128,0.05);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.25);
+            transition: border-color 0.3s;
+        }
+
+        .deck-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .deck-title-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .visualizer-label {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin: 0;
+        }
+
+        .visualizer-label span { color: var(--accent); }
+
+        .blurb-toggle-btn {
+            background: rgba(128,128,128,0.12);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            border-radius: 4px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 3px 8px;
+            cursor: pointer;
+            transition: 0.2s;
+            user-select: none;
+        }
+        .blurb-toggle-btn:hover {
+            color: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .deck-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .audio-status-badge {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .play-btn {
+            background: var(--accent);
+            color: var(--bg-color);
+            border: none;
+            font-weight: 700;
+            padding: 7px 18px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.88rem;
+            margin: 0;
+            white-space: nowrap;
+            transition: 0.2s;
+        }
+        .play-btn:hover { filter: brightness(1.2); }
+
+        .nerd-blurb {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.45;
+            padding: 8px 12px;
+            background: rgba(0,0,0,0.3);
+            border-left: 3px solid var(--accent);
+            border-radius: 0 4px 4px 0;
+            margin: 0;
+            display: none;
+        }
+        .nerd-blurb.show { display: block; }
+
+        #waveformCanvas {
+            width: 100%;
+            height: 75px;
+            background: rgba(0,0,0,0.85);
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            display: block;
+            cursor: pointer;
+        }
+
+        /* Scrollable Pane for Parameter Cards */
+        .cards-scroll-container {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            padding-right: 6px;
+        }
+
+        /* Column 3: Output & Global */
+        .col-right {
+            width: 320px; background-color: var(--panel-bg);
+            border-left: 1px solid var(--border); padding: 30px 20px;
+            display: flex; flex-direction: column; gap: 20px; overflow-y: auto;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+
+        /* Shared UI Elements */
+        .section-box {
+            background: rgba(128,128,128,0.05); border: 1px solid var(--border);
+            border-radius: 8px; padding: 22px;
+            transition: border-color 0.3s;
+        }
+        h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--text-main);}
+        .section-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; margin-top: -5px; margin-bottom: 15px;}
+        
+        .mapping-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .param-card {
+            display: flex; flex-direction: column; align-items: stretch; gap: 8px; 
+            background: rgba(128,128,128,0.1); padding: 14px 16px; border-radius: 6px; 
+            border: 1px solid var(--border); transition: 0.2s;
+        }
+        .param-card:hover { border-color: var(--accent); }
+        .param-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+        .param-title-group { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+        .param-title { font-weight: 600; font-size: 0.95rem; color: var(--text-main); }
+        .param-desc { font-size: 0.75rem; color: var(--text-muted); margin-left: 24px; line-height: 1.3;}
+        input[type="checkbox"] { accent-color: var(--accent); transform: scale(1.1); margin:0; cursor: pointer;}
+        
+        /* Expandable Drawer Styles */
+        .param-drawer {
+            display: none;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 10px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border);
+        }
+        .param-drawer.open { display: flex; }
+        
+        .slider-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .slider-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+        .slider-meta span.val-badge {
+            color: var(--accent);
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        input[type="range"] {
+            accent-color: var(--accent);
+            width: 100%;
+            height: 4px;
+            background: var(--border);
+            border-radius: 2px;
+            cursor: pointer;
+            margin: 4px 0;
+        }
+
+        .eq-container { display: flex; justify-content: space-between; margin-top: 10px; padding: 0 10px;}
+        .eq-band { display: flex; flex-direction: column; align-items: center; gap: 8px;}
+        .eq-band input[type="range"] {
+            -webkit-appearance: slider-vertical;
+            writing-mode: bt-lr;
+            width: 20px; height: 90px; margin: 0;
+        }
+        .eq-band span { font-size: 0.65rem; color: var(--text-muted); font-weight: bold;}
+
+        .param-card-header .tooltip-hint .tooltip-text {
+            left: auto;
+            right: -20px;
+            transform: none;
+        }
+        .param-card-header .tooltip-hint .tooltip-text::after {
+            left: auto;
+            right: 22px;
+            margin-left: 0;
+        }
+
+        /* Form Controls */
+        select, input[type="number"] {
+            background-color: rgba(128, 128, 128, 0.12);
+            color: var(--text-main);
+            border: 1px solid var(--border);
+            padding: 8px 30px 8px 10px;
+            border-radius: 4px;
+            width: 100%;
+            box-sizing: border-box;
+            font-size: 0.85rem;
+            cursor: pointer;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        select:focus, select:hover, input[type="number"]:focus, input[type="number"]:hover {
+            border-color: var(--accent);
+        }
+        select option {
+            background-color: var(--panel-bg);
+            color: var(--text-main);
+        }
+
+        /* Tooltip Hint */
+        .tooltip-hint {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            cursor: help;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .tooltip-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: rgba(128, 128, 128, 0.2);
+            color: var(--accent);
+            font-size: 0.65rem;
+            font-weight: 700;
+            transition: 0.2s;
+            line-height: 1;
+        }
+        .tooltip-hint:hover .tooltip-icon, .tooltip-hint:focus .tooltip-icon {
+            background: var(--accent);
+            color: var(--bg-color);
+        }
+        .tooltip-text {
+            visibility: hidden;
+            opacity: 0;
+            width: 220px;
+            background-color: var(--panel-bg);
+            color: var(--text-main);
+            text-align: left;
+            border-radius: 6px;
+            padding: 8px 12px;
+            position: absolute;
+            z-index: 100;
+            bottom: 140%;
+            font-size: 0.74rem;
+            line-height: 1.35;
+            border: 1px solid var(--accent);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            transition: opacity 0.2s, visibility 0.2s;
+            pointer-events: none;
+            font-weight: normal;
+        }
+        .tooltip-text::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            border-width: 5px;
+            border-style: solid;
+            border-color: var(--accent) transparent transparent transparent;
+        }
+        .tooltip-hint:hover .tooltip-text, .tooltip-hint:focus .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* Export Tools */
+        .sync-box { border: 1px solid var(--accent); padding: 18px; border-radius: 8px; margin-bottom: 0px; transition: border-color 0.3s;}
+        
+        .btn-export {
+            width: 100%; padding: 15px; border: 1px solid var(--accent);
+            background: transparent; color: var(--accent); font-weight: 600;
+            border-radius: 6px; cursor: pointer; transition: 0.2s; text-align: left;
+            margin-bottom: 12px;
+        }
+        .btn-export:hover { background: var(--accent); color: var(--bg-color); }
+        .btn-primary { background: var(--accent); color: var(--bg-color); border-color: transparent;}
+        
+        body[data-theme="orbital"] .play-btn, body[data-theme="orbital"] .btn-primary,
+        body[data-theme="monolith"] .play-btn, body[data-theme="monolith"] .btn-primary { color: #fff; }
+        body[data-theme="orbital"] .btn-export:hover, body[data-theme="monolith"] .btn-export:hover { color: #fff; }
+    </style>
+</head>
+<body>
+
+    <!-- HEADER -->
+    <div class="app-header">
+        <div class="logo">🪐 ASTROSONIC <span style="font-size: 0.6rem; color: var(--text-main); font-weight: normal;">V0.45</span></div>
+        <div class="user-menu">
+            <div class="ableton-link" id="abletonLinkBtn">🔗 LINK</div>
+            <div class="settings-link" id="settingsToggle">⚙️ Settings</div>
+            
+            <div class="settings-modal" id="settingsModal">
+                <h3>Interface Theme</h3>
+                <button class="theme-btn" data-theme="default">🔵 Deep Space (Cyan)</button>
+                <button class="theme-btn" data-theme="martian">🔴 Martian Rust (Orange)</button>
+                <button class="theme-btn" data-theme="nebula">🟣 Nebula Void (Magenta)</button>
+                <button class="theme-btn" data-theme="orbital">⚪ Orbital Lab (Cerulean)</button>
+                <button class="theme-btn" data-theme="monolith">⚫ Monolith (Minimal)</button>
+            </div>
+            <div class="avatar" title="Profile">DD</div>
+        </div>
+    </div>
+
+    <!-- 3-COLUMN WORKSPACE -->
+    <div class="main-container">
+        
+        <!-- COLUMN 1: DATA LIBRARY -->
+        <div class="col-left">
+            <input type="text" id="librarySearch" class="search-bar" placeholder="🔍 Search 16 celestial datasets...">
+            <div id="libraryContainer" style="overflow-y: auto; flex: 1; padding-right: 5px;">
+                
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Solar Dynamics (SDO)</summary>
+                    <div class="dataset-item active" data-type="sdo-quiet">
+                        <div class="dataset-title">Quiet Sun Convection</div>
+                        <div class="dataset-desc">14 days of magnetic bubbling. Evolving ambient pads.</div>
+                    </div>
+                    <div class="dataset-item" data-type="sdo-flare">
+                        <div class="dataset-title">X-Class Flare (2017)</div>
+                        <div class="dataset-desc">Extreme x-ray flux. Aggressive transient modulations.</div>
+                    </div>
+                    <div class="dataset-item" data-type="sdo-cme">
+                        <div class="dataset-title">CME Shockwave</div>
+                        <div class="dataset-desc">Coronal mass ejection. Supersonic plasma rumble.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Pulsars & Magnetars</summary>
+                    <div class="dataset-item" data-type="pulsar-vela">
+                        <div class="dataset-title">Vela Pulsar (PSR B0833-45)</div>
+                        <div class="dataset-desc">11 bursts/sec. Precise cosmic techno metronome.</div>
+                    </div>
+                    <div class="dataset-item" data-type="pulsar-crab">
+                        <div class="dataset-title">Crab Pulsar</div>
+                        <div class="dataset-desc">30 rotations/sec. Machine-gun transient roll.</div>
+                    </div>
+                    <div class="dataset-item" data-type="magnetar-sgr">
+                        <div class="dataset-title">SGR 1806-20 Starquake</div>
+                        <div class="dataset-desc">Ringing quasi-periodic crust oscillations (QPO).</div>
+                    </div>
+                </details>
+                
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Gravitational Waves (LIGO)</summary>
+                    <div class="dataset-item" data-type="ligo-chirp">
+                        <div class="dataset-title">LIGO GW150914</div>
+                        <div class="dataset-desc">Black hole merger. Classic upward sweeping chirp.</div>
+                    </div>
+                    <div class="dataset-item" data-type="ligo-neutron">
+                        <div class="dataset-title">LIGO GW170817</div>
+                        <div class="dataset-desc">Neutron star collision. Dense, high-frequency riser.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Exoplanet Photometry</summary>
+                    <div class="dataset-item" data-type="exo-trappist">
+                        <div class="dataset-title">TRAPPIST-1b Transit</div>
+                        <div class="dataset-desc">Wide U-shaped light dip. Ideal for rhythmic ducking.</div>
+                    </div>
+                    <div class="dataset-item" data-type="exo-kepler">
+                        <div class="dataset-title">Kepler-22b Transit</div>
+                        <div class="dataset-desc">Habitable zone transit with steep V-cut & noise.</div>
+                    </div>
+                    <div class="dataset-item" data-type="exo-wasp">
+                        <div class="dataset-title">WASP-12b Hot Jupiter</div>
+                        <div class="dataset-desc">Tidally distorted egg planet with phase-curve curve.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Primordial & Interstellar</summary>
+                    <div class="dataset-item" data-type="cmb-planck">
+                        <div class="dataset-title">Planck CMB Anisotropy</div>
+                        <div class="dataset-desc">Early universe acoustic peaks. Ethereal primordial hum.</div>
+                    </div>
+                    <div class="dataset-item" data-type="voyager-plasma">
+                        <div class="dataset-title">Voyager 1 Heliopause</div>
+                        <div class="dataset-desc">Interstellar plasma density whistling glissando.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Deep Cosmic Transients</summary>
+                    <div class="dataset-item" data-type="smbh-perseus">
+                        <div class="dataset-title">Perseus Cluster SMBH</div>
+                        <div class="dataset-desc">Acoustic pressure ripples. Infrasonic sub-bass drone.</div>
+                    </div>
+                    <div class="dataset-item" data-type="frb-repeater">
+                        <div class="dataset-title">FRB 121102 (Repeater)</div>
+                        <div class="dataset-desc">Fast Radio Burst with chromatic dispersion sweep.</div>
+                    </div>
+                    <div class="dataset-item" data-type="quasar-3c273">
+                        <div class="dataset-title">3C 273 Quasar Disk</div>
+                        <div class="dataset-desc">Relativistic accretion disk optical reverberation flicker.</div>
+                    </div>
+                </details>
+
+            </div>
+        </div>
+
+        <!-- COLUMN 2: WORKSPACE WITH PINNED MONITOR DECK -->
+        <div class="col-center">
+            
+            <div class="visualizer-deck">
+                <div class="deck-top-row">
+                    <div class="deck-title-group">
+                        <div class="visualizer-label">Visualizing: <span id="currentDatasetLabel">Quiet Sun Convection</span></div>
+                        <span id="datasetWarningBadge" style="display:none; font-size:0.72rem; background:rgba(255, 165, 0, 0.18); color:#ffb020; border:1px solid #ffb020; padding:2px 8px; border-radius:12px; font-weight:600; white-space:nowrap;"></span>
+                        <button class="blurb-toggle-btn" id="blurbToggleBtn">ℹ️ Info</button>
+                    </div>
+                    <div class="deck-controls">
+                        <span class="audio-status-badge" id="transportStateBadge" style="font-weight:700; color:var(--text-muted);">⏸ STOPPED</span>
+                        <span class="audio-status-badge" id="loopSyncBadge" style="border-left:1px solid var(--border); padding-left:10px;">⏱ Loop: 1 Bar @ 120 BPM</span>
+                        <div style="display: flex; align-items: center; gap: 6px; background: rgba(128,128,128,0.12); padding: 4px 10px; border-radius: 20px; border: 1px solid var(--border);">
+                            <span style="font-size: 0.8rem; cursor: default;" title="Master Volume">🔊</span>
+                            <input type="range" id="masterVolSlider" min="0" max="100" value="80" style="width: 65px; margin: 0; cursor: pointer;" title="Master Volume">
+                            <span id="masterVolBadge" style="font-size: 0.75rem; color: var(--accent); font-weight: 700; min-width: 32px; font-variant-numeric: tabular-nums;">80%</span>
+                        </div>
+                        <button class="play-btn" id="playBtn">▶ Play</button>
+                    </div>
+                </div>
+
+                <div class="nerd-blurb" id="currentDatasetBlurb">
+                    Data from the Solar Dynamics Observatory tracking 14 days of superheated plasma boiling on the sun's surface. The slow, bubbling random-walk of the magnetic flux creates naturally evolving, organic swells.
+                </div>
+
+                <canvas id="waveformCanvas" title="Real-time timeline monitor"></canvas>
+            </div>
+
+            <div class="cards-scroll-container">
+                <div class="section-box">
+                    <h2>1. Mapping Engine</h2>
+                    <p class="section-desc">
+                        Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
+                    </p>
+                    <div class="mapping-grid">
+                        
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapPitch">
+                                    <input type="checkbox" id="mapPitch">
+                                    <span class="param-title">Pitch (Melody)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Maps scalar amplitude to logarithmic frequency spectrum.<br><strong>Utility:</strong> Converts energy peaks into lead melodies and basslines.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="pitchActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Map data peaks to high notes and valleys to deep bass.</span>
+                            <div id="pitchNoticeBadge" style="display:none; font-size:0.72rem; color:#ffb020; background:rgba(255,165,0,0.12); border:1px solid #ffb020; padding:6px 10px; border-radius:4px; margin-top:4px; line-height:1.35;"></div>
+                            
+                            <div class="param-drawer" id="pitchDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="depthBadge">50%</span></div>
+                                    <input type="range" id="pitchDepth" min="0" max="100" value="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Octave</span><span class="val-badge" id="registerBadge">0 (Normal)</span></div>
+                                    <input type="range" id="pitchRegister" min="-2" max="2" value="0" step="1">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Tune to Scale</span><span class="val-badge" id="snapBadge">0% (Raw Drift)</span></div>
+                                    <input type="range" id="pitchSnap" min="0" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Glide / Portamento</span><span class="val-badge" id="glideBadge">0 ms</span></div>
+                                    <input type="range" id="pitchGlide" min="0" max="200" value="0" step="5">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapVelocity">
+                                    <input type="checkbox" id="mapVelocity" checked>
+                                    <span class="param-title">Velocity (Dynamics)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Translates kinetic particle flux into strike force & overtones.<br><strong>Utility:</strong> Multi-mode engine for harmonic saturation, transient punch, or VCA expansion.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="velActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Shape strike force, harmonic overtones, and transient punch.</span>
+                            
+                            <div class="param-drawer open" id="velocityDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Expression Mode</span></div>
+                                    <select id="velTopology" style="margin-top:4px;">
+                                        <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
+                                        <option value="transient">Transient Punch (Attack Edge)</option>
+                                        <option value="expander" selected>VCA Expander (Dynamic Contrast)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="velDepthBadge">100%</span></div>
+                                    <input type="range" id="velDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Floor</span><span class="val-badge" id="velFloorBadge">0%</span></div>
+                                    <input type="range" id="velFloor" min="0" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span id="velCurveLabel">Drive / Ratio</span><span class="val-badge" id="velCurveBadge">0% (Linear)</span></div>
+                                    <input type="range" id="velCurve" min="-100" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span id="velSmoothLabel">Envelope Smoothing</span><span class="val-badge" id="velSmoothBadge">0 ms</span></div>
+                                    <input type="range" id="velSmooth" min="0" max="500" value="0" step="5">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapFilter">
+                                    <input type="checkbox" id="mapFilter">
+                                    <span class="param-title">Filter (Timbre)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Spectral cutoff frequency driven by electromagnetic density.<br><strong>Utility:</strong> Opens up bright harmonics during high-energy space events.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="filterActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Use the curve to organically open and close synth textures.</span>
+                            
+                            <div class="param-drawer" id="filterDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="filtDepthBadge">100%</span></div>
+                                    <input type="range" id="filtDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Cutoff (Floor)</span><span class="val-badge" id="filtCutoffBadge">200 Hz</span></div>
+                                    <input type="range" id="filtCutoff" min="20" max="5000" value="200" step="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Resonance (Q)</span><span class="val-badge" id="filtResBadge">1.0</span></div>
+                                    <input type="range" id="filtRes" min="1" max="100" value="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Filter Mode</span></div>
+                                    <select id="filtType" style="margin-top:4px;">
+                                        <option value="lowpass">Lowpass (Classic Subtractive)</option>
+                                        <option value="highpass">Highpass (Thinning)</option>
+                                        <option value="bandpass">Bandpass (Wah/Vocal)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="enableEQ">
+                                    <input type="checkbox" id="enableEQ" checked>
+                                    <span class="param-title">5-Band Graphic EQ</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Cascaded analog topology filter array.<br><strong>Utility:</strong> Precision tonal shaping placed safely inside global HPF/LPF boundaries.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="eqActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Shape the core output tone before it enters the spatial rack.</span>
+                            
+                            <div class="param-drawer open" id="eqDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Analog Topology Selector</span></div>
+                                    <select id="eqTopology" style="margin-top:4px;">
+                                        <option value="api">API 560 (Proportional Q)</option>
+                                        <option value="baxandall">Baxandall (Static Low Q)</option>
+                                        <option value="pultec">Pultec MEQ-5 (Asymmetrical Q)</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="eq-container">
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="60" min="-12" max="12" step="0.1" value="0">
+                                        <span>60</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="250" min="-12" max="12" step="0.1" value="0">
+                                        <span>250</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="1000" min="-12" max="12" step="0.1" value="0">
+                                        <span>1K</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="4000" min="-12" max="12" step="0.1" value="0">
+                                        <span>4K</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="12000" min="-12" max="12" step="0.1" value="0">
+                                        <span>12K</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapPan">
+                                    <input type="checkbox" id="mapPan" checked>
+                                    <span class="param-title">Pan (Trajectory)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Spatial positioning vector based on flux curves.<br><strong>Utility:</strong> Steers audio movement across stereo speakers in real time.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="panActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Steer celestial movement across the stereo field.</span>
+                            
+                            <div class="param-drawer open" id="panDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="panDepthBadge">100%</span></div>
+                                    <input type="range" id="panDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Center Offset</span><span class="val-badge" id="panOffsetBadge">0% (Center)</span></div>
+                                    <input type="range" id="panOffset" min="-100" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Trajectory Mode</span></div>
+                                    <select id="panMode" style="margin-top:4px;">
+                                        <option value="transit">Transit Sweep (Left ➔ Right)</option>
+                                        <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
+                                        <option value="data" selected>Dynamic Flux (Modulated by Data)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapDensity">
+                                    <input type="checkbox" id="mapDensity">
+                                    <span class="param-title">Density (Rhythm)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Time-subdivision ratcheting scaled to plasma turbulence.<br><strong>Utility:</strong> Converts data spikes into rapid note rolls and arpeggios.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="densityActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Turn turbulent data clusters into rapid-fire arpeggios.</span>
+                            
+                            <div class="param-drawer" id="densityDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth (Ratchet)</span><span class="val-badge" id="denseDepthBadge">75%</span></div>
+                                    <input type="range" id="denseDepth" min="0" max="100" value="75">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Grid</span></div>
+                                    <select id="denseGrid" style="margin-top:4px;">
+                                        <option value="4">1/4 Note (Beat Pulse)</option>
+                                        <option value="8" selected>1/8 Note (Groove)</option>
+                                        <option value="16">1/16 Note (Fast Step)</option>
+                                        <option value="32">1/32 Note (Roll)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Gate Length</span><span class="val-badge" id="denseGateBadge">50%</span></div>
+                                    <input type="range" id="denseGate" min="10" max="95" value="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Activity Threshold</span><span class="val-badge" id="denseThreshBadge">20%</span></div>
+                                    <input type="range" id="denseThresh" min="0" max="90" value="20">
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- 2. Data Sculpting -->
+                <div class="section-box">
+                    <h2>2. Data Sculpting</h2>
+                    <p class="section-desc">
+                        Refine raw forces to fit your production. Smooth harsh data spikes into sweeping ambient curves, invert values for rhythmic ducking, and time-stretch celestial events.
+                    </p>
+                    <div class="mapping-grid">
+                        
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="sculptSlew">
+                                    <input type="checkbox" id="sculptSlew">
+                                    <span class="param-title">Slew Limiting</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Exponential smoothing integrator (&tau; = R&middot;C) on raw values.<br><strong>Utility:</strong> Rounds off jagged noise spikes into ambient swells.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="slewActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Smooth out jagged numbers for creeping, ambient swells.</span>
+                            
+                            <div class="param-drawer" id="slewDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Attack Smoothing</span><span class="val-badge" id="slewAttackBadge">100 ms</span></div>
+                                    <input type="range" id="slewAttack" min="0" max="2000" value="100" step="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Decay Smoothing</span><span class="val-badge" id="slewDecayBadge">500 ms</span></div>
+                                    <input type="range" id="slewDecay" min="0" max="4000" value="500" step="10">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="sculptInvert">
+                                    <input type="checkbox" id="sculptInvert">
+                                    <span class="param-title">Invert Curve</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Polarity inversion (1.0 - x) of normalized stream.<br><strong>Utility:</strong> Flips light-curve transits into sidechain volume ducking.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="invertActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
+                        </div>
+
+                        <div class="param-card" style="grid-column: span 2;">
+                            <div class="param-card-header">
+                                <div class="param-title-group">
+                                    <span class="param-title">⏱️ Time Stretch (Phrase Length)</span>
+                                </div>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Temporal dilation scaling cosmological events across bar measures.<br><strong>Utility:</strong> Locks multi-day flares or orbital periods to DAW timeline grids.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); font-weight:700; margin-left: auto;" id="timeStretchBadge">1 Bar (2.00s)</span>
+                            </div>
+                            <span class="param-desc" style="margin-left: 0;">Scale macroeconomic cosmic evolution across your DAW's musical timeline.</span>
+                            
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 6px;">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Timeline Scale</span></div>
+                                    <select id="timeStretchSelect" style="margin-top: 4px;">
+                                        <option value="0.5">1/2 Bar (2 Beats - Stutter Riser)</option>
+                                        <option value="1" selected>1 Bar (4 Beats - Standard Loop)</option>
+                                        <option value="2">2 Bars (8 Beats - Half Phrase)</option>
+                                        <option value="4">4 Bars (16 Beats - Full Phrase)</option>
+                                        <option value="8">8 Bars (32 Beats - Section Build)</option>
+                                        <option value="16">16 Bars (64 Beats - Epic Arc)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta">
+                                        <span>Total Phrase Duration</span>
+                                        <span class="val-badge" id="stretchDurationBadge">2.00 s</span>
+                                    </div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); line-height: 1.4; margin-top: 8px;">
+                                        Controls preview cycle duration, real-time playhead sweep, and full-length multi-bar MIDI export.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- COLUMN 3: GLOBAL CONFIG, SPATIAL RACK, REVERB & EXPORT -->
+        <div class="col-right">
+            <!-- MUSICAL SYNC -->
+            <div class="section-box sync-box">
+                <h2 style="color: var(--accent); border-bottom-color: var(--accent); transition: color 0.3s, border-color 0.3s;">Musical Sync</h2>
+                
+                <div style="margin-bottom: 18px;">
+                    <label style="background:none; padding:0; font-size:0.85rem; display:flex; align-items:center; color:var(--text-muted); margin-bottom:6px;">
+                        <span>Key / Scale:</span>
+                        <span class="tooltip-hint">
+                            <span class="tooltip-icon">?</span>
+                            <span class="tooltip-text">💡 Try this with <strong>Pitch &gt; Tune to Scale</strong></span>
+                        </span>
+                    </label>
+                    <select id="scaleSelect">
+                        <option value="cMinorPent">C Minor Pentatonic</option>
+                        <option value="gMinorPent" selected>G Minor Pentatonic</option>
+                        <option value="aMinor">A Natural Minor (Aeolian)</option>
+                        <option value="dDorian">D Dorian Mode</option>
+                        <option value="cMajorPent">C Major Pentatonic</option>
+                        <option value="eMinor">E Natural Minor</option>
+                        <option value="fLydian">F Lydian Mode</option>
+                        <option value="cosmicPhrygian">D Phrygian Dominant</option>
+                        <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <label style="background:none; padding:0; font-size:0.85rem; color:var(--text-muted);">Tempo (BPM):</label>
+                        <span id="bpmDisplay" style="font-size:0.85rem; color:var(--accent); font-weight:700;">120 BPM</span>
+                    </div>
+                    
+                    <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+                        <input type="number" id="tempoInput" value="120" min="40" max="240" step="1" style="width: 75px; text-align:center; padding: 6px;">
+                        <input type="range" id="tempoSlider" min="40" max="220" value="120" step="1" style="flex:1;">
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <button id="tapTempoBtn" style="background:rgba(128,128,128,0.12); border:1px solid var(--border); color:var(--text-main); font-size:0.75rem; padding:4px 10px; border-radius:4px; cursor:pointer; transition:0.2s;">👆 Tap Tempo</button>
+                        <span id="loopLengthBadge" style="font-size:0.75rem; color:var(--text-muted); font-variant-numeric: tabular-nums;">1 Bar = 2.00s</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MASTER SPATIAL RACK -->
+            <div class="section-box">
+                <h2>
+                    Master Spatial Field
+                    <span class="tooltip-hint">
+                        <span class="tooltip-icon">?</span>
+                        <span class="tooltip-text"><strong>Physics:</strong> Mid/Side matrix expanding high-frequency side phase while centering low frequencies.<br><strong>Utility:</strong> Creates wide ambient soundstages with mono club sub stability.</span>
+                    </span>
+                </h2>
+                <p class="section-desc">Sculpt the stereo image. Expand high frequencies past the speakers while anchoring low-end sub frequencies dead center.</p>
+
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <div class="slider-row">
+                        <div class="slider-meta">
+                            <span>
+                                Stereo Width (M/S)
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text">Boosts difference channel (L-R) for ultra-wide field expansion.</span>
+                                </span>
+                            </span>
+                            <span class="val-badge" id="stereoWidthBadge">100% (Natural)</span>
+                        </div>
+                        <input type="range" id="stereoWidth" min="0" max="200" value="100" step="5">
+                    </div>
+
+                    <div class="slider-row">
+                        <div class="slider-meta">
+                            <span>
+                                Mono Maker (Bass Crossover)
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text">Sums low frequencies below cutoff into mono center to prevent vinyl/sub phase cancellation.</span>
+                                </span>
+                            </span>
+                            <span class="val-badge" id="monoBassBadge">140 Hz</span>
+                        </div>
+                        <input type="range" id="monoBass" min="0" max="300" value="140" step="10">
+                        <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">Sums frequencies below this cutoff into mono center.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- /* === [MODULE: UI - COSMIC REVERB CHAMBER] START === */ -->
+            <!-- COSMIC REVERB CHAMBER -->
+            <div class="section-box">
+                <h2>
+                    Cosmic Reverb Chamber
+                    <span class="tooltip-hint">
+                        <span class="tooltip-icon">?</span>
+                        <span class="tooltip-text"><strong>Physics:</strong> Schroeder-Freeverb feedback comb array with acoustic dampening.<br><strong>Utility:</strong> Simulates acoustic reflection in orbital stations, lunar caves, or infinite deep space.</span>
+                    </span>
+                </h2>
+                <p class="section-desc">Cast cosmic signals into vast acoustic spaces with phrase-tail loop wrapping.</p>
+
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <div class="param-card-header">
+                        <label class="param-title-group" for="enableReverb">
+                            <input type="checkbox" id="enableReverb" checked>
+                            <span class="param-title">Enable Reverb Engine</span>
+                        </label>
+                        <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="reverbActiveBadge">Active</span>
+                    </div>
+
+                    <div class="param-drawer open" id="reverbDrawer">
+                        <div class="slider-row">
+                            <div class="slider-meta"><span>Chamber Preset</span></div>
+                            <select id="reverbPreset" style="margin-top:4px;">
+                                <option value="station" selected>Orbital Station (Chamber 2.0s)</option>
+                                <option value="cavern">Lunar Cavern (Resonant Cave 3.5s)</option>
+                                <option value="void">Cosmic Void (Deep Space 6.0s)</option>
+                                <option value="shimmer">Stellar Shimmer (Bright Ring 4.0s)</option>
+                            </select>
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-meta">
+                                <span>Decay Time (Space Size)</span>
+                                <span class="val-badge" id="reverbDecayBadge">2.0 s</span>
+                            </div>
+                            <input type="range" id="reverbDecay" min="5" max="100" value="20" step="1">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-meta">
+                                <span>HF Damping (Absorption)</span>
+                                <span class="val-badge" id="reverbDampBadge">6.0 kHz</span>
+                            </div>
+                            <input type="range" id="reverbDamp" min="1000" max="16000" value="6000" step="250">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-meta">
+                                <span>Dry / Wet Mix</span>
+                                <span class="val-badge" id="reverbWetBadge">30%</span>
+                            </div>
+                            <input type="range" id="reverbWet" min="0" max="100" value="30" step="1">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- /* === [MODULE: UI - COSMIC REVERB CHAMBER] END === */ -->
+
+            <!-- EXPORT & RENDER -->
+            <div class="section-box" style="background:transparent; border:none; padding:0;">
+                <h2>Export & Render</h2>
+                <button class="btn-export" id="exportMidiBtn">Download MIDI (.mid)<br><span style="font-size: 0.75rem; font-weight:normal;" id="midiSubtext">Export 1-Bar @ 120 BPM in G Minor</span></button>
+                <button class="btn-export btn-primary" id="exportWavBtn">Download Audio (.wav)<br><span style="font-size: 0.75rem; font-weight:normal;">Direct Audification (Phrase Loop)</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ZERO-DEPENDENCY CORE ENGINE SCRIPT -->
+    <script>
+        const nerdBlurbs = {
+            'sdo-quiet': "Data from the Solar Dynamics Observatory tracking 14 days of superheated plasma boiling on the sun's surface. The slow, bubbling random-walk of the magnetic flux creates naturally evolving, organic swells.",
+            'sdo-flare': "Raw x-ray flux data from a massive X-class solar flare in September 2017. The sudden, violent electromagnetic tearing creates intense, chaotic transient spikes perfect for aggressive distortion.",
+            'sdo-cme': "Coronal Mass Ejection shock front density data. Billions of tons of magnetized plasma blasted across the solar system, forming a slow-building supersonic bow shock with massive low-frequency turbulent compression.",
+            'pulsar-vela': "Radio emission data from a collapsed, spinning neutron star 1,000 light-years away. Because it rotates exactly 11.19 times per second, its beam of radiation acts as a mathematically perfect cosmic metronome.",
+            'pulsar-crab': "Optical and radio data from the remnant of a supernova recorded in 1054 AD. It spins 30 times per second, emitting a dense, machine-gun-like pulse of radiation with a remarkably sharp attack.",
+            'magnetar-sgr': "Telemetry from the record-breaking 2004 hyper-flare on Magnetar SGR 1806-20. The star's crust fractured in a colossal starquake, ringing with Quasi-Periodic Oscillations (QPOs) like a cosmic bell.",
+            'ligo-chirp': "The exact strain data from LIGO detecting two black holes colliding. As they spiral inward, they orbit faster and faster until merging, creating a classic, accelerating exponential 'chirp' in both frequency and amplitude.",
+            'ligo-neutron': "Strain data from two neutron stars tearing each other apart. Because neutron stars are less massive than black holes, the inward spiral takes longer and sweeps into a much higher, denser frequency band.",
+            'exo-trappist': "A light curve from an Earth-sized planet passing in front of an ultra-cool dwarf star. The physical blockage of starlight creates a smooth, U-shaped dip in volume, perfect for heavy, rhythmic sidechain ducking.",
+            'exo-kepler': "Transit photometry data from the Kepler Space Telescope. The planet crosses the star's disc at a sharp angle, creating a steep, V-shaped attenuation envelope amidst a sea of high-frequency stellar noise.",
+            'exo-wasp': "High-precision photometry of Hot Jupiter WASP-12b orbiting so close to its star that tidal gravitational forces have stretched the planet into an egg. The light curve shows continuous phase-curve modulation and asymmetric transit ingress.",
+            'cmb-planck': "Microwave temperature anisotropy map from the ESA Planck satellite. Captures sound waves echoing through the plasma of the infant universe 380,000 years after the Big Bang, tuned to fundamental acoustic peaks.",
+            'voyager-plasma': "Plasma Wave Science (PWS) instrument data from Voyager 1 crossing the Heliopause into interstellar space. Density jumps trigger electron plasma oscillations that whistle into eerie cosmic glissandos.",
+            'smbh-perseus': "Chandra X-ray Observatory observations of ripples in the Perseus galaxy cluster's gas. Generated by a supermassive black hole blasting sound waves 57 octaves below middle C, transposed into an infrasonic sub-bass drone.",
+            'frb-repeater': "Radio dispersion data from repeating Fast Radio Burst FRB 121102. Passing through intergalactic plasma delays lower frequencies, generating consecutive downward-sweeping radio pulses dubbed the 'sad trombone' effect.",
+            'quasar-3c273': "Optical reverberation mapping of Quasar 3C 273, the first quasar ever identified. Energetic x-rays from the central supermassive black hole heat the swirling accretion disk, producing relativistic turbulent optical flickers."
+        };
+
+        let audioCtx = null;
+        let sourceNode = null;
+        let isPlaying = false;
+        let animationFrameId = null;
+        let playStartTime = 0;
+        let isLinked = false;
+
+        let currentBpm = 120;
+        let totalBars = 1; 
+        let barDuration = 2.0; 
+        let audioDataSize = 88200; 
+        let audioData = new Float32Array(audioDataSize);
+        let audioDataL = new Float32Array(audioDataSize);
+        let audioDataR = new Float32Array(audioDataSize);
+        let currentDataType = 'sdo-quiet';
+        let canvasAccentColor = '#00e5ff';
+
+        let masterVolVal = 0.8;
+        let masterGainNode = null;
+        let activeAudioBuffer = null;
+        
+        let eqNodes = [];
+        const eqBands = [60, 250, 1000, 4000, 12000];
+        let enableEQ = true;
+
+        /* === [MODULE: DSP - COSMIC REVERB STATE] START === */
+        let enableReverb = true;
+        let reverbDecaySec = 2.0;
+        let reverbDampHz = 6000.0;
+        let reverbWetRatio = 0.3;
+        /* === [MODULE: DSP - COSMIC REVERB STATE] END === */
+
+        function updateEQTopology() {
+            if (!audioCtx || eqNodes.length === 0) return;
+            const topology = document.getElementById('eqTopology').value;
+            const eqFaders = document.querySelectorAll('.eq-fader');
+            
+            eqFaders.forEach((fader, idx) => {
+                const gainVal = parseFloat(fader.value);
+                const filter = eqNodes[idx];
+                const time = audioCtx.currentTime;
+                
+                filter.gain.setTargetAtTime(gainVal, time, 0.02);
+                
+                let targetQ = 1.0;
+                switch(topology) {
+                    case 'api':
+                        targetQ = Math.max(0.7, Math.abs(gainVal) * 0.5);
+                        break;
+                    case 'baxandall':
+                        targetQ = 0.5;
+                        break;
+                    case 'pultec':
+                        targetQ = gainVal >= 0 ? 1.0 : 3.0;
+                        break;
+                }
+                
+                filter.Q.setTargetAtTime(targetQ, time, 0.02);
+            });
+        }
+
+        const dspState = {
+            pitchDepth: 0.5,
+            filtCutoff: 200,
+            filtDepth: 1.0,
+            panDepth: 1.0,
+            panOffset: 0.0,
+            stereoWidth: 1.0,
+            monoBass: 140,
+            slewAttack: 100,
+            slewDecay: 500
+        };
+
+        const scalePitchClasses = {
+            cMinorPent: [0, 3, 5, 7, 10],
+            gMinorPent: [0, 2, 5, 7, 10],
+            aMinor: [0, 2, 4, 5, 7, 9, 11],
+            dDorian: [0, 2, 4, 5, 7, 9, 11],
+            cMajorPent: [0, 2, 4, 7, 9],
+            eMinor: [0, 2, 4, 6, 7, 9, 11],
+            fLydian: [0, 2, 4, 5, 7, 9, 11],
+            cosmicPhrygian: [0, 2, 3, 6, 7, 9, 10],
+            wholeTone: [0, 2, 4, 6, 8, 10]
+        };
+
+        const scaleRootMidi = {
+            cMinorPent: 60,
+            gMinorPent: 55,
+            aMinor: 57,
+            dDorian: 62,
+            cMajorPent: 60,
+            eMinor: 64,
+            fLydian: 65,
+            cosmicPhrygian: 62,
+            wholeTone: 60
+        };
+
+        const playBtn = document.getElementById('playBtn');
+        const canvas = document.getElementById('waveformCanvas');
+        const ctx = canvas.getContext('2d');
+        const blurbToggleBtn = document.getElementById('blurbToggleBtn');
+        const nerdBlurbEl = document.getElementById('currentDatasetBlurb');
+        const settingsToggle = document.getElementById('settingsToggle');
+        const settingsModal = document.getElementById('settingsModal');
+
+        const scaleSelectEl = document.getElementById('scaleSelect');
+        const tempoInputEl = document.getElementById('tempoInput');
+        const tempoSliderEl = document.getElementById('tempoSlider');
+        const bpmDisplayEl = document.getElementById('bpmDisplay');
+        const loopLengthBadgeEl = document.getElementById('loopLengthBadge');
+        const tapTempoBtn = document.getElementById('tapTempoBtn');
+        const abletonLinkBtn = document.getElementById('abletonLinkBtn');
+        const midiSubtextEl = document.getElementById('midiSubtext');
+        const exportMidiBtn = document.getElementById('exportMidiBtn');
+        const exportWavBtn = document.getElementById('exportWavBtn');
+
+        const masterVolSliderEl = document.getElementById('masterVolSlider');
+        const masterVolBadgeEl = document.getElementById('masterVolBadge');
+
+        const mapPitchEl = document.getElementById('mapPitch');
+        const pitchDrawerEl = document.getElementById('pitchDrawer');
+        const pitchDepthEl = document.getElementById('pitchDepth');
+        const pitchRegisterEl = document.getElementById('pitchRegister');
+        const pitchSnapEl = document.getElementById('pitchSnap');
+        const pitchGlideEl = document.getElementById('pitchGlide');
+        const depthBadgeEl = document.getElementById('depthBadge');
+        const registerBadgeEl = document.getElementById('registerBadge');
+        const snapBadgeEl = document.getElementById('snapBadge');
+        const glideBadgeEl = document.getElementById('glideBadge');
+        const pitchActiveBadgeEl = document.getElementById('pitchActiveBadge');
+        
+        const mapVelocityEl = document.getElementById('mapVelocity');
+        const velocityDrawerEl = document.getElementById('velocityDrawer');
+        const velTopologyEl = document.getElementById('velTopology');
+        const velDepthEl = document.getElementById('velDepth');
+        const velFloorEl = document.getElementById('velFloor');
+        const velCurveEl = document.getElementById('velCurve');
+        const velSmoothEl = document.getElementById('velSmooth');
+        const velActiveBadgeEl = document.getElementById('velActiveBadge');
+        const velDepthBadgeEl = document.getElementById('velDepthBadge');
+        const velFloorBadgeEl = document.getElementById('velFloorBadge');
+        const velCurveBadgeEl = document.getElementById('velCurveBadge');
+        const velSmoothBadgeEl = document.getElementById('velSmoothBadge');
+        const velCurveLabelEl = document.getElementById('velCurveLabel');
+        const velSmoothLabelEl = document.getElementById('velSmoothLabel');
+
+        const mapFilterEl = document.getElementById('mapFilter');
+        const filterDrawerEl = document.getElementById('filterDrawer');
+        const filtDepthEl = document.getElementById('filtDepth');
+        const filtCutoffEl = document.getElementById('filtCutoff');
+        const filtResEl = document.getElementById('filtRes');
+        const filtTypeEl = document.getElementById('filtType');
+        const filterActiveBadgeEl = document.getElementById('filterActiveBadge');
+        const filtDepthBadgeEl = document.getElementById('filtDepthBadge');
+        const filtCutoffBadgeEl = document.getElementById('filtCutoffBadge');
+        const filtResBadgeEl = document.getElementById('filtResBadge');
+        
+        const enableEQEl = document.getElementById('enableEQ');
+        const eqDrawerEl = document.getElementById('eqDrawer');
+        const eqTopologyEl = document.getElementById('eqTopology');
+        const eqFaders = document.querySelectorAll('.eq-fader');
+        const eqActiveBadgeEl = document.getElementById('eqActiveBadge');
+
+        /* === [MODULE: UI - COSMIC REVERB DOM REFERENCES] START === */
+        const enableReverbEl = document.getElementById('enableReverb');
+        const reverbDrawerEl = document.getElementById('reverbDrawer');
+        const reverbPresetEl = document.getElementById('reverbPreset');
+        const reverbDecayEl = document.getElementById('reverbDecay');
+        const reverbDampEl = document.getElementById('reverbDamp');
+        const reverbWetEl = document.getElementById('reverbWet');
+        const reverbActiveBadgeEl = document.getElementById('reverbActiveBadge');
+        const reverbDecayBadgeEl = document.getElementById('reverbDecayBadge');
+        const reverbDampBadgeEl = document.getElementById('reverbDampBadge');
+        const reverbWetBadgeEl = document.getElementById('reverbWetBadge');
+        /* === [MODULE: UI - COSMIC REVERB DOM REFERENCES] END === */
+
+        const mapDensityEl = document.getElementById('mapDensity');
+        const densityDrawerEl = document.getElementById('densityDrawer');
+        const denseDepthEl = document.getElementById('denseDepth');
+        const denseGridEl = document.getElementById('denseGrid');
+        const denseGateEl = document.getElementById('denseGate');
+        const denseThreshEl = document.getElementById('denseThresh');
+        const densityActiveBadgeEl = document.getElementById('densityActiveBadge');
+        const denseDepthBadgeEl = document.getElementById('denseDepthBadge');
+        const denseGateBadgeEl = document.getElementById('denseGateBadge');
+        const denseThreshBadgeEl = document.getElementById('denseThreshBadge');
+
+        const mapPanEl = document.getElementById('mapPan');
+        const panDrawerEl = document.getElementById('panDrawer');
+        const panDepthEl = document.getElementById('panDepth');
+        const panOffsetEl = document.getElementById('panOffset');
+        const panModeEl = document.getElementById('panMode');
+        const panActiveBadgeEl = document.getElementById('panActiveBadge');
+        const panDepthBadgeEl = document.getElementById('panDepthBadge');
+        const panOffsetBadgeEl = document.getElementById('panOffsetBadge');
+
+        const stereoWidthEl = document.getElementById('stereoWidth');
+        const stereoWidthBadgeEl = document.getElementById('stereoWidthBadge');
+        const monoBassEl = document.getElementById('monoBass');
+        const monoBassBadgeEl = document.getElementById('monoBassBadge');
+
+        const sculptSlewEl = document.getElementById('sculptSlew');
+        const slewDrawerEl = document.getElementById('slewDrawer');
+        const slewAttackEl = document.getElementById('slewAttack');
+        const slewDecayEl = document.getElementById('slewDecay');
+        const slewActiveBadgeEl = document.getElementById('slewActiveBadge');
+        const slewAttackBadgeEl = document.getElementById('slewAttackBadge');
+        const slewDecayBadgeEl = document.getElementById('slewDecayBadge');
+        const sculptInvertEl = document.getElementById('sculptInvert');
+        const invertActiveBadgeEl = document.getElementById('invertActiveBadge');
+        const timeStretchSelectEl = document.getElementById('timeStretchSelect');
+        const timeStretchBadgeEl = document.getElementById('timeStretchBadge');
+        const stretchDurationBadgeEl = document.getElementById('stretchDurationBadge');
+
+        settingsToggle.addEventListener('click', (e) => { 
+            e.stopPropagation(); 
+            settingsModal.style.display = (settingsModal.style.display === 'none' || settingsModal.style.display === '') ? 'block' : 'none'; 
+        });
+        document.addEventListener('click', (e) => { 
+            if (!settingsModal.contains(e.target) && e.target !== settingsToggle) settingsModal.style.display = 'none'; 
+        });
+        
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const theme = e.target.getAttribute('data-theme');
+                if (theme === 'default') document.body.removeAttribute('data-theme');
+                else document.body.setAttribute('data-theme', theme);
+                setTimeout(() => { 
+                    canvasAccentColor = getComputedStyle(document.body).getPropertyValue('--accent').trim(); 
+                    drawOscilloscope(); 
+                }, 10); 
+                settingsModal.style.display = 'none';
+            });
+        });
+        
+        document.getElementById('librarySearch').addEventListener('input', function(e) {
+            const term = e.target.value.toLowerCase().trim();
+            document.querySelectorAll('.dataset-group').forEach(group => {
+                let anyVisible = false;
+                group.querySelectorAll('.dataset-item').forEach(item => {
+                    const title = item.querySelector('.dataset-title').innerText.toLowerCase();
+                    const desc = item.querySelector('.dataset-desc').innerText.toLowerCase();
+                    const matches = (term === '' || title.includes(term) || desc.includes(term));
+                    item.style.display = matches ? 'block' : 'none';
+                    if (matches) anyVisible = true;
+                });
+                if (term !== '') {
+                    group.open = anyVisible;
+                    group.style.display = anyVisible ? 'block' : 'none';
+                } else {
+                    group.open = true;
+                    group.style.display = 'block';
+                }
+            });
+        });
+
+        blurbToggleBtn.addEventListener('click', () => {
+            nerdBlurbEl.classList.toggle('show');
+            blurbToggleBtn.innerText = nerdBlurbEl.classList.contains('show') ? '✕ Close' : 'ℹ️ Info';
+            setTimeout(resizeCanvas, 10);
+        });
+
+        function getNearestScaleFreq(freq, scaleKey) {
+            if (freq <= 10) return freq;
+            const midi = 69 + 12 * Math.log2(freq / 440);
+            const roundedMidi = Math.round(midi);
+            const semitone = ((roundedMidi % 12) + 12) % 12;
+            const allowed = scalePitchClasses[scaleKey] || [0, 2, 3, 5, 7, 8, 10];
+            let minDiff = 999, bestDiff = 0;
+            for (let i = 0; i < allowed.length; i++) {
+                const pc = allowed[i];
+                let diff = pc - semitone;
+                if (diff > 6) diff -= 12; 
+                if (diff < -6) diff += 12;
+                if (Math.abs(diff) < minDiff) { 
+                    minDiff = Math.abs(diff); 
+                    bestDiff = diff; 
+                }
+            }
+            return 440 * Math.pow(2, ((roundedMidi + bestDiff) - 69) / 12);
+        }
+
+        function generateCosmicData(type) {
+            audioData = new Float32Array(audioDataSize);
+            
+            let prngSeed = 1337;
+            function seededRandom() {
+                let t = prngSeed += 0x6D2B79F5;
+                t = Math.imul(t ^ (t >>> 15), t | 1);
+                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            }
+
+            const activeScaleKey = scaleSelectEl.value;
+            const tonicMidi = scaleRootMidi[activeScaleKey] || 60;
+            const tonicFreq = 440 * Math.pow(2, (tonicMidi - 69) / 12);
+            const isMinorMode = (activeScaleKey === 'cMinorPent' || activeScaleKey === 'gMinorPent' || activeScaleKey === 'aMinor' || activeScaleKey === 'dDorian' || activeScaleKey === 'eMinor');
+            const modalThirdRatio = isMinorMode ? Math.pow(2, 3/12) : Math.pow(2, 4/12);
+            const modalFifthRatio = Math.pow(2, 7/12);
+
+            const isPitchMapped = mapPitchEl.checked;
+            const targetPDepth = isPitchMapped ? (parseFloat(pitchDepthEl.value) / 100) : 0;
+            const octMultiplier = Math.pow(2, parseFloat(pitchRegisterEl.value));
+            const pSnap = isPitchMapped ? (parseFloat(pitchSnapEl.value) / 100) : 0;
+            const pGlideTau = Math.max(0.0001, ((isPitchMapped ? parseFloat(pitchGlideEl.value) : 0) / 1000) * 0.5);
+            const pGlideCoeff = 1 - Math.exp(-1 / (44100 * pGlideTau));
+
+            const isVelMapped = mapVelocityEl.checked;
+            const vTopology = velTopologyEl ? velTopologyEl.value : 'expander';
+            const vDepth = isVelMapped ? parseFloat(velDepthEl.value) / 100 : 0;
+            const rawFloor = isVelMapped ? parseFloat(velFloorEl.value) / 100 : 0;
+            const vFloor = Math.sqrt(rawFloor);
+            const vCurve = isVelMapped ? parseFloat(velCurveEl.value) / 100 : 0;
+            const vSmoothTau = Math.max(0.0001, ((isVelMapped ? parseFloat(velSmoothEl.value) : 0) / 1000) * 0.5);
+            const vSmoothCoeff = 1 - Math.exp(-1 / (44100 * vSmoothTau));
+
+            const isFiltMapped = mapFilterEl.checked;
+            const targetFDepth = isFiltMapped ? parseFloat(filtDepthEl.value) / 100 : 0;
+            const targetFCutoff = isFiltMapped ? parseFloat(filtCutoffEl.value) : 20000;
+            const fResQ = isFiltMapped ? Math.max(0.5, parseFloat(filtResEl.value) / 10) : 1.0;
+            const fMode = filtTypeEl.value;
+
+            const isDensityMapped = mapDensityEl.checked;
+            const dDepth = isDensityMapped ? parseFloat(denseDepthEl.value) / 100 : 0;
+            const dGridBase = parseInt(denseGridEl.value);
+            const dGateRatio = parseFloat(denseGateEl.value) / 100;
+            const dThresh = isDensityMapped ? parseFloat(denseThreshEl.value) / 100 : 0;
+
+            const isInvertMapped = sculptInvertEl.checked;
+            const isSlewMapped = sculptSlewEl.checked;
+            const targetSlewAttack = parseFloat(slewAttackEl.value);
+            const targetSlewDecay = parseFloat(slewDecayEl.value);
+
+            const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
+
+            function processInvert(env) {
+                return isInvertMapped ? (1.0 - env) : env;
+            }
+
+            function processFreq(rawFreq, smoothedObj) {
+                let targetF = rawFreq;
+                if (pSnap > 0) targetF = targetF * (1 - pSnap) + getNearestScaleFreq(targetF, activeScaleKey) * pSnap;
+                if (pGlideTau > 0.0002 && smoothedObj.val !== undefined) {
+                    smoothedObj.val += (targetF - smoothedObj.val) * pGlideCoeff;
+                    return smoothedObj.val;
+                }
+                smoothedObj.val = targetF; 
+                return targetF;
+            }
+
+            function processVelocity(rawEnv, smoothedObj) {
+                if (!isVelMapped) return 1.0;
+                let env = Math.max(0, Math.min(1, rawEnv));
+                
+                if (vTopology === 'saturation') {
+                    const drive = 1.0 + (Math.max(-0.9, vCurve) * 4.0);
+                    env = Math.tanh(env * drive) / Math.tanh(drive);
+                    env = vFloor + (env * vDepth * (1.0 - vFloor));
+                } 
+                else if (vTopology === 'transient') {
+                    if (smoothedObj.lastEnv !== undefined) {
+                        const delta = Math.max(0, env - smoothedObj.lastEnv);
+                        const transientBurst = delta * (1.0 + (vCurve * 3.0));
+                        env = env + (transientBurst * vDepth);
+                    }
+                    smoothedObj.lastEnv = env;
+                    env = Math.max(vFloor, Math.min(1.5, env));
+                } 
+                else if (vTopology === 'expander') {
+                    if (vCurve < 0) env = Math.pow(env, 1.0 + (vCurve * 0.8));
+                    else if (vCurve > 0) env = Math.pow(env, 1.0 + (vCurve * 3.5));
+                    env = vFloor + (env * vDepth * (1.0 - vFloor));
+                }
+
+                if (vSmoothTau > 0.0002 && smoothedObj.val !== undefined) {
+                    smoothedObj.val += (env - smoothedObj.val) * vSmoothCoeff; 
+                    return smoothedObj.val;
+                }
+                smoothedObj.val = env; 
+                return env;
+            }
+
+            function processDensity(sampleIndex, rawEnv) {
+                if (!isDensityMapped) return 1.0;
+                if (rawEnv < dThresh) return 0.0; 
+                
+                const ratchetMult = 1 + Math.floor(rawEnv * dDepth * 3);
+                const totalSteps = Math.max(1, Math.round(dGridBase * totalBars) * ratchetMult);
+                const stepSamples = audioDataSize / totalSteps;
+                const posInStep = (sampleIndex % stepSamples) / stepSamples;
+                
+                const rampLen = Math.min(0.1, 88 / stepSamples); 
+                if (posInStep < dGateRatio) {
+                    let g = 1.0;
+                    if (posInStep < rampLen) g = posInStep / rampLen;
+                    else if (posInStep > (dGateRatio - rampLen)) g = (dGateRatio - posInStep) / rampLen;
+                    return Math.max(0, Math.min(1, g));
+                }
+                return 0.0;
+            }
+
+            function getCutoffHz(rawEnv) {
+                if (!isFiltMapped) return 20000;
+                const env = Math.max(0, Math.min(1, rawEnv));
+                const maxFreq = 20000;
+                const dynamicRange = Math.log(maxFreq / dspState.filtCutoff);
+                return Math.min(20000, Math.max(20, dspState.filtCutoff * Math.exp(dynamicRange * env * dspState.filtDepth)));
+            }
+
+            let svfS1 = 0, svfS2 = 0;
+            function applySVF(inSample, cutoffHz) {
+                if (!isFiltMapped) return inSample;
+                const g = Math.tan(Math.PI * Math.min(0.48, Math.max(0.001, cutoffHz / 44100)));
+                const k = 1.0 / fResQ;
+                const a1 = 1.0 / (1.0 + g * (g + k));
+                const a2 = g * a1;
+                const a3 = g * a2;
+                const v3 = inSample - svfS2;
+                const v1 = a1 * svfS1 + a2 * v3;
+                const v2 = svfS2 + a2 * svfS1 + a3 * v3;
+                svfS1 = 2.0 * v1 - svfS1;
+                svfS2 = 2.0 * v2 - svfS2;
+                if (fMode === 'lowpass') return v2;
+                if (fMode === 'bandpass') return v1;
+                if (fMode === 'highpass') return inSample - k * v1 - v2;
+                return v2;
+            }
+
+            let lastSlewEnv = undefined;
+            function processSlew(rawEnv) {
+                if (!isSlewMapped) return rawEnv;
+                
+                const attackTau = Math.max(0.0001, (dspState.slewAttack / 1000) * 0.5);
+                const decayTau = Math.max(0.0001, (dspState.slewDecay / 1000) * 0.5);
+                const slewAttackCoeff = 1 - Math.exp(-1 / (44100 * attackTau));
+                const slewDecayCoeff = 1 - Math.exp(-1 / (44100 * decayTau));
+
+                if (lastSlewEnv === undefined) lastSlewEnv = rawEnv;
+                if (rawEnv > lastSlewEnv) {
+                    lastSlewEnv += (rawEnv - lastSlewEnv) * slewAttackCoeff;
+                } else {
+                    lastSlewEnv += (rawEnv - lastSlewEnv) * slewDecayCoeff;
+                }
+                return lastSlewEnv;
+            }
+            
+            if (type === 'sdo-quiet') {
+                let walk = 0; 
+                let p1 = 0, p2 = 0, p3 = 0;
+                const tonicBase = tonicFreq * 0.25 * octMultiplier;
+                const s1 = {val: tonicBase}, s2 = {val: tonicBase * modalFifthRatio}, s3 = {val: tonicBase * 4};
+                const sVel = {val: 0};
+
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    walk += (seededRandom() - 0.5) * (0.01 / Math.sqrt(totalBars));
+                    if (walk > 1) walk = 1; if (walk < -1) walk = -1;
+                    
+                    const baseEnv = 0.5 + (0.5 * walk);
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    
+                    p1 += (processFreq(tonicBase + (walk * 30 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq((tonicBase * modalFifthRatio) + (walk * 45 * dspState.pitchDepth * octMultiplier), s2) / 44100) * Math.PI * 2;
+                    p3 += (processFreq((tonicBase * 4) + (walk * 150 * dspState.pitchDepth * octMultiplier), s3) / 44100) * Math.PI * 2;
+                    
+                    const tone = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.4) + (Math.sin(p3) * 0.2); 
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            } 
+            else if (type === 'sdo-flare') {
+                let lastOut = 0, p1 = 0;
+                const tonicSub = tonicFreq * 0.125 * octMultiplier;
+                const s1 = {val: tonicSub}, sVel = {val: 0};
+
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const white = (seededRandom() * 2 - 1);
+                    const brown = (lastOut + (0.02 * white)) / 1.02;
+                    lastOut = brown;
+                    
+                    let crackle = 0;
+                    if (seededRandom() > 0.998) crackle = (seededRandom() > 0.5 ? 1 : -1) * (seededRandom() * 1.5);
+                    
+                    const baseEnv = Math.min(1.0, Math.abs(brown));
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    
+                    p1 += (processFreq(tonicSub + (Math.abs(brown) * 250 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+                    const sub = Math.sin(p1) * 2 * (dspState.pitchDepth > 0 ? 1 : 0);
+                    
+                    const amp = ((white * 1.5) + crackle + sub) * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            } 
+            else if (type === 'sdo-cme') {
+                let p1 = 0, p2 = 0;
+                const tonicSub = tonicFreq * 0.125 * octMultiplier;
+                const s1 = {val: tonicSub}, s2 = {val: tonicSub * modalFifthRatio}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const shockEnv = (t < 0.2) ? (0.1 + 0.3 * t) : (0.1 + 0.9 * Math.exp(-Math.pow(t - 0.45, 2) / (0.02 * totalBars)));
+                    const rawEnv = processSlew(processInvert(Math.min(1.0, shockEnv)));
+
+                    const f1 = tonicSub * (1.0 + shockEnv * dspState.pitchDepth * 0.7);
+                    p1 += (processFreq(f1, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(f1 * modalFifthRatio, s2) / 44100) * Math.PI * 2;
+
+                    const plasmaNoise = (seededRandom() * 2 - 1) * 0.25 * shockEnv;
+                    const tone = (Math.sin(p1) * 0.7) + (Math.sin(p2) * 0.3) + plasmaNoise;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'pulsar-vela' || type === 'pulsar-crab') {
+                const hz = type === 'pulsar-vela' ? 11 : 30;
+                const interval = Math.floor(44100 / hz);
+                let p1 = 0, p2 = 0;
+                const tonicLow = tonicFreq * 0.25 * octMultiplier;
+                const tonicMid = tonicFreq * 0.75 * octMultiplier;
+                const s1 = {val: tonicLow}, s2 = {val: tonicMid}, sVel = {val: 0};
+                
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const pos = i % interval;
+                    const baseEnv = Math.max(0, 1 - (pos / (type === 'pulsar-vela' ? 1500 : 800)));
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    
+                    p1 += (processFreq(tonicLow + (rawEnv * 120 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(tonicMid + (rawEnv * 450 * dspState.pitchDepth * octMultiplier), s2) / 44100) * Math.PI * 2;
+                    
+                    const toneBed = ((seededRandom() * 2 - 1) * 0.2) + (Math.sin(p1) * 0.4) + (Math.sin(p2) * 0.15); 
+                    const amp = toneBed * rawEnv * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            } 
+            else if (type === 'magnetar-sgr') {
+                let p1 = 0, p2 = 0;
+                const qpoFundamental = tonicFreq * 0.5 * octMultiplier;
+                const s1 = {val: qpoFundamental}, s2 = {val: qpoFundamental * 2.5}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const burstEnv = Math.exp(-t * (4.0 / Math.sqrt(totalBars)));
+                    const rawEnv = processSlew(processInvert(Math.max(0.05, burstEnv)));
+
+                    p1 += (processFreq(qpoFundamental * (1.0 + burstEnv * dspState.pitchDepth * 0.4), s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(qpoFundamental * 2.5, s2) / 44100) * Math.PI * 2;
+
+                    const initialFlash = (i < 300) ? ((seededRandom() * 2 - 1) * 1.8) : 0;
+                    const ringing = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.35);
+                    const tone = (ringing * burstEnv) + initialFlash;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            } 
+            else if (type.startsWith('ligo')) {
+                let phase = 0;
+                const topFreq = type === 'ligo-chirp' ? 400 : 800; 
+                const baseF = tonicFreq * 0.125 * octMultiplier;
+                const s1 = {val: baseF}, sVel = {val: 0};
+
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize; 
+                    const baseEnv = t;
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    
+                    const sweepAmount = Math.pow(t, 4) * topFreq * octMultiplier;
+                    phase += (processFreq(baseF + (sweepAmount * dspState.pitchDepth), s1) / 44100) * Math.PI * 2;
+                    
+                    const tone = (Math.sin(phase) * 0.7) + (Math.sin(phase / 2) * 0.3);
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv); 
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            } 
+            else if (type === 'exo-trappist') {
+                let p1 = 0, p2 = 0, p3 = 0;
+                const rootChord = tonicFreq * 0.5 * octMultiplier;
+                const s1 = {val: rootChord}, s2 = {val: rootChord * modalThirdRatio}, s3 = {val: rootChord * modalFifthRatio}, sVel = {val: 1};
+
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize; 
+                    let baseEnv = 1.0;
+                    const bottomWidth = 0.2, slopeWidth = 0.05;
+                    const midStart = 0.5 - (bottomWidth/2), midEnd = 0.5 + (bottomWidth/2);
+                    
+                    if (t > midStart && t < midEnd) baseEnv = 0.1;
+                    else if (t > (midStart - slopeWidth) && t <= midStart) baseEnv = 1.0 - ((t-(midStart - slopeWidth))/slopeWidth)*0.9;
+                    else if (t >= midEnd && t < (midEnd + slopeWidth)) baseEnv = 0.1 + ((t-midEnd)/slopeWidth)*0.9;
+                    
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    const bendFactor = 1.0 - ((1.0 - rawEnv) * dspState.pitchDepth * 0.75);
+                    
+                    p1 += (processFreq(rootChord * bendFactor, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(rootChord * modalThirdRatio * bendFactor, s2) / 44100) * Math.PI * 2;
+                    p3 += (processFreq(rootChord * modalFifthRatio * bendFactor, s3) / 44100) * Math.PI * 2;
+                    
+                    const tone = (Math.sin(p1) * 0.5) + (Math.sin(p2) * 0.25) + (Math.sin(p3) * 0.25);
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'exo-kepler') {
+                let p1 = 0, p2 = 0;
+                const tonicKepler = tonicFreq * octMultiplier;
+                const s1 = {val: tonicKepler}, s2 = {val: tonicKepler * modalThirdRatio}, sVel = {val: 1};
+
+                for(let i = 0; i < audioDataSize; i++){
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    let baseEnv = 1.0;
+                    const bottomWidth = 0.02, slopeWidth = 0.15;
+                    const midStart = 0.5 - (bottomWidth/2), midEnd = 0.5 + (bottomWidth/2);
+                    
+                    if (t > midStart && t < midEnd) baseEnv = 0.1;
+                    else if (t > (midStart - slopeWidth) && t <= midStart) baseEnv = 1.0 - ((t-(midStart - slopeWidth))/slopeWidth)*0.9;
+                    else if (t >= midEnd && t < (midEnd + slopeWidth)) baseEnv = 0.1 + ((t-midEnd)/slopeWidth)*0.9;
+                    
+                    const rawEnv = processSlew(processInvert(baseEnv));
+                    const white = (seededRandom() * 2 - 1) * 0.15; 
+                    const smoothWhite = (white + (seededRandom() * 2 - 1) * 0.15) * 0.5;
+                    const bendFactor = 1.0 - ((1.0 - rawEnv) * dspState.pitchDepth * 0.85);
+                    
+                    p1 += (processFreq(tonicKepler * bendFactor, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(tonicKepler * modalThirdRatio * bendFactor, s2) / 44100) * Math.PI * 2;
+                    const shimmer = (Math.sin(p1) * 0.28) + (Math.sin(p2) * 0.12); 
+                    
+                    const tone = smoothWhite + shimmer;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'exo-wasp') {
+                let p1 = 0, p2 = 0;
+                const tonicWasp = tonicFreq * 0.5 * octMultiplier;
+                const s1 = {val: tonicWasp}, s2 = {val: tonicWasp * modalFifthRatio}, sVel = {val: 1};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const phaseCurve = 0.82 + 0.18 * Math.cos(2 * Math.PI * t);
+                    const inTransit = (t >= 0.44 && t <= 0.56);
+                    const transitDip = inTransit ? (0.65 * Math.sin(Math.PI * (t - 0.44) / 0.12)) : 0.0;
+                    const baseEnv = Math.max(0.08, phaseCurve - transitDip);
+                    const rawEnv = processSlew(processInvert(baseEnv));
+
+                    const bendFactor = 1.0 - ((1.0 - rawEnv) * dspState.pitchDepth * 0.65);
+                    p1 += (processFreq(tonicWasp * bendFactor, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(tonicWasp * modalFifthRatio * bendFactor, s2) / 44100) * Math.PI * 2;
+
+                    const warmTone = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.3);
+                    const amp = warmTone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'cmb-planck') {
+                let p1 = 0, p2 = 0, p3 = 0;
+                const tonicCMB = tonicFreq * 0.5 * octMultiplier;
+                const s1 = {val: tonicCMB}, s2 = {val: tonicCMB * 2.5}, s3 = {val: tonicCMB * 3.6}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const acousticDrift = 0.5 + 0.1 * Math.sin(2 * Math.PI * t * 1.5) + 0.05 * (seededRandom() - 0.5);
+                    const rawEnv = processSlew(processInvert(acousticDrift));
+
+                    p1 += (processFreq(tonicCMB + (acousticDrift * 15 * dspState.pitchDepth), s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq((tonicCMB * 2.5) + (acousticDrift * 25 * dspState.pitchDepth), s2) / 44100) * Math.PI * 2;
+                    p3 += (processFreq((tonicCMB * 3.6) + (acousticDrift * 40 * dspState.pitchDepth), s3) / 44100) * Math.PI * 2;
+
+                    const pinkHiss = (seededRandom() * 2 - 1) * 0.06;
+                    const tone = (Math.sin(p1) * 0.45) + (Math.sin(p2) * 0.3) + (Math.sin(p3) * 0.2) + pinkHiss;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'voyager-plasma') {
+                let p1 = 0, p2 = 0;
+                const tonicPlasma = tonicFreq * octMultiplier;
+                const s1 = {val: tonicPlasma}, s2 = {val: tonicPlasma * 1.5}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const whistleSweep = 1.0 + (0.6 * t) + (0.015 * Math.sin(i * 0.003));
+                    const rawEnv = processSlew(processInvert(0.4 + 0.6 * Math.sin(Math.PI * t)));
+
+                    const f1 = tonicPlasma * whistleSweep * (1.0 + (t * dspState.pitchDepth * 0.5));
+                    p1 += (processFreq(f1, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(f1 * 1.5, s2) / 44100) * Math.PI * 2;
+
+                    const cosmicHiss = (seededRandom() * 2 - 1) * 0.04;
+                    const tone = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.25) + cosmicHiss;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'smbh-perseus') {
+                let p1 = 0, p2 = 0;
+                const subDrone = tonicFreq * 0.0625 * octMultiplier;
+                const s1 = {val: subDrone}, s2 = {val: subDrone * 2.0}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const ripple = 0.5 + 0.5 * Math.sin(2 * Math.PI * t * (2.0 * totalBars));
+                    const rawEnv = processSlew(processInvert(ripple));
+
+                    p1 += (processFreq(subDrone + (ripple * 8 * dspState.pitchDepth), s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq((subDrone * 2.0) + (ripple * 16 * dspState.pitchDepth), s2) / 44100) * Math.PI * 2;
+
+                    const cavernAir = (seededRandom() * 2 - 1) * 0.05 * ripple;
+                    const tone = (Math.sin(p1) * 0.75) + (Math.sin(p2) * 0.3) + cavernAir;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'frb-repeater') {
+                let p1 = 0;
+                const tonicFRB = tonicFreq * octMultiplier;
+                const s1 = {val: tonicFRB}, sVel = {val: 0};
+                const burstsPerPhrase = Math.max(2, Math.round(4 * totalBars));
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const burstCycle = (t * burstsPerPhrase) % 1.0;
+                    const burstEnv = Math.exp(-burstCycle * 14.0);
+                    const rawEnv = processSlew(processInvert(Math.max(0.01, burstEnv)));
+
+                    const dispersionRatio = 1.0 + (1.8 * Math.exp(-burstCycle * 8.0) * (dspState.pitchDepth > 0 ? dspState.pitchDepth : 0.5));
+                    p1 += (processFreq(tonicFRB * dispersionRatio, s1) / 44100) * Math.PI * 2;
+
+                    const radioStatic = (seededRandom() * 2 - 1) * 0.1 * burstEnv;
+                    const tone = (Math.sin(p1) * 0.85 + radioStatic) * burstEnv;
+                    const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+            else if (type === 'quasar-3c273') {
+                let p1 = 0, p2 = 0;
+                const tonicQuasar = tonicFreq * 0.5 * octMultiplier;
+                const s1 = {val: tonicQuasar}, s2 = {val: tonicQuasar * modalFifthRatio}, sVel = {val: 0};
+
+                for (let i = 0; i < audioDataSize; i++) {
+                    dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                    dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                    dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                    dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                    dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                    const t = i / audioDataSize;
+                    const flicker = 0.55 + 0.3 * Math.sin(2 * Math.PI * t * 3.5) + 0.15 * (seededRandom() - 0.5);
+                    const rawEnv = processSlew(processInvert(Math.max(0.05, Math.min(1.0, flicker))));
+
+                    const f1 = tonicQuasar * (1.0 + (flicker * dspState.pitchDepth * 0.4));
+                    p1 += (processFreq(f1, s1) / 44100) * Math.PI * 2;
+                    p2 += (processFreq(f1 * modalFifthRatio, s2) / 44100) * Math.PI * 2;
+
+                    const relativisticChirp = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.35);
+                    const amp = relativisticChirp * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                    audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+                }
+            }
+
+            let max = 0.001;
+            for(let i = 0; i < audioDataSize; i++) {
+                if (Math.abs(audioData[i]) > max) max = Math.abs(audioData[i]);
+            }
+            for(let i = 0; i < audioDataSize; i++) {
+                audioData[i] = (audioData[i] / max) * 0.8;
+            }
+
+            applyStereoPan();
+        }
+
+        /* === [MODULE: DSP - SCHROEDER-FREEVERB ENGINE] START === */
+        function applyReverb() {
+            if (!enableReverb || reverbWetRatio <= 0.001) return;
+
+            const N = audioDataSize;
+            const roomSizeNorm = Math.min(0.98, Math.max(0.1, reverbDecaySec / 10.0));
+            const feedback = 0.70 + (roomSizeNorm * 0.28);
+            const dampFactor = Math.max(0.05, Math.min(0.95, 1.0 - Math.exp(-2 * Math.PI * reverbDampHz / 44100.0)));
+
+            const combsL = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+            const combsR = [1139, 1211, 1300, 1379, 1445, 1514, 1580, 1640];
+            const allpassL = [225, 341, 441, 556];
+            const allpassR = [248, 364, 464, 579];
+
+            const outL = new Float32Array(N);
+            const outR = new Float32Array(N);
+
+            for (let k = 0; k < combsL.length; k++) {
+                const dLen = combsL[k];
+                const buf = new Float32Array(dLen);
+                let idx = 0;
+                let filterStore = 0.0;
+                for (let i = 0; i < N; i++) {
+                    const output = buf[idx];
+                    filterStore = (output * (1.0 - dampFactor)) + (filterStore * dampFactor);
+                    buf[idx] = audioDataL[i] + (filterStore * feedback);
+                    outL[i] += output;
+                    idx = (idx + 1) % dLen;
+                }
+            }
+
+            for (let k = 0; k < combsR.length; k++) {
+                const dLen = combsR[k];
+                const buf = new Float32Array(dLen);
+                let idx = 0;
+                let filterStore = 0.0;
+                for (let i = 0; i < N; i++) {
+                    const output = buf[idx];
+                    filterStore = (output * (1.0 - dampFactor)) + (filterStore * dampFactor);
+                    buf[idx] = audioDataR[i] + (filterStore * feedback);
+                    outR[i] += output;
+                    idx = (idx + 1) % dLen;
+                }
+            }
+
+            for (let k = 0; k < allpassL.length; k++) {
+                const dLen = allpassL[k];
+                const buf = new Float32Array(dLen);
+                let idx = 0;
+                for (let i = 0; i < N; i++) {
+                    const bufOut = buf[idx];
+                    const inVal = outL[i];
+                    buf[idx] = inVal + (bufOut * 0.5);
+                    outL[i] = bufOut - (inVal * 0.5);
+                    idx = (idx + 1) % dLen;
+                }
+            }
+
+            for (let k = 0; k < allpassR.length; k++) {
+                const dLen = allpassR[k];
+                const buf = new Float32Array(dLen);
+                let idx = 0;
+                for (let i = 0; i < N; i++) {
+                    const bufOut = buf[idx];
+                    const inVal = outR[i];
+                    buf[idx] = inVal + (bufOut * 0.5);
+                    outR[i] = bufOut - (inVal * 0.5);
+                    idx = (idx + 1) % dLen;
+                }
+            }
+
+            const scale = 0.12;
+            for (let i = 0; i < N; i++) {
+                audioDataL[i] = (audioDataL[i] * (1.0 - reverbWetRatio)) + (outL[i] * scale * reverbWetRatio);
+                audioDataR[i] = (audioDataR[i] * (1.0 - reverbWetRatio)) + (outR[i] * scale * reverbWetRatio);
+            }
+        }
+        /* === [MODULE: DSP - SCHROEDER-FREEVERB ENGINE] END === */
+
+        function applyStereoPan() {
+            if (audioDataL.length !== audioDataSize) {
+                audioDataL = new Float32Array(audioDataSize);
+                audioDataR = new Float32Array(audioDataSize);
+            }
+
+            const isPanMapped = mapPanEl && mapPanEl.checked;
+            const targetPanDepth = isPanMapped ? (parseFloat(panDepthEl.value) / 100) : 0;
+            const targetPanOffset = isPanMapped ? (parseFloat(panOffsetEl.value) / 100) : 0;
+            const mode = panModeEl ? panModeEl.value : 'transit';
+
+            const targetWidthRatio = stereoWidthEl ? (parseFloat(stereoWidthEl.value) / 100) : 1.0;
+            const targetCrossoverHz = monoBassEl ? parseFloat(monoBassEl.value) : 140;
+
+            const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.panDepth += (targetPanDepth - dspState.panDepth) * paramSlewAlpha;
+                dspState.panOffset += (targetPanOffset - dspState.panOffset) * paramSlewAlpha;
+
+                const monoSample = audioData[i];
+                let mod = 0;
+
+                if (isPanMapped) {
+                    const t = i / audioDataSize;
+                    if (mode === 'transit') {
+                        mod = (t * 2) - 1; 
+                    } else if (mode === 'orbit') {
+                        mod = Math.sin(2 * Math.PI * t * totalBars); 
+                    } else if (mode === 'data') {
+                        mod = (Math.abs(monoSample) * 2) - 1; 
+                    }
+                }
+
+                const panPos = Math.max(-1.0, Math.min(1.0, dspState.panOffset + (mod * dspState.panDepth)));
+                const angle = (panPos + 1.0) * (Math.PI / 4);
+                audioDataL[i] = monoSample * Math.cos(angle);
+                audioDataR[i] = monoSample * Math.sin(angle);
+            }
+
+            let lowL = 0, lowR = 0;
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.stereoWidth += (targetWidthRatio - dspState.stereoWidth) * paramSlewAlpha;
+                dspState.monoBass += (targetCrossoverHz - dspState.monoBass) * paramSlewAlpha;
+
+                let l = audioDataL[i];
+                let r = audioDataR[i];
+
+                const useCrossover = dspState.monoBass > 0;
+                if (useCrossover) {
+                    const alpha = (1 - Math.exp(-2 * Math.PI * dspState.monoBass / 44100));
+                    lowL += alpha * (l - lowL);
+                    lowR += alpha * (r - lowR);
+
+                    const monoLow = 0.5 * (lowL + lowR);
+                    const highL = l - lowL;
+                    const highR = r - lowR;
+
+                    l = monoLow + highL;
+                    r = monoLow + highR;
+                }
+
+                const mid = 0.5 * (l + r);
+                const side = 0.5 * (l - r);
+                const expandedSide = side * dspState.stereoWidth;
+
+                audioDataL[i] = mid + expandedSide;
+                audioDataR[i] = mid - expandedSide;
+            }
+
+            let hpfS1L = 0, hpfS2L = 0, hpfS1R = 0, hpfS2R = 0;
+            let lpfS1L = 0, lpfS2L = 0, lpfS1R = 0, lpfS2R = 0;
+
+            const gH = Math.tan(Math.PI * (25 / 44100));
+            const kH = 1.414;
+            const a1H = 1.0 / (1.0 + gH * (gH + kH));
+            const a2H = gH * a1H;
+            const a3H = gH * a2H;
+
+            const gL = Math.tan(Math.PI * Math.min(0.48, 16000 / 44100));
+            const kL = 1.414;
+            const a1L = 1.0 / (1.0 + gL * (gL + kL));
+            const a2L = gL * a1L;
+            const a3L = gL * a2L;
+
+            for (let i = 0; i < audioDataSize; i++) {
+                let l = audioDataL[i];
+                let r = audioDataR[i];
+
+                const v3HL = l - hpfS2L;
+                const v1HL = a1H * hpfS1L + a2H * v3HL;
+                const v2HL = hpfS2L + a2H * hpfS1L + a3H * v3HL;
+                hpfS1L = 2.0 * v1HL - hpfS1L;
+                hpfS2L = 2.0 * v2HL - hpfS2L;
+                l = l - kH * v1HL - v2HL;
+
+                const v3HR = r - hpfS2R;
+                const v1HR = a1H * hpfS1R + a2H * v3HR;
+                const v2HR = hpfS2R + a2H * hpfS1R + a3H * v3HR;
+                hpfS1R = 2.0 * v1HR - hpfS1R;
+                hpfS2R = 2.0 * v2HR - hpfS2R;
+                r = r - kH * v1HR - v2HR;
+
+                const v3LL = l - lpfS2L;
+                const v1LL = a1L * lpfS1L + a2L * v3LL;
+                const v2LL = lpfS2L + a2L * lpfS1L + a3L * v3LL;
+                lpfS1L = 2.0 * v1LL - lpfS1L;
+                lpfS2L = 2.0 * v2LL - lpfS2L;
+                l = v2LL;
+
+                const v3LR = r - lpfS2R;
+                const v1LR = a1L * lpfS1R + a2L * v3LR;
+                const v2LR = lpfS2R + a2L * lpfS1R + a3L * v3LR;
+                lpfS1R = 2.0 * v1LR - lpfS1R;
+                lpfS2R = 2.0 * v2LR - lpfS2R;
+                r = v2LR;
+
+                audioDataL[i] = Math.max(-1.0, Math.min(1.0, l));
+                audioDataR[i] = Math.max(-1.0, Math.min(1.0, r));
+            }
+
+            applyReverb();
+
+            const M = Math.min(1024, Math.floor(audioDataSize / 4));
+            const headL = new Float32Array(M);
+            const headR = new Float32Array(M);
+            const tailL = new Float32Array(M);
+            const tailR = new Float32Array(M);
+
+            for (let i = 0; i < M; i++) {
+                headL[i] = audioDataL[i];
+                headR[i] = audioDataR[i];
+                tailL[i] = audioDataL[audioDataSize - M + i];
+                tailR[i] = audioDataR[audioDataSize - M + i];
+            }
+
+            for (let i = 0; i < M; i++) {
+                const a = i / M;
+                const wIn = Math.sin(0.5 * Math.PI * a);
+                const wOut = Math.cos(0.5 * Math.PI * a);
+
+                audioDataL[i] = headL[i] * wIn + tailL[i] * wOut;
+                audioDataR[i] = headR[i] * wIn + tailR[i] * wOut;
+            }
+
+            const startValL = audioDataL[0];
+            const startValR = audioDataR[0];
+
+            for (let i = 0; i < M; i++) {
+                const a = i / M;
+                const wIn = Math.sin(0.5 * Math.PI * a);
+                const wOut = Math.cos(0.5 * Math.PI * a);
+
+                const tailIdx = audioDataSize - M + i;
+                audioDataL[tailIdx] = tailL[i] * wOut + startValL * wIn;
+                audioDataR[tailIdx] = tailR[i] * wOut + startValR * wIn;
+            }
+        }
+
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth || 500;
+            canvas.height = canvas.offsetHeight || 75;
+            drawOscilloscope();
+        }
+
+        function drawOscilloscope() {
+            const w = canvas.width || 500;
+            const h = canvas.height || 75;
+            ctx.clearRect(0, 0, w, h);
+            ctx.beginPath();
+            ctx.strokeStyle = canvasAccentColor;
+            ctx.lineWidth = 1;
+            
+            const step = Math.max(1, Math.floor(audioDataSize / w));
+            for (let i = 0; i < w; i++) {
+                let min = 1, max = -1;
+                const offset = i * step;
+                for (let j = 0; j < step; j++) {
+                    const idx = offset + j;
+                    if (idx < audioDataSize) {
+                        const val = audioData[idx];
+                        if (val < min) min = val;
+                        if (val > max) max = val;
+                    }
+                }
+                const yMin = (1 - (min + 1) / 2) * h;
+                const yMax = (1 - (max + 1) / 2) * h;
+                ctx.moveTo(i, yMin);
+                ctx.lineTo(i, yMax);
+            }
+            ctx.stroke();
+
+            if (isPlaying && audioCtx && barDuration > 0) {
+                const elapsed = (audioCtx.currentTime - playStartTime) % barDuration;
+                const playheadX = (elapsed / barDuration) * w;
+                
+                ctx.beginPath();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.moveTo(playheadX, 0);
+                ctx.lineTo(playheadX, h);
+                ctx.stroke();
+            }
+        }
+
+        function animatePlayhead() {
+            if (isPlaying) {
+                drawOscilloscope();
+                animationFrameId = requestAnimationFrame(animatePlayhead);
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function updateDeckStatus() {
+            const barLabel = totalBars === 0.5 ? '1/2 Bar' : (totalBars === 1 ? '1 Bar' : `${totalBars} Bars`);
+            const transportStateBadge = document.getElementById('transportStateBadge');
+            const loopSyncBadge = document.getElementById('loopSyncBadge');
+
+            if (transportStateBadge) {
+                transportStateBadge.innerText = isPlaying ? "▶ RUNNING" : "⏸ STOPPED";
+                transportStateBadge.style.color = isPlaying ? "var(--accent)" : "var(--text-muted)";
+            }
+            if (loopSyncBadge) {
+                loopSyncBadge.innerText = `⏱ Loop: ${barLabel} @ ${currentBpm} BPM`;
+            }
+        }
+
+        function startAudioEngine() {
+            try {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    try {
+                        audioCtx = new AudioContextClass({ sampleRate: 44100 });
+                    } catch (e) {
+                        audioCtx = new AudioContextClass();
+                    }
+                    
+                    eqNodes = eqBands.map(freq => {
+                        let eq = audioCtx.createBiquadFilter();
+                        eq.type = "peaking";
+                        eq.frequency.value = freq;
+                        eq.Q.value = 1.0;
+                        eq.gain.value = 0;
+                        return eq;
+                    });
+                    
+                    for (let i = 0; i < eqNodes.length - 1; i++) {
+                        eqNodes[i].connect(eqNodes[i + 1]);
+                    }
+                    
+                    masterGainNode = audioCtx.createGain();
+                    eqNodes[eqNodes.length - 1].connect(masterGainNode);
+                    masterGainNode.connect(audioCtx.destination);
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+
+                if (isPlaying && sourceNode && activeAudioBuffer && activeAudioBuffer.length === audioDataSize) {
+                    activeAudioBuffer.getChannelData(0).set(audioDataL);
+                    activeAudioBuffer.getChannelData(1).set(audioDataR);
+                    return;
+                }
+
+                if (sourceNode) {
+                    try { sourceNode.stop(); } catch(e) {}
+                    sourceNode = null;
+                }
+                
+                activeAudioBuffer = audioCtx.createBuffer(2, audioDataSize, 44100);
+                activeAudioBuffer.getChannelData(0).set(audioDataL);
+                activeAudioBuffer.getChannelData(1).set(audioDataR);
+                
+                sourceNode = audioCtx.createBufferSource();
+                sourceNode.buffer = activeAudioBuffer;
+                sourceNode.loop = true; 
+                
+                if (!masterGainNode) {
+                    masterGainNode = audioCtx.createGain();
+                    masterGainNode.connect(audioCtx.destination);
+                }
+                masterGainNode.gain.setValueAtTime(0.2 * masterVolVal, audioCtx.currentTime);
+                
+                if (enableEQEl && enableEQEl.checked && eqNodes.length > 0) {
+                    sourceNode.connect(eqNodes[0]);
+                } else {
+                    sourceNode.connect(masterGainNode);
+                }
+                
+                playStartTime = audioCtx.currentTime;
+                sourceNode.start();
+
+                if (animationFrameId) cancelAnimationFrame(animationFrameId);
+                animationFrameId = requestAnimationFrame(animatePlayhead);
+            } catch (err) {
+                console.error("Audio Engine Start Error:", err);
+            }
+        }
+
+        function stopAudioEngine() {
+            isPlaying = false;
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            if (sourceNode) {
+                try { sourceNode.stop(); } catch(e) {}
+                sourceNode = null;
+            }
+            activeAudioBuffer = null;
+            playBtn.innerHTML = "▶ Play";
+            playBtn.style.background = canvasAccentColor;
+            playBtn.style.color = "#000";
+            updateDeckStatus();
+            drawOscilloscope();
+        }
+
+        if (masterVolSliderEl) {
+            masterVolSliderEl.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                masterVolVal = val / 100;
+                if (masterVolBadgeEl) masterVolBadgeEl.innerText = `${val}%`;
+                if (masterGainNode && audioCtx) {
+                    masterGainNode.gain.setValueAtTime(0.2 * masterVolVal, audioCtx.currentTime);
+                }
+            });
+        }
+
+        playBtn.addEventListener('click', function() {
+            if (!isPlaying) {
+                isPlaying = true;
+                startAudioEngine();
+                playBtn.innerHTML = "■ Stop";
+                playBtn.style.background = "#ff3366";
+                playBtn.style.color = "#fff";
+                updateDeckStatus();
+            } else {
+                stopAudioEngine();
+            }
+        });
+
+        let updateScheduled = false;
+        function scheduleAudioUpdate() {
+            if (!updateScheduled) {
+                updateScheduled = true;
+                requestAnimationFrame(() => {
+                    generateCosmicData(currentDataType);
+                    drawOscilloscope();
+                    if (isPlaying) { 
+                        startAudioEngine(); 
+                    }
+                    updateScheduled = false;
+                });
+            }
+        }
+
+        function updateTempo(newBpm) {
+            currentBpm = Math.max(40, Math.min(240, Math.round(newBpm)));
+            tempoInputEl.value = currentBpm;
+            tempoSliderEl.value = currentBpm;
+            bpmDisplayEl.innerText = `${currentBpm} BPM`;
+            
+            totalBars = parseFloat(timeStretchSelectEl.value) || 1;
+            const singleBarSeconds = (60 / currentBpm) * 4;
+            barDuration = singleBarSeconds * totalBars;
+            audioDataSize = Math.round(44100 * barDuration);
+            activeAudioBuffer = null;
+            
+            const barLabel = totalBars === 0.5 ? '1/2 Bar' : (totalBars === 1 ? '1 Bar' : `${totalBars} Bars`);
+            loopLengthBadgeEl.innerText = `${barLabel} = ${barDuration.toFixed(2)}s`;
+            timeStretchBadgeEl.innerText = `${barLabel} (${barDuration.toFixed(2)}s)`;
+            stretchDurationBadgeEl.innerText = `${barDuration.toFixed(2)} s`;
+            
+            updateDeckStatus();
+            updateMidiSubtext();
+            
+            if (isLinked) {
+                abletonLinkBtn.innerText = `🔗 LINK (${currentBpm} BPM)`;
+            }
+            
+            scheduleAudioUpdate();
+        }
+
+        function updateMidiSubtext() {
+            const scaleName = scaleSelectEl.options[scaleSelectEl.selectedIndex].text;
+            const barLabel = totalBars === 0.5 ? '1/2-Bar' : (totalBars === 1 ? '1-Bar' : `${totalBars}-Bars`);
+            midiSubtextEl.innerText = `Export ${barLabel} @ ${currentBpm} BPM in ${scaleName}`;
+        }
+
+        tempoInputEl.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            if (!isNaN(val) && val >= 40 && val <= 240) updateTempo(val);
+        });
+
+        tempoSliderEl.addEventListener('input', (e) => {
+            updateTempo(parseInt(e.target.value));
+        });
+
+        timeStretchSelectEl.addEventListener('change', () => {
+            updateTempo(currentBpm);
+        });
+
+        scaleSelectEl.addEventListener('change', () => {
+            updateMidiSubtext();
+            scheduleAudioUpdate();
+        });
+
+        let tapHistory = [];
+        tapTempoBtn.addEventListener('click', () => {
+            const now = performance.now();
+            tapHistory.push(now);
+            if (tapHistory.length > 5) tapHistory.shift();
+            
+            if (tapHistory.length > 1) {
+                const intervals = [];
+                for (let i = 1; i < tapHistory.length; i++) {
+                    intervals.push(tapHistory[i] - tapHistory[i - 1]);
+                }
+                if (intervals[intervals.length - 1] > 2500) {
+                    tapHistory = [now];
+                    return;
+                }
+                const avgInterval = intervals.reduce((sum, v) => sum + v, 0) / intervals.length;
+                const calculatedBpm = Math.round(60000 / avgInterval);
+                if (calculatedBpm >= 40 && calculatedBpm <= 240) {
+                    updateTempo(calculatedBpm);
+                }
+            }
+            tapTempoBtn.style.borderColor = "var(--accent)";
+            setTimeout(() => tapTempoBtn.style.borderColor = "var(--border)", 150);
+        });
+
+        abletonLinkBtn.addEventListener('click', () => {
+            isLinked = !isLinked;
+            if (isLinked) {
+                abletonLinkBtn.classList.add('active');
+                abletonLinkBtn.innerText = `🔗 LINK (${currentBpm} BPM)`;
+            } else {
+                abletonLinkBtn.classList.remove('active');
+                abletonLinkBtn.innerText = `🔗 LINK`;
+            }
+        });
+
+        const subAudibleDatasets = {
+            'smbh-perseus': 'Infrasonic Signal: Enable Pitch mapping for audibility (57 Octaves Below Middle C)',
+            'ligo-chirp': 'Frequency Chirp: Enable Pitch mapping for binary merger sweep tracking',
+            'ligo-neutron': 'High-Frequency Riser: Enable Pitch mapping for scale quantization'
+        };
+
+        function checkSubAudibleGuidance() {
+            const warningBadge = document.getElementById('datasetWarningBadge');
+            const pitchNotice = document.getElementById('pitchNoticeBadge');
+            const reason = subAudibleDatasets[currentDataType];
+
+            if (reason && mapPitchEl && !mapPitchEl.checked) {
+                if (warningBadge) {
+                    warningBadge.innerText = `⚠️ Pitch Mapping Required`;
+                    warningBadge.title = reason;
+                    warningBadge.style.display = 'inline-block';
+                }
+                if (pitchNotice) {
+                    pitchNotice.innerText = `⚠️ ${reason}`;
+                    pitchNotice.style.display = 'block';
+                }
+            } else {
+                if (warningBadge) warningBadge.style.display = 'none';
+                if (pitchNotice) pitchNotice.style.display = 'none';
+            }
+        }
+
+        function bindDatasetClicks() {
+            document.querySelectorAll('.dataset-item').forEach(item => {
+                item.addEventListener('click', function() {
+                    document.querySelectorAll('.dataset-item').forEach(i => i.classList.remove('active'));
+                    this.classList.add('active');
+                    
+                    const newType = this.getAttribute('data-type');
+                    document.getElementById('currentDatasetLabel').innerText = this.querySelector('.dataset-title').innerText;
+                    if (nerdBlurbs[newType]) {
+                        document.getElementById('currentDatasetBlurb').innerText = nerdBlurbs[newType];
+                    }
+                    
+                    currentDataType = newType;
+                    checkSubAudibleGuidance();
+                    scheduleAudioUpdate();
+                });
+            });
+        }
+        bindDatasetClicks();
+
+        mapPitchEl.addEventListener('change', () => {
+            pitchDrawerEl.classList.toggle('open', mapPitchEl.checked);
+            pitchActiveBadgeEl.innerText = mapPitchEl.checked ? "Active" : "Off";
+            pitchActiveBadgeEl.style.color = mapPitchEl.checked ? "var(--accent)" : "var(--text-muted)";
+            checkSubAudibleGuidance();
+            scheduleAudioUpdate();
+        });
+
+        pitchDepthEl.addEventListener('input', (e) => { depthBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        pitchRegisterEl.addEventListener('input', (e) => {
+            const labels = {'-2': '-2 Oct (Sub)', '-1': '-1 Oct (Bass)', '0': '0 (Normal)', '1': '+1 Oct (High)', '2': '+2 Oct (Shimmer)'};
+            registerBadgeEl.innerText = labels[e.target.value]; 
+            scheduleAudioUpdate(); 
+        });
+        pitchSnapEl.addEventListener('input', (e) => {
+            snapBadgeEl.innerText = e.target.value === '0' ? '0% (Raw Drift)' : `${e.target.value}% (Tune to Scale)`; 
+            scheduleAudioUpdate(); 
+        });
+        pitchGlideEl.addEventListener('input', (e) => { glideBadgeEl.innerText = `${e.target.value} ms`; scheduleAudioUpdate(); });
+
+        mapVelocityEl.addEventListener('change', () => {
+            velocityDrawerEl.classList.toggle('open', mapVelocityEl.checked);
+            velActiveBadgeEl.innerText = mapVelocityEl.checked ? "Active" : "Off";
+            velActiveBadgeEl.style.color = mapVelocityEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+
+        function updateVelocityLabels() {
+            const topology = velTopologyEl ? velTopologyEl.value : 'expander';
+            if (topology === 'saturation') {
+                velCurveLabelEl.innerText = "Harmonic Drive";
+                velSmoothLabelEl.innerText = "Overload Softness";
+            } else if (topology === 'transient') {
+                velCurveLabelEl.innerText = "Impulse Punch Gain";
+                velSmoothLabelEl.innerText = "Transient Duration";
+            } else {
+                velCurveLabelEl.innerText = "Expansion Ratio";
+                velSmoothLabelEl.innerText = "Envelope Smoothing";
+            }
+        }
+
+        if (velTopologyEl) {
+            velTopologyEl.addEventListener('change', () => {
+                updateVelocityLabels();
+                scheduleAudioUpdate();
+            });
+        }
+
+        velDepthEl.addEventListener('input', (e) => { velDepthBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        velFloorEl.addEventListener('input', (e) => { velFloorBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        velCurveEl.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            velCurveBadgeEl.innerText = val < 0 ? `${val}%` : (val > 0 ? `+${val}%` : `0% (Linear)`);
+            scheduleAudioUpdate();
+        });
+        velSmoothEl.addEventListener('input', (e) => { velSmoothBadgeEl.innerText = `${e.target.value} ms`; scheduleAudioUpdate(); });
+        updateVelocityLabels();
+
+        mapFilterEl.addEventListener('change', () => {
+            filterDrawerEl.classList.toggle('open', mapFilterEl.checked);
+            filterActiveBadgeEl.innerText = mapFilterEl.checked ? "Active" : "Off";
+            filterActiveBadgeEl.style.color = mapFilterEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+        filtDepthEl.addEventListener('input', (e) => { filtDepthBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        filtCutoffEl.addEventListener('input', (e) => { filtCutoffBadgeEl.innerText = `${e.target.value} Hz`; scheduleAudioUpdate(); });
+        filtResEl.addEventListener('input', (e) => { filtResBadgeEl.innerText = (e.target.value / 10).toFixed(1); scheduleAudioUpdate(); });
+        filtTypeEl.addEventListener('change', scheduleAudioUpdate);
+        
+        if (enableEQEl) {
+            enableEQEl.addEventListener('change', () => {
+                enableEQ = enableEQEl.checked;
+                eqDrawerEl.classList.toggle('open', enableEQ);
+                if (eqActiveBadgeEl) {
+                    eqActiveBadgeEl.innerText = enableEQ ? "Active" : "Off";
+                    eqActiveBadgeEl.style.color = enableEQ ? "var(--accent)" : "var(--text-muted)";
+                }
+                
+                if (isPlaying && sourceNode) {
+                    sourceNode.disconnect();
+                    if (enableEQ && eqNodes.length > 0) {
+                        sourceNode.connect(eqNodes[0]);
+                    } else {
+                        sourceNode.connect(masterGainNode);
+                    }
+                }
+            });
+        }
+        
+        if (eqTopologyEl) eqTopologyEl.addEventListener('change', updateEQTopology);
+        eqFaders.forEach(fader => {
+            fader.addEventListener('input', () => {
+                updateEQTopology();
+            });
+        });
+
+        /* === [MODULE: UI - COSMIC REVERB MAPPING LISTENERS] START === */
+        if (enableReverbEl) {
+            enableReverbEl.addEventListener('change', () => {
+                enableReverb = enableReverbEl.checked;
+                if (reverbDrawerEl) reverbDrawerEl.classList.toggle('open', enableReverb);
+                if (reverbActiveBadgeEl) {
+                    reverbActiveBadgeEl.innerText = enableReverb ? "Active" : "Off";
+                    reverbActiveBadgeEl.style.color = enableReverb ? "var(--accent)" : "var(--text-muted)";
+                }
+                scheduleAudioUpdate();
+            });
+        }
+
+        if (reverbPresetEl) {
+            reverbPresetEl.addEventListener('change', (e) => {
+                const preset = e.target.value;
+                if (preset === 'station') {
+                    reverbDecayEl.value = 20;
+                    reverbDampEl.value = 6000;
+                    reverbWetEl.value = 30;
+                } else if (preset === 'cavern') {
+                    reverbDecayEl.value = 35;
+                    reverbDampEl.value = 3500;
+                    reverbWetEl.value = 45;
+                } else if (preset === 'void') {
+                    reverbDecayEl.value = 60;
+                    reverbDampEl.value = 2000;
+                    reverbWetEl.value = 60;
+                } else if (preset === 'shimmer') {
+                    reverbDecayEl.value = 40;
+                    reverbDampEl.value = 12000;
+                    reverbWetEl.value = 35;
+                }
+                
+                reverbDecaySec = parseFloat(reverbDecayEl.value) / 10.0;
+                reverbDampHz = parseFloat(reverbDampEl.value);
+                reverbWetRatio = parseFloat(reverbWetEl.value) / 100.0;
+                
+                if (reverbDecayBadgeEl) reverbDecayBadgeEl.innerText = `${reverbDecaySec.toFixed(1)} s`;
+                if (reverbDampBadgeEl) reverbDampBadgeEl.innerText = `${(reverbDampHz / 1000).toFixed(1)} kHz`;
+                if (reverbWetBadgeEl) reverbWetBadgeEl.innerText = `${reverbWetEl.value}%`;
+                
+                scheduleAudioUpdate();
+            });
+        }
+
+        if (reverbDecayEl) {
+            reverbDecayEl.addEventListener('input', (e) => {
+                reverbDecaySec = parseFloat(e.target.value) / 10.0;
+                if (reverbDecayBadgeEl) reverbDecayBadgeEl.innerText = `${reverbDecaySec.toFixed(1)} s`;
+                scheduleAudioUpdate();
+            });
+        }
+
+        if (reverbDampEl) {
+            reverbDampEl.addEventListener('input', (e) => {
+                reverbDampHz = parseFloat(e.target.value);
+                if (reverbDampBadgeEl) reverbDampBadgeEl.innerText = `${(reverbDampHz / 1000).toFixed(1)} kHz`;
+                scheduleAudioUpdate();
+            });
+        }
+
+        if (reverbWetEl) {
+            reverbWetEl.addEventListener('input', (e) => {
+                reverbWetRatio = parseFloat(e.target.value) / 100.0;
+                if (reverbWetBadgeEl) reverbWetBadgeEl.innerText = `${e.target.value}%`;
+                scheduleAudioUpdate();
+            });
+        }
+        /* === [MODULE: UI - COSMIC REVERB MAPPING LISTENERS] END === */
+
+        mapDensityEl.addEventListener('change', () => {
+            densityDrawerEl.classList.toggle('open', mapDensityEl.checked);
+            densityActiveBadgeEl.innerText = mapDensityEl.checked ? "Active" : "Off";
+            densityActiveBadgeEl.style.color = mapDensityEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+        denseDepthEl.addEventListener('input', (e) => { denseDepthBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        denseGridEl.addEventListener('change', scheduleAudioUpdate);
+        denseGateEl.addEventListener('input', (e) => { denseGateBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+        denseThreshEl.addEventListener('input', (e) => { denseThreshBadgeEl.innerText = `${e.target.value}%`; scheduleAudioUpdate(); });
+
+        mapPanEl.addEventListener('change', () => {
+            panDrawerEl.classList.toggle('open', mapPanEl.checked);
+            panActiveBadgeEl.innerText = mapPanEl.checked ? "Active" : "Off";
+            panActiveBadgeEl.style.color = mapPanEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+        panDepthEl.addEventListener('input', (e) => {
+            panDepthBadgeEl.innerText = `${e.target.value}%`;
+            scheduleAudioUpdate();
+        });
+        panOffsetEl.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            panOffsetBadgeEl.innerText = val < 0 ? `${Math.abs(val)}% L` : (val > 0 ? `${val}% R` : '0% (Center)');
+            scheduleAudioUpdate();
+        });
+        panModeEl.addEventListener('change', scheduleAudioUpdate);
+
+        stereoWidthEl.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            if (val === 0) stereoWidthBadgeEl.innerText = "0% (Mono)";
+            else if (val === 100) stereoWidthBadgeEl.innerText = "100% (Natural)";
+            else if (val > 100) stereoWidthBadgeEl.innerText = `${val}% (Hyper-Wide)`;
+            else stereoWidthBadgeEl.innerText = `${val}% (Narrowed)`;
+            scheduleAudioUpdate();
+        });
+
+        monoBassEl.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            monoBassBadgeEl.innerText = val === 0 ? "Off (0 Hz)" : `${val} Hz`;
+            scheduleAudioUpdate();
+        });
+
+        sculptSlewEl.addEventListener('change', () => {
+            slewDrawerEl.classList.toggle('open', sculptSlewEl.checked);
+            slewActiveBadgeEl.innerText = sculptSlewEl.checked ? "Active" : "Off";
+            slewActiveBadgeEl.style.color = sculptSlewEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+        slewAttackEl.addEventListener('input', (e) => { slewAttackBadgeEl.innerText = `${e.target.value} ms`; scheduleAudioUpdate(); });
+        slewDecayEl.addEventListener('input', (e) => { slewDecayBadgeEl.innerText = `${e.target.value} ms`; scheduleAudioUpdate(); });
+
+        sculptInvertEl.addEventListener('change', () => {
+            invertActiveBadgeEl.innerText = sculptInvertEl.checked ? "Active" : "Off";
+            invertActiveBadgeEl.style.color = sculptInvertEl.checked ? "var(--accent)" : "var(--text-muted)";
+            scheduleAudioUpdate();
+        });
+
+        function generateStandaloneMidiUri() {
+            const activeScaleKey = scaleSelectEl.value;
+            const octShift = parseInt(pitchRegisterEl.value) || 0;
+            const baseRoot = (scaleRootMidi[activeScaleKey] || 60) + (octShift * 12);
+            
+            const isDensityMapped = mapDensityEl.checked;
+            const dGridBase = isDensityMapped ? parseInt(denseGridEl.value) : 16;
+            const totalSteps = Math.max(1, Math.round(dGridBase * totalBars));
+            const dThresh = isDensityMapped ? parseFloat(denseThreshEl.value) / 100 : 0;
+            const stepSamples = Math.floor(audioDataSize / totalSteps);
+
+            const ticksPerQuarter = 480;
+            const stepTicks = Math.round((ticksPerQuarter * 4) / dGridBase);
+            const mpq = Math.round(60000000 / currentBpm);
+
+            function toVLQ(n) {
+                const bytes = [];
+                bytes.push(n & 0x7F);
+                n >>= 7;
+                while (n > 0) {
+                    bytes.unshift((n & 0x7F) | 0x80);
+                    n >>= 7;
+                }
+                return bytes;
+            }
+
+            const trackBytes = [
+                0x00, 0xFF, 0x51, 0x03, (mpq >> 16) & 0xFF, (mpq >> 8) & 0xFF, mpq & 0xFF,
+                0x00, 0xFF, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08
+            ];
+
+            let pendingDelta = 0;
+            for (let s = 0; s < totalSteps; s++) {
+                const sampleVal = Math.abs(audioData[s * stepSamples] || 0);
+                
+                if (isDensityMapped && sampleVal < dThresh) {
+                    pendingDelta += stepTicks;
+                    continue;
+                }
+
+                const vel = mapVelocityEl.checked ? Math.max(30, Math.min(127, Math.round(sampleVal * 127))) : 100;
+                let noteMidi = baseRoot;
+                if (mapPitchEl.checked) {
+                    const noteFreq = baseRoot > 0 ? 440 * Math.pow(2, (baseRoot - 69) / 12) : 261.63;
+                    const modFreq = noteFreq + (sampleVal * 150);
+                    const snapped = getNearestScaleFreq(modFreq, activeScaleKey);
+                    noteMidi = Math.round(69 + 12 * Math.log2(snapped / 440));
+                }
+
+                trackBytes.push(...toVLQ(pendingDelta), 0x90, noteMidi & 0x7F, vel & 0x7F);
+                trackBytes.push(...toVLQ(stepTicks), 0x80, noteMidi & 0x7F, 0x00);
+                pendingDelta = 0;
+            }
+
+            trackBytes.push(...toVLQ(pendingDelta), 0xFF, 0x2F, 0x00);
+
+            const trackLen = trackBytes.length;
+            const fullFile = new Uint8Array([
+                0x4D, 0x54, 0x68, 0x64,
+                0x00, 0x00, 0x00, 0x06,
+                0x00, 0x00,
+                0x00, 0x01,
+                (ticksPerQuarter >> 8) & 0xFF, ticksPerQuarter & 0xFF,
+                0x4D, 0x54, 0x72, 0x6B,
+                (trackLen >> 24) & 0xFF, (trackLen >> 16) & 0xFF, (trackLen >> 8) & 0xFF, trackLen & 0xFF,
+                ...trackBytes
+            ]);
+
+            let binary = '';
+            for (let i = 0; i < fullFile.length; i++) {
+                binary += String.fromCharCode(fullFile[i]);
+            }
+            return 'data:audio/midi;base64,' + btoa(binary);
+        }
+
+        exportMidiBtn.addEventListener('click', () => {
+            try {
+                const uri = generateStandaloneMidiUri();
+                const dlLink = document.createElement('a');
+                dlLink.href = uri;
+                const barTag = totalBars === 0.5 ? 'HalfBar' : `${totalBars}Bars`;
+                dlLink.download = `AstroSonic_${currentDataType}_${barTag}_${currentBpm}BPM_${scaleSelectEl.value}.mid`;
+                document.body.appendChild(dlLink);
+                dlLink.click();
+                document.body.removeChild(dlLink);
+            } catch (err) {
+                console.error("MIDI Export Error:", err);
+            }
+        });
+
+        function generateStandaloneWavBlob() {
+            const numChannels = 2;
+            const sampleRate = 44100;
+            const bitsPerSample = 16;
+            const bytesPerSample = bitsPerSample / 8;
+            const blockAlign = numChannels * bytesPerSample;
+            const byteRate = sampleRate * blockAlign;
+            const dataSize = audioDataSize * blockAlign;
+            const headerSize = 44;
+            const totalSize = headerSize + dataSize;
+
+            const arrayBuffer = new ArrayBuffer(totalSize);
+            const view = new DataView(arrayBuffer);
+
+            function writeString(offset, string) {
+                for (let i = 0; i < string.length; i++) {
+                    view.setUint8(offset + i, string.charCodeAt(i));
+                }
+            }
+
+            writeString(0, 'RIFF');
+            view.setUint32(4, totalSize - 8, true);
+            writeString(8, 'WAVE');
+
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);             
+            view.setUint16(22, numChannels, true);   
+            view.setUint32(24, sampleRate, true);    
+            view.setUint32(28, byteRate, true);      
+            view.setUint16(32, blockAlign, true);    
+            view.setUint16(34, bitsPerSample, true); 
+
+            writeString(36, 'data');
+            view.setUint32(40, dataSize, true);
+
+            let offset = 44;
+            for (let i = 0; i < audioDataSize; i++) {
+                const sampleL = Math.max(-1.0, Math.min(1.0, audioDataL[i] || 0));
+                const sampleR = Math.max(-1.0, Math.min(1.0, audioDataR[i] || 0));
+                
+                const int16L = sampleL < 0 ? sampleL * 0x8000 : sampleL * 0x7FFF;
+                const int16R = sampleR < 0 ? sampleR * 0x8000 : sampleR * 0x7FFF;
+
+                view.setInt16(offset, int16L, true);
+                view.setInt16(offset + 2, int16R, true);
+                offset += 4;
+            }
+
+            return new Blob([arrayBuffer], { type: 'audio/wav' });
+        }
+
+        exportWavBtn.addEventListener('click', () => {
+            try {
+                if (!audioDataL || audioDataSize === 0) {
+                    console.warn("No stereo audio buffer ready to export.");
+                    return;
+                }
+
+                const wavBlob = generateStandaloneWavBlob();
+                const url = URL.createObjectURL(wavBlob);
+                const dlLink = document.createElement('a');
+                dlLink.href = url;
+
+                const barTag = totalBars === 0.5 ? 'HalfBar' : `${totalBars}Bars`;
+                dlLink.download = `AstroSonic_${currentDataType}_${barTag}_${currentBpm}BPM_${scaleSelectEl.value}.wav`;
+                
+                document.body.appendChild(dlLink);
+                dlLink.click();
+                document.body.removeChild(dlLink);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error("WAV Export Error:", err);
+            }
+        });
+
+        function initSliderResetListeners() {
+            document.querySelectorAll('input[type="range"]').forEach(slider => {
+                slider.addEventListener('dblclick', () => {
+                    slider.value = slider.defaultValue;
+                    slider.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+            });
+        }
+
+        initSliderResetListeners();
+        updateTempo(120);
+        resizeCanvas();
+        checkSubAudibleGuidance();
+    </script>
+</body>
+</html>

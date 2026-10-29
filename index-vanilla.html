@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AstroSonic Prototype V0.45 (Cosmic Reverb Chamber Master)</title>
+    <!-- Single Consolidated Stylesheet -->
+    <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+    <!-- HEADER -->
+    <div class="app-header">
+        <div class="logo">🪐 ASTROSONIC <span style="font-size: 0.6rem; color: var(--text-main); font-weight: normal;">V0.45</span></div>
+        <div class="user-menu">
+            <div class="ableton-link" id="abletonLinkBtn">🔗 LINK</div>
+            <div class="settings-link" id="settingsToggle">⚙️ Settings</div>
+            
+            <div class="settings-modal" id="settingsModal">
+                <h3>Interface Theme</h3>
+                <button class="theme-btn" data-theme="default">🔵 Deep Space (Cyan)</button>
+                <button class="theme-btn" data-theme="martian">🔴 Martian Rust (Orange)</button>
+                <button class="theme-btn" data-theme="nebula">🟣 Nebula Void (Magenta)</button>
+                <button class="theme-btn" data-theme="orbital">⚪ Orbital Lab (Cerulean)</button>
+                <button class="theme-btn" data-theme="monolith">⚫ Monolith (Minimal)</button>
+            </div>
+            <div class="avatar" title="Profile">DD</div>
+        </div>
+    </div>
+
+    <!-- 3-COLUMN WORKSPACE -->
+    <div class="main-container">
+        <!-- COLUMN 1: DATA LIBRARY -->
+        <div class="col-left">
+            <input type="text" id="librarySearch" class="search-bar" placeholder="🔍 Search 16 celestial datasets...">
+            <div id="libraryContainer" style="overflow-y: auto; flex: 1; padding-right: 5px;">
+                
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Solar Dynamics (SDO)</summary>
+                    <div class="dataset-item active" data-type="sdo-quiet">
+                        <div class="dataset-title">Quiet Sun Convection</div>
+                        <div class="dataset-desc">14 days of magnetic bubbling. Evolving ambient pads.</div>
+                    </div>
+                    <div class="dataset-item" data-type="sdo-flare">
+                        <div class="dataset-title">X-Class Flare (2017)</div>
+                        <div class="dataset-desc">Extreme x-ray flux. Aggressive transient modulations.</div>
+                    </div>
+                    <div class="dataset-item" data-type="sdo-cme">
+                        <div class="dataset-title">CME Shockwave</div>
+                        <div class="dataset-desc">Coronal mass ejection. Supersonic plasma rumble.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Pulsars & Magnetars</summary>
+                    <div class="dataset-item" data-type="pulsar-vela">
+                        <div class="dataset-title">Vela Pulsar (PSR B0833-45)</div>
+                        <div class="dataset-desc">11 bursts/sec. Precise cosmic techno metronome.</div>
+                    </div>
+                    <div class="dataset-item" data-type="pulsar-crab">
+                        <div class="dataset-title">Crab Pulsar</div>
+                        <div class="dataset-desc">30 rotations/sec. Machine-gun transient roll.</div>
+                    </div>
+                    <div class="dataset-item" data-type="magnetar-sgr">
+                        <div class="dataset-title">SGR 1806-20 Starquake</div>
+                        <div class="dataset-desc">Ringing quasi-periodic crust oscillations (QPO).</div>
+                    </div>
+                </details>
+                
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Gravitational Waves (LIGO)</summary>
+                    <div class="dataset-item" data-type="ligo-chirp">
+                        <div class="dataset-title">LIGO GW150914</div>
+                        <div class="dataset-desc">Black hole merger. Classic upward sweeping chirp.</div>
+                    </div>
+                    <div class="dataset-item" data-type="ligo-neutron">
+                        <div class="dataset-title">LIGO GW170817</div>
+                        <div class="dataset-desc">Neutron star collision. Dense, high-frequency riser.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Exoplanet Photometry</summary>
+                    <div class="dataset-item" data-type="exo-trappist">
+                        <div class="dataset-title">TRAPPIST-1b Transit</div>
+                        <div class="dataset-desc">Wide U-shaped light dip. Ideal for rhythmic ducking.</div>
+                    </div>
+                    <div class="dataset-item" data-type="exo-kepler">
+                        <div class="dataset-title">Kepler-22b Transit</div>
+                        <div class="dataset-desc">Habitable zone transit with steep V-cut & noise.</div>
+                    </div>
+                    <div class="dataset-item" data-type="exo-wasp">
+                        <div class="dataset-title">WASP-12b Hot Jupiter</div>
+                        <div class="dataset-desc">Tidally distorted egg planet with phase-curve curve.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Primordial & Interstellar</summary>
+                    <div class="dataset-item" data-type="cmb-planck">
+                        <div class="dataset-title">Planck CMB Anisotropy</div>
+                        <div class="dataset-desc">Early universe acoustic peaks. Ethereal primordial hum.</div>
+                    </div>
+                    <div class="dataset-item" data-type="voyager-plasma">
+                        <div class="dataset-title">Voyager 1 Heliopause</div>
+                        <div class="dataset-desc">Interstellar plasma density whistling glissando.</div>
+                    </div>
+                </details>
+
+                <details class="dataset-group" open>
+                    <summary class="dataset-category">Deep Cosmic Transients</summary>
+                    <div class="dataset-item" data-type="smbh-perseus">
+                        <div class="dataset-title">Perseus Cluster SMBH</div>
+                        <div class="dataset-desc">Acoustic pressure ripples. Infrasonic sub-bass drone.</div>
+                    </div>
+                    <div class="dataset-item" data-type="frb-repeater">
+                        <div class="dataset-title">FRB 121102 (Repeater)</div>
+                        <div class="dataset-desc">Fast Radio Burst with chromatic dispersion sweep.</div>
+                    </div>
+                    <div class="dataset-item" data-type="quasar-3c273">
+                        <div class="dataset-title">3C 273 Quasar Disk</div>
+                        <div class="dataset-desc">Relativistic accretion disk optical reverberation flicker.</div>
+                    </div>
+                </details>
+            </div>
+        </div>
+
+        <!-- COLUMN 2: WORKSPACE WITH PINNED MONITOR DECK -->
+        <div class="col-center">
+            <!-- === [MODULE: VISUALIZER DECK WITH MODE SELECTOR] START === -->
+            <div class="visualizer-deck">
+                <div class="deck-top-row">
+                    <div class="deck-title-group">
+                        <div class="visualizer-label">Visualizing: <span id="currentDatasetLabel">Quiet Sun Convection</span></div>
+                        <span id="datasetWarningBadge" style="display:none; font-size:0.72rem; background:rgba(255, 165, 0, 0.18); color:#ffb020; border:1px solid #ffb020; padding:2px 8px; border-radius:12px; font-weight:600; white-space:nowrap;"></span>
+                        <button class="blurb-toggle-btn" id="blurbToggleBtn">ℹ️ Info</button>
+                    </div>
+                    <div class="deck-controls">
+                        <span class="audio-status-badge" id="transportStateBadge" style="font-weight:700; color:var(--text-muted);">⏸ STOPPED</span>
+                        <span class="audio-status-badge" id="loopSyncBadge" style="border-left:1px solid var(--border); padding-left:10px;">⏱ Loop: 1 Bar @ 120 BPM</span>
+                        <div style="display: flex; align-items: center; gap: 6px; background: rgba(128,128,128,0.12); padding: 4px 10px; border-radius: 20px; border: 1px solid var(--border);">
+                            <span style="font-size: 0.8rem; cursor: default;" title="Master Volume">🔊</span>
+                            <input type="range" id="masterVolSlider" min="0" max="100" value="80" style="width: 65px; margin: 0; cursor: pointer;" title="Master Volume">
+                            <span id="masterVolBadge" style="font-size: 0.75rem; color: var(--accent); font-weight: 700; min-width: 32px; font-variant-numeric: tabular-nums;">80%</span>
+                        </div>
+                        <button class="play-btn" id="playBtn" aria-label="Toggle Transport">
+                            <svg class="transport-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                                <path id="transportIconPath" d="M8 5v14l11-7z"/>
+                            </svg>
+                            <span id="playBtnText">Play</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="nerd-blurb" id="currentDatasetBlurb">
+                    Data from the Solar Dynamics Observatory tracking 14 days of superheated plasma boiling on the sun's surface. The slow, bubbling random-walk of the magnetic flux creates naturally evolving, organic swells.
+                </div>
+
+                <!-- MODE SELECTOR BAR -->
+                
+<div class="visualizer-mode-bar" id="visModeSelector" style="display: flex; gap: 6px; padding: 6px 12px; background: rgba(0, 0, 0, 0.35); border-bottom: 1px solid var(--border); align-items: center;">
+    <span style="font-size: 0.68rem; color: var(--text-muted); font-weight: 700; letter-spacing: 0.08em; font-family: monospace;">MODE:</span>
+    <button class="vis-mode-btn active" data-mode="timeline" style="background: var(--accent); color: #fff; border: none; padding: 3px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 600; cursor: pointer;">Phrase Waveform</button>
+    <button class="vis-mode-btn" data-mode="spectrum" style="background: rgba(255,255,255,0.08); color: var(--text-muted); border: none; padding: 3px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 600; cursor: pointer;">FFT Spectrum</button>
+    <button class="vis-mode-btn" data-mode="spectrogram" style="background: rgba(255,255,255,0.08); color: var(--text-muted); border: none; padding: 3px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 600; cursor: pointer;">Spectrogram</button>
+</div>
+
+                <!-- CORRECTED CANVAS ELEMENT -->
+                <canvas id="astroVisualizer" title="Real-time spectral monitor" style="width: 100%; height: 180px; display: block; background: #0f172a;"></canvas>
+            </div>
+<!-- === [MODULE: VISUALIZER DECK WITH MODE SELECTOR] END === -->
+
+            <div class="cards-scroll-container">
+                <div class="section-box">
+                    <h2>1. Mapping Engine</h2>
+                    <p class="section-desc">Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.</p>
+                    <div class="mapping-grid">
+                        
+                        <!-- PITCH CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapPitch">
+                                    <input type="checkbox" id="mapPitch">
+                                    <span class="param-title">Pitch (Melody)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Maps scalar amplitude to logarithmic frequency spectrum.<br><strong>Utility:</strong> Converts energy peaks into lead melodies and basslines.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="pitchActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Map data peaks to high notes and valleys to deep bass.</span>
+                            <div id="pitchNoticeBadge" style="display:none; font-size:0.72rem; color:#ffb020; background:rgba(255,165,0,0.12); border:1px solid #ffb020; padding:6px 10px; border-radius:4px; margin-top:4px; line-height:1.35;"></div>
+                            
+                            <div class="param-drawer" id="pitchDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="depthBadge">50%</span></div>
+                                    <input type="range" id="pitchDepth" min="0" max="100" value="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Octave</span><span class="val-badge" id="registerBadge">0 (Normal)</span></div>
+                                    <input type="range" id="pitchRegister" min="-2" max="2" value="0" step="1">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Tune to Scale</span><span class="val-badge" id="snapBadge">0% (Raw Drift)</span></div>
+                                    <input type="range" id="pitchSnap" min="0" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Glide / Portamento</span><span class="val-badge" id="glideBadge">0 ms</span></div>
+                                    <input type="range" id="pitchGlide" min="0" max="200" value="0" step="5">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- VELOCITY CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapVelocity">
+                                    <input type="checkbox" id="mapVelocity" checked>
+                                    <span class="param-title">Velocity (Dynamics)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Translates kinetic particle flux into strike force & overtones.<br><strong>Utility:</strong> Multi-mode engine for harmonic saturation, transient punch, or VCA expansion.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="velActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Shape strike force, harmonic overtones, and transient punch.</span>
+                            
+                            <div class="param-drawer open" id="velocityDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Expression Mode</span></div>
+                                    <select id="velTopology" style="margin-top:4px;">
+                                        <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
+                                        <option value="transient">Transient Punch (Attack Edge)</option>
+                                        <option value="expander" selected>VCA Expander (Dynamic Contrast)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="velDepthBadge">100%</span></div>
+                                    <input type="range" id="velDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Floor</span><span class="val-badge" id="velFloorBadge">0%</span></div>
+                                    <input type="range" id="velFloor" min="0" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span id="velCurveLabel">Drive / Ratio</span><span class="val-badge" id="velCurveBadge">0% (Linear)</span></div>
+                                    <input type="range" id="velCurve" min="-100" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span id="velSmoothLabel">Envelope Smoothing</span><span class="val-badge" id="velSmoothBadge">0 ms</span></div>
+                                    <input type="range" id="velSmooth" min="0" max="500" value="0" step="5">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- FILTER CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapFilter">
+                                    <input type="checkbox" id="mapFilter">
+                                    <span class="param-title">Filter (Timbre)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Spectral cutoff frequency driven by electromagnetic density.<br><strong>Utility:</strong> Opens up bright harmonics during high-energy space events.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="filterActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Use the curve to organically open and close synth textures.</span>
+                            
+                            <div class="param-drawer" id="filterDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="filtDepthBadge">100%</span></div>
+                                    <input type="range" id="filtDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Cutoff (Floor)</span><span class="val-badge" id="filtCutoffBadge">200 Hz</span></div>
+                                    <input type="range" id="filtCutoff" min="20" max="5000" value="200" step="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Resonance (Q)</span><span class="val-badge" id="filtResBadge">1.0</span></div>
+                                    <input type="range" id="filtRes" min="1" max="100" value="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Filter Mode</span></div>
+                                    <select id="filtType" style="margin-top:4px;">
+                                        <option value="lowpass">Lowpass (Classic Subtractive)</option>
+                                        <option value="highpass">Highpass (Thinning)</option>
+                                        <option value="bandpass">Bandpass (Wah/Vocal)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+
+
+                        <!-- ANALOG OVERDRIVE CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="enableOverdrive">
+                                    <input type="checkbox" id="enableOverdrive">
+                                    <span class="param-title">Analog Overdrive (Warmth)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Asymmetric soft-clipping waveshaper with pre-HPF & post-LPF tone filters.<br><strong>Utility:</strong> Adds tape warmth, low-mid saturation bloom, and creamy analog drive.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="overdriveActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Create saturation haze or tube preamp drive without digital harshness.</span>
+                            
+                            <div class="param-drawer" id="overdriveDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Drive Amount</span><span class="val-badge" id="overdriveDriveBadge">50%</span></div>
+                                    <input type="range" id="overdriveDrive" min="0" max="100" value="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Mid Focus Sweep</span><span class="val-badge" id="overdriveToneBadge">800 Hz</span></div>
+                                    <input type="range" id="overdriveTone" min="300" max="2500" value="800" step="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Harmonic Warmth (Even Order)</span><span class="val-badge" id="overdriveWarmthBadge">5%</span></div>
+                                    <input type="range" id="overdriveWarmth" min="0" max="20" value="5" step="1">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Dry / Wet Mix</span><span class="val-badge" id="overdriveMixBadge">50%</span></div>
+                                    <input type="range" id="overdriveMix" min="0" max="100" value="50">
+                                </div>
+                            </div>
+                        </div>
+                        <!-- [Search Landmark Start] -->
+                        <!-- 5-BAND EQ CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="enableEQ">
+                                    <input type="checkbox" id="enableEQ" checked>
+                                    <span class="param-title">5-Band Graphic EQ</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Cascaded analog topology filter array.<br><strong>Utility:</strong> Precision tonal shaping placed safely inside global HPF/LPF boundaries.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="eqActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Shape the core output tone before it enters the spatial rack.</span>
+                            
+                            <div class="param-drawer open" id="eqDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Analog Topology Selector</span></div>
+                                    <select id="eqTopology" style="margin-top:4px;">
+                                        <option value="api">American 560 (Proportional Q)</option>
+                                        <option value="baxandall">Bax Active Broad (Smooth Curve)</option>
+                                        <option value="pultec">Pulse Mid-Passive (Asymmetric Q)</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="eq-container">
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="60" min="-12" max="12" step="0.1" value="0">
+                                        <span>60</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="250" min="-12" max="12" step="0.1" value="0">
+                                        <span>250</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="1000" min="-12" max="12" step="0.1" value="0">
+                                        <span>1K</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="4000" min="-12" max="12" step="0.1" value="0">
+                                        <span>4K</span>
+                                    </div>
+                                    <div class="eq-band">
+                                        <input type="range" class="eq-fader" data-freq="12000" min="-12" max="12" step="0.1" value="0">
+                                        <span>12K</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+<!-- [Search Landmark End] -->
+
+                        <!-- PAN CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapPan">
+                                    <input type="checkbox" id="mapPan" checked>
+                                    <span class="param-title">Pan (Trajectory)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Spatial positioning vector based on flux curves.<br><strong>Utility:</strong> Steers audio movement across stereo speakers in real time.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="panActiveBadge">Active</span>
+                            </div>
+                            <span class="param-desc">Steer celestial movement across the stereo field.</span>
+                            
+                            <div class="param-drawer open" id="panDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth</span><span class="val-badge" id="panDepthBadge">100%</span></div>
+                                    <input type="range" id="panDepth" min="0" max="100" value="100">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Center Offset</span><span class="val-badge" id="panOffsetBadge">0% (Center)</span></div>
+                                    <input type="range" id="panOffset" min="-100" max="100" value="0">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Trajectory Mode</span></div>
+                                    <select id="panMode" style="margin-top:4px;">
+                                        <option value="transit">Transit Sweep (Left ➔ Right)</option>
+                                        <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
+                                        <option value="data" selected>Dynamic Flux (Modulated by Data)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- DENSITY CARD -->
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="mapDensity">
+                                    <input type="checkbox" id="mapDensity">
+                                    <span class="param-title">Density (Rhythm)</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Time-subdivision ratcheting scaled to plasma turbulence.<br><strong>Utility:</strong> Converts data spikes into rapid note rolls and arpeggios.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="densityActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Turn turbulent data clusters into rapid-fire arpeggios.</span>
+                            
+                            <div class="param-drawer" id="densityDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Modulation Depth (Ratchet)</span><span class="val-badge" id="denseDepthBadge">75%</span></div>
+                                    <input type="range" id="denseDepth" min="0" max="100" value="75">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Base Grid</span></div>
+                                    <select id="denseGrid" style="margin-top:4px;">
+                                        <option value="4">1/4 Note (Beat Pulse)</option>
+                                        <option value="8" selected>1/8 Note (Groove)</option>
+                                        <option value="16">1/16 Note (Fast Step)</option>
+                                        <option value="32">1/32 Note (Roll)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Gate Length</span><span class="val-badge" id="denseGateBadge">50%</span></div>
+                                    <input type="range" id="denseGate" min="10" max="95" value="50">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Activity Threshold</span><span class="val-badge" id="denseThreshBadge">20%</span></div>
+                                    <input type="range" id="denseThresh" min="0" max="90" value="20">
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- 2. DATA SCULPTING -->
+                <div class="section-box">
+                    <h2>2. Data Sculpting</h2>
+                    <p class="section-desc">Refine raw forces to fit your production. Smooth harsh data spikes into sweeping ambient curves, invert values for rhythmic ducking, and time-stretch celestial events.</p>
+                    <div class="mapping-grid">
+                        
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="sculptSlew">
+                                    <input type="checkbox" id="sculptSlew">
+                                    <span class="param-title">Slew Limiting</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Exponential smoothing integrator (&tau; = R&middot;C) on raw values.<br><strong>Utility:</strong> Rounds off jagged noise spikes into ambient swells.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="slewActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Smooth out jagged numbers for creeping, ambient swells.</span>
+                            
+                            <div class="param-drawer" id="slewDrawer">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Attack Smoothing</span><span class="val-badge" id="slewAttackBadge">100 ms</span></div>
+                                    <input type="range" id="slewAttack" min="0" max="2000" value="100" step="10">
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Decay Smoothing</span><span class="val-badge" id="slewDecayBadge">500 ms</span></div>
+                                    <input type="range" id="slewDecay" min="0" max="4000" value="500" step="10">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="param-card">
+                            <div class="param-card-header">
+                                <label class="param-title-group" for="sculptInvert">
+                                    <input type="checkbox" id="sculptInvert">
+                                    <span class="param-title">Invert Curve</span>
+                                </label>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Polarity inversion (1.0 - x) of normalized stream.<br><strong>Utility:</strong> Flips light-curve transits into sidechain volume ducking.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;" id="invertActiveBadge">Off</span>
+                            </div>
+                            <span class="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
+                        </div>
+
+                        <div class="param-card" style="grid-column: span 2;">
+                            <div class="param-card-header">
+                                <div class="param-title-group">
+                                    <span class="param-title">⏱️ Time Stretch (Phrase Length)</span>
+                                </div>
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text"><strong>Physics:</strong> Temporal dilation scaling cosmological events across bar measures.<br><strong>Utility:</strong> Locks multi-day flares or orbital periods to DAW timeline grids.</span>
+                                </span>
+                                <span style="font-size: 0.75rem; color: var(--accent); font-weight:700; margin-left: auto;" id="timeStretchBadge">1 Bar (2.00s)</span>
+                            </div>
+                            <span class="param-desc" style="margin-left: 0;">Scale macroeconomic cosmic evolution across your DAW's musical timeline.</span>
+                            
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 6px;">
+                                <div class="slider-row">
+                                    <div class="slider-meta"><span>Timeline Scale</span></div>
+                                    <select id="timeStretchSelect" style="margin-top: 4px;">
+                                        <option value="0.5">1/2 Bar (2 Beats - Stutter Riser)</option>
+                                        <option value="1" selected>1 Bar (4 Beats - Standard Loop)</option>
+                                        <option value="2">2 Bars (8 Beats - Half Phrase)</option>
+                                        <option value="4">4 Bars (16 Beats - Full Phrase)</option>
+                                        <option value="8">8 Bars (32 Beats - Section Build)</option>
+                                        <option value="16">16 Bars (64 Beats - Epic Arc)</option>
+                                    </select>
+                                </div>
+                                <div class="slider-row">
+                                    <div class="slider-meta">
+                                        <span>Total Phrase Duration</span>
+                                        <span class="val-badge" id="stretchDurationBadge">2.00 s</span>
+                                    </div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); line-height: 1.4; margin-top: 8px;">
+                                        Controls preview cycle duration, real-time playhead sweep, and full-length multi-bar MIDI export.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- COLUMN 3: GLOBAL CONFIG, SPATIAL RACK, REVERB & EXPORT -->
+        <div class="col-right">
+            <!-- MUSICAL SYNC -->
+            <div class="section-box sync-box">
+                <h2 style="color: var(--accent); border-bottom-color: var(--accent); transition: color 0.3s, border-color 0.3s;">Musical Sync</h2>
+                
+                <div style="margin-bottom: 18px;">
+                    <label style="background:none; padding:0; font-size:0.85rem; display:flex; align-items:center; color:var(--text-muted); margin-bottom:6px;">
+                        <span>Key / Scale:</span>
+                        <span class="tooltip-hint">
+                            <span class="tooltip-icon">?</span>
+                            <span class="tooltip-text">💡 Try this with <strong>Pitch &gt; Tune to Scale</strong></span>
+                        </span>
+                    </label>
+                    <select id="scaleSelect">
+                        <option value="cMinorPent">C Minor Pentatonic</option>
+                        <option value="gMinorPent" selected>G Minor Pentatonic</option>
+                        <option value="aMinor">A Natural Minor (Aeolian)</option>
+                        <option value="dDorian">D Dorian Mode</option>
+                        <option value="cMajorPent">C Major Pentatonic</option>
+                        <option value="eMinor">E Natural Minor</option>
+                        <option value="fLydian">F Lydian Mode</option>
+                        <option value="cosmicPhrygian">D Phrygian Dominant</option>
+                        <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <label style="background:none; padding:0; font-size:0.85rem; color:var(--text-muted);">Tempo (BPM):</label>
+                        <span id="bpmDisplay" style="font-size:0.85rem; color:var(--accent); font-weight:700;">120 BPM</span>
+                    </div>
+                    
+                    <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+                        <input type="number" id="tempoInput" value="120" min="40" max="240" step="1" style="width: 75px; text-align:center; padding: 6px;">
+                        <input type="range" id="tempoSlider" min="40" max="220" value="120" step="1" style="flex:1;">
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <button id="tapTempoBtn" style="background:rgba(128,128,128,0.12); border:1px solid var(--border); color:var(--text-main); font-size:0.75rem; padding:4px 10px; border-radius:4px; cursor:pointer; transition:0.2s;">👆 Tap Tempo</button>
+                        <span id="loopLengthBadge" style="font-size:0.75rem; color:var(--text-muted); font-variant-numeric: tabular-nums;">1 Bar = 2.00s</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MASTER SPATIAL RACK -->
+            <div class="section-box">
+                <h2>
+                    Master Spatial Field
+                    <span class="tooltip-hint">
+                        <span class="tooltip-icon">?</span>
+                        <span class="tooltip-text"><strong>Physics:</strong> Mid/Side matrix expanding high-frequency side phase while centering low frequencies.<br><strong>Utility:</strong> Creates wide ambient soundstages with mono club sub stability.</span>
+                    </span>
+                </h2>
+                <p class="section-desc">Sculpt the stereo image. Expand high frequencies past the speakers while anchoring low-end sub frequencies dead center.</p>
+
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <div class="slider-row">
+                        <div class="slider-meta">
+                            <span>
+                                Stereo Width (M/S)
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text">Boosts difference channel (L-R) for ultra-wide field expansion.</span>
+                                </span>
+                            </span>
+                            <span class="val-badge" id="stereoWidthBadge">100% (Natural)</span>
+                        </div>
+                        <input type="range" id="stereoWidth" min="0" max="200" value="100" step="5">
+                    </div>
+
+                    <div class="slider-row">
+                        <div class="slider-meta">
+                            <span>
+                                Mono Maker (Bass Crossover)
+                                <span class="tooltip-hint">
+                                    <span class="tooltip-icon">?</span>
+                                    <span class="tooltip-text">Sums low frequencies below cutoff into mono center to prevent vinyl/sub phase cancellation.</span>
+                                </span>
+                            </span>
+                            <span class="val-badge" id="monoBassBadge">140 Hz</span>
+                        </div>
+                        <input type="range" id="monoBass" min="0" max="300" value="140" step="10">
+                        <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">Sums frequencies below this cutoff into mono center.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- COSMIC REVERB CHAMBER -->
+            <div class="section-box">
+                <h2>
+                    Cosmic Reverb Chamber
+                    <span class="tooltip-hint">
+                        <span class="tooltip-icon">?</span>
+                        <span class="tooltip-text"><strong>Physics:</strong> Dual-Engine Acoustic Processor. Choose algorithmic comb feedback or real-world OpenAIR impulse response convolution.<br><strong>Utility:</strong> Cast cosmic signals into physical space models with phrase-tail loop wrapping.</span>
+                    </span>
+                </h2>
+                <p class="section-desc">Cast cosmic signals into vast acoustic spaces with phrase-tail loop wrapping.</p>
+
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <div class="param-card-header">
+                        <label class="param-title-group" for="enableReverb">
+                            <input type="checkbox" id="enableReverb" checked>
+                            <span class="param-title">Enable Reverb Engine</span>
+                        </label>
+                        <span style="font-size: 0.75rem; color: var(--accent); margin-left: auto;" id="reverbActiveBadge">Active</span>
+                    </div>
+
+                    <div class="param-drawer open" id="reverbDrawer">
+                        <div class="slider-row">
+                            <div class="slider-meta"><span>Acoustic Engine Mode</span></div>
+                            <select id="reverbModeSelect" style="margin-top:4px;">
+                                <option value="freeverb" selected>Algorithmic (Schroeder / Freeverb)</option>
+                                <option value="ir">Convolution (OpenAIR IR Loader)</option>
+                            </select>
+                        </div>
+
+                        <!-- ALGORITHMIC CONTROLS -->
+                        <div id="freeverbControlsGroup">
+                            <div class="slider-row">
+                                <div class="slider-meta"><span>Chamber Preset</span></div>
+                                <select id="reverbPreset" style="margin-top:4px;">
+                                    <option value="station" selected>Orbital Station (Chamber 2.0s)</option>
+                                    <option value="cavern">Lunar Cavern (Resonant Cave 3.5s)</option>
+                                    <option value="void">Cosmic Void (Deep Space 6.0s)</option>
+                                    <option value="shimmer">Stellar Shimmer (Bright Ring 4.0s)</option>
+                                </select>
+                            </div>
+
+                            <div class="slider-row" style="margin-top:10px;">
+                                <div class="slider-meta">
+                                    <span>Decay Time (Space Size)</span>
+                                    <span class="val-badge" id="reverbDecayBadge">2.0 s</span>
+                                </div>
+                                <input type="range" id="reverbDecay" min="5" max="100" value="20" step="1">
+                            </div>
+
+                            <div class="slider-row" style="margin-top:10px;">
+                                <div class="slider-meta">
+                                    <span>HF Damping (Absorption)</span>
+                                    <span class="val-badge" id="reverbDampBadge">6.0 kHz</span>
+                                </div>
+                                <input type="range" id="reverbDamp" min="1000" max="16000" value="6000" step="250">
+                            </div>
+                        </div>
+
+                        <!-- CONVOLUTION IR CONTROLS -->
+                        <div id="irControlsGroup" style="display:none; flex-direction:column; gap:10px; margin-top:4px;">
+                            <div class="slider-row">
+                                <div class="slider-meta"><span>Impulse Response Preset</span></div>
+                                <select id="irPresetSelect" style="margin-top:4px;">
+                                    <option value="hangar" selected>Subterranean Hangar (Space IR)</option>
+                                    <option value="dish">Orbital Dish Array (Deep Echo)</option>
+                                    <option value="cavern">Lunar Basalt Cave (Resonant)</option>
+                                    <option value="church">St. George's Episcopal Church (OpenAIR)</option>
+                                    <option value="custom">📁 Custom WAV File Upload...</option>
+                                </select>
+                            </div>
+
+                            <div id="irDropZone" style="border: 1px dashed var(--accent); background: rgba(0, 229, 255, 0.05); padding: 12px; border-radius: 6px; text-align: center; cursor: pointer; transition: 0.2s;">
+                                <input type="file" id="irFileInput" accept=".wav,audio/wav" style="display:none;">
+                                <div style="font-size: 0.8rem; color: var(--accent); font-weight: 600;" id="irDropZoneLabel">📥 Drag & Drop WAV or Click to Upload</div>
+                                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Capped at 4.0s for instant C++ SIMD offline rendering</div>
+                            </div>
+
+                            <div class="slider-row">
+                                <div class="slider-meta">
+                                    <span>IR Envelope Waveform</span>
+                                    <span class="val-badge" id="irNameBadge" style="font-size:0.7rem;">Subterranean Hangar</span>
+                                </div>
+                                <canvas id="irCanvas" width="260" height="40" style="background:rgba(0,0,0,0.5); border:1px solid var(--border); border-radius:4px; width:100%; height:40px; margin-top:4px;"></canvas>
+                            </div>
+
+                            <div class="slider-row">
+                                <div class="slider-meta">
+                                    <span>Pre-Delay</span>
+                                    <span class="val-badge" id="irPreDelayBadge">0 ms</span>
+                                </div>
+                                <input type="range" id="irPreDelay" min="0" max="200" value="0" step="5">
+                            </div>
+                        </div>
+
+                        <div class="slider-row" style="margin-top:4px;">
+                            <div class="slider-meta">
+                                <span>Dry / Wet Mix</span>
+                                <span class="val-badge" id="reverbWetBadge">30%</span>
+                            </div>
+                            <input type="range" id="reverbWet" min="0" max="100" value="30" step="1">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- EXPORT & RENDER -->
+            <div class="section-box" style="background:transparent; border:none; padding:0;">
+                <h2>Export & Render</h2>
+                <button class="btn-export" id="exportMidiBtn">Download MIDI (.mid)<br><span style="font-size: 0.75rem; font-weight:normal;" id="midiSubtext">Export 1-Bar @ 120 BPM in G Minor</span></button>
+                <button class="btn-export btn-primary" id="exportWavBtn">Download Audio (.wav)<br><span style="font-size: 0.75rem; font-weight:normal;">Direct Audification (Phrase Loop)</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ENTRY POINT MODULE -->
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
