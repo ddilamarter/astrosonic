@@ -3,7 +3,7 @@ import { useAppStore, TRACK_PALETTE } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
-import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
+import { MODULE_REGISTRY, EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY, SIGNAL_FLOW_NODES } from '../../constants/moduleRegistry.js';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 
 // Unified 74px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
@@ -169,11 +169,14 @@ export function MappingDeck() {
   const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(activeTrack?.mappingModules?.pitch || {}) };
   const velState = { enabled: true, sensitivity: 80, mode: 'expander', depth: 100, floor: 0, curve: 0, smooth: 0, ...(activeTrack?.mappingModules?.velocity || {}) };
   const filterState = { enabled: true, cutoff: 2500, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
-  const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 0, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
+  const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 15, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
   const driveMode = resolveOverdriveMode(driveState.mode);
+  const driveBadge = OVERDRIVE_DISPLAY[driveMode.id]?.badge || driveMode.badge;
   const eqState = { enabled: false, low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api', ...(activeTrack?.mappingModules?.eq || {}) };
   const panState = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
   const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(activeTrack?.mappingModules?.density || {}) };
+  const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 0, ...(activeTrack?.mappingModules?.delay || {}) };
+  const sculptActive = Boolean(sculpt.slewEnabled || sculpt.invert);
   const reverbModule = {
     decay: 2.5,
     damping: 0.4,
@@ -196,12 +199,93 @@ export function MappingDeck() {
     >
       {/* 1. MAPPING ENGINE */}
       <div className="cyber-panel col-inspector section-box">
-        <h2>1. Mapping Engine</h2>
+        <h2>Rule The Cosmos</h2>
+        <div className="signal-flow-ribbon" role="img" aria-label="Signal flow: input to output">
+          <span className="sfr-node sfr-io">IN</span>
+          {SIGNAL_FLOW_NODES.map((node) => (
+            <React.Fragment key={node.label}>
+              <span className="sfr-trace" aria-hidden="true">──►</span>
+              <span className={`sfr-node${node.post ? ' sfr-post' : ''}`}>{node.label}</span>
+            </React.Fragment>
+          ))}
+          <span className="sfr-trace" aria-hidden="true">──►</span>
+          <span className="sfr-node sfr-io">OUT</span>
+        </div>
         <p className="section-desc">
           Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
         </p>
         <div className="mapping-grid">
-          {/* PITCH STRIP (Module 01) */}
+          {/* SCULPTING STRIP (Module 01: Slew Limiting + Invert Curve, consolidated) */}
+          <ModuleStrip
+            id="sculpt"
+            title={MODULE_REGISTRY.sculpt.title}
+            ariaLabel="Toggle Sculpting"
+            physics="Exponential slew smoothing plus polarity inversion (1.0 - x) of the normalized stream."
+            utility="Rounds jagged data spikes into ambient swells and flips light-curve transits into ducking."
+            enabled={sculptActive}
+            onToggle={() => (sculptActive
+              ? updateSculpt({ slewEnabled: false, invert: false })
+              : updateSculpt({ slewEnabled: true }))}
+            badge={sculpt.invert ? 'INV' : (sculpt.slewEnabled ? 'SLEW' : 'OFF')}
+            readouts={[
+              ['Atk', `${sculpt.slewAttack}ms`],
+              ['Dec', `${sculpt.slewDecay}ms`],
+              ['Polarity', sculpt.invert ? 'Inverted' : 'Normal']
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Slew Limiting</span>
+              <button
+                type="button"
+                className="cyber-badge"
+                role="switch"
+                aria-checked={sculpt.slewEnabled}
+                onClick={() => updateSculpt({ slewEnabled: !sculpt.slewEnabled })}
+                style={{ cursor: 'pointer', color: sculpt.slewEnabled ? activeColor : 'var(--text-muted)' }}
+              >
+                {sculpt.slewEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <SliderRow
+              label="Attack Smoothing"
+              value={sculpt.slewAttack}
+              min={0}
+              max={2000}
+              step={10}
+              defaultValue={100}
+              unit=" ms"
+              onChange={(slewAttack) => updateSculpt({ slewAttack })}
+            />
+            <SliderRow
+              label="Decay Smoothing"
+              value={sculpt.slewDecay}
+              min={0}
+              max={4000}
+              step={10}
+              defaultValue={500}
+              unit=" ms"
+              onChange={(slewDecay) => updateSculpt({ slewDecay })}
+            />
+            <div className="mode-dropdown-bar" style={{ marginTop: '12px' }}>
+              <span className="mode-dropdown-label">Invert Curve</span>
+              <button
+                type="button"
+                className="cyber-badge"
+                role="switch"
+                aria-checked={sculpt.invert}
+                onClick={() => updateSculpt({ invert: !sculpt.invert })}
+                style={{ cursor: 'pointer', color: sculpt.invert ? activeColor : 'var(--text-muted)' }}
+              >
+                {sculpt.invert ? 'INVERTED' : 'NORMAL'}
+              </button>
+            </div>
+            <span className="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
+          </ModuleStrip>
+
+          {/* PITCH STRIP (Module 02 in rack order) */}
           <ModuleStrip
             id="pitch"
             title={MODULE_REGISTRY.pitch.title}
@@ -329,7 +413,16 @@ export function MappingDeck() {
             />
           </ModuleStrip>
 
-          {/* FILTER STRIP (Module 03) */}
+          {/* REVERB STRIP (Module 03 - POST-FX aux, physically relocated above the fold) */}
+          <CosmicReverbCard
+            key="reverb"
+            activeColor={activeColor}
+            activeTrack={activeTrack}
+            isOpen={activePopover === 'reverb'}
+            onToggle={() => setActivePopover(activePopover === 'reverb' ? null : 'reverb')}
+          />
+
+          {/* FILTER STRIP (Module 04) */}
           <ModuleStrip
             id="filter"
             title={MODULE_REGISTRY.filter.title}
@@ -399,7 +492,7 @@ export function MappingDeck() {
             utility="Adds tape warmth, low-mid saturation bloom, and creamy analog drive."
             enabled={driveState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'overdrive', 'enabled', !driveState.enabled)}
-            badge={driveMode.badge}
+            badge={driveBadge}
             readouts={[
               ['DRIVE', `${driveState.drive}%`],
               ['TONE', `${driveState.tone}Hz`],
@@ -417,7 +510,7 @@ export function MappingDeck() {
                 onChange={(e) => updateTrackModule(activeTrack?.id, 'overdrive', 'mode', e.target.value)}
               >
                 {OVERDRIVE_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
+                  <option key={m.id} value={m.id}>{OVERDRIVE_DISPLAY[m.id]?.name || m.name}</option>
                 ))}
               </select>
             </div>
@@ -522,7 +615,7 @@ export function MappingDeck() {
                 utility="Precision tonal shaping placed safely inside global HPF/LPF boundaries."
               />
               <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
-                {eqState.topology.toUpperCase()}
+                {EQ_TOPOLOGY_LABELS[eqState.topology]?.badge || String(eqState.topology).toUpperCase()}
               </span>
               <button
                 type="button"
@@ -586,9 +679,9 @@ export function MappingDeck() {
                     value={eqState.topology}
                     onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', 'topology', e.target.value)}
                   >
-                    <option value="api">American 560 (Proportional Q)</option>
-                    <option value="baxandall">Bax Active Broad (Smooth Curve)</option>
-                    <option value="pultec">Pulse Mid-Passive (Asymmetric Q)</option>
+                    <option value="api">{EQ_TOPOLOGY_LABELS.api.name}</option>
+                    <option value="baxandall">{EQ_TOPOLOGY_LABELS.baxandall.name}</option>
+                    <option value="pultec">{EQ_TOPOLOGY_LABELS.pultec.name}</option>
                   </select>
                 </div>
 
@@ -651,6 +744,58 @@ export function MappingDeck() {
           </div>
 
 
+
+          {/* DELAY STRIP (Module 08: metric-synced, rendered into the track PCM) */}
+          <ModuleStrip
+            id="delay"
+            title={MODULE_REGISTRY.delay.title}
+            ariaLabel="Toggle Delay"
+            physics="Tempo-synced feedback delay line with cyclic wrap across the loop boundary."
+            utility="Adds rhythmic echoes that stay locked to BPM and loop seamlessly."
+            enabled={delayState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'delay', 'enabled', !delayState.enabled)}
+            badge={delayState.time}
+            readouts={[
+              ['Time', delayState.time],
+              ['FB', `${delayState.feedback}%`],
+              ['Mix', `${delayState.mix}%`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Time</span>
+              <select
+                value={delayState.time}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'delay', 'time', e.target.value)}
+              >
+                <option value="1/16">1/16 (Sixteenth)</option>
+                <option value="1/8">1/8 (Eighth)</option>
+                <option value="1/8D">1/8D (Dotted Eighth)</option>
+                <option value="1/4">1/4 (Quarter)</option>
+                <option value="1/2">1/2 (Half)</option>
+              </select>
+            </div>
+            <SliderRow
+              label="Feedback"
+              value={delayState.feedback}
+              min={0}
+              max={85}
+              defaultValue={30}
+              unit="%"
+              onChange={(feedback) => updateTrackModule(activeTrack?.id, 'delay', 'feedback', feedback)}
+            />
+            <SliderRow
+              label="Mix"
+              value={delayState.mix}
+              min={0}
+              max={100}
+              defaultValue={0}
+              unit="%"
+              onChange={(mix) => updateTrackModule(activeTrack?.id, 'delay', 'mix', mix)}
+            />
+          </ModuleStrip>
 
           {/* PAN STRIP (Module 06) */}
           <ModuleStrip
@@ -760,85 +905,6 @@ export function MappingDeck() {
               unit="%"
               onChange={(thresh) => updateTrackModule(activeTrack?.id, 'density', 'thresh', thresh)}
             />
-          </ModuleStrip>
-
-          {/* REVERB STRIP (Module 08) */}
-          <CosmicReverbCard
-            key="reverb"
-            activeColor={activeColor}
-            activeTrack={activeTrack}
-            isOpen={activePopover === 'reverb'}
-            onToggle={() => setActivePopover(activePopover === 'reverb' ? null : 'reverb')}
-          />
-
-        </div>
-      </div>
-
-      {/* 2. DATA SCULPTING */}
-      <div className="cyber-panel col-inspector section-box">
-        <h2>2. Data Sculpting</h2>
-        <p className="section-desc">
-          Refine raw forces to fit your production. Smooth harsh data spikes into sweeping ambient curves, invert values for rhythmic ducking, and time-stretch celestial events.
-        </p>
-        <div className="mapping-grid">
-          {/* SLEW LIMITING */}
-          <ModuleStrip
-            id="slew"
-            title={MODULE_REGISTRY.slew.title}
-            ariaLabel="Toggle Slew Limiting"
-            physics="Exponential smoothing integrator on raw values."
-            utility="Rounds off jagged noise spikes into ambient swells."
-            enabled={sculpt.slewEnabled}
-            onToggle={() => updateSculpt({ slewEnabled: !sculpt.slewEnabled })}
-            badge=""
-            readouts={[
-              ['Atk', `${sculpt.slewAttack}ms`],
-              ['Dec', `${sculpt.slewDecay}ms`]
-            ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
-            activeColor={activeColor}
-          >
-            <SliderRow
-              label="Attack Smoothing"
-              value={sculpt.slewAttack}
-              min={0}
-              max={2000}
-              step={10}
-              defaultValue={100}
-              unit=" ms"
-              onChange={(slewAttack) => updateSculpt({ slewAttack })}
-            />
-            <SliderRow
-              label="Decay Smoothing"
-              value={sculpt.slewDecay}
-              min={0}
-              max={4000}
-              step={10}
-              defaultValue={500}
-              unit=" ms"
-              onChange={(slewDecay) => updateSculpt({ slewDecay })}
-            />
-          </ModuleStrip>
-
-          {/* INVERT CURVE */}
-          <ModuleStrip
-            id="invert"
-            title={MODULE_REGISTRY.invert.title}
-            ariaLabel="Toggle Invert Curve"
-            physics="Polarity inversion (1.0 - x) of normalized stream."
-            utility="Flips light-curve transits into sidechain volume ducking."
-            enabled={sculpt.invert}
-            onToggle={() => updateSculpt({ invert: !sculpt.invert })}
-            badge=""
-            readouts={[
-              ['Polarity', sculpt.invert ? 'Inverted' : 'Normal']
-            ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
-            activeColor={activeColor}
-          >
-            <span className="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
           </ModuleStrip>
 
         </div>

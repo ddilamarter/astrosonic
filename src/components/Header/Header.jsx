@@ -67,9 +67,6 @@ export function Header() {
         <div className="logo">
           🪐 ASTROSONIC <span style={{ fontSize: '0.6rem', color: 'var(--text-main)', fontWeight: 'normal' }}>V0.50 (React)</span>
         </div>
-        <div className="ableton-link cursor-pointer" id="abletonLinkBtn">
-          🔗 LINK
-        </div>
       </div>
 
       {/* C0.2 Transport Cluster */}

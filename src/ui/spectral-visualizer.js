@@ -17,6 +17,12 @@ export class SpectralVisualizer {
     this._peakBuffer = null;
     this._peakVersion = -1;
     this._peakTrackId = null;
+    this._peakStamp = 0;
+
+    // Offscreen static peak layer (blitted every frame)
+    this._peakLayer = null;
+    this._peakLayerCtx = null;
+    this._peakLayerKey = '';
 
     // Reusable analyser buffer
     this._freqData = null;
@@ -139,38 +145,75 @@ export class SpectralVisualizer {
   drawWaveform(ctx, w, h) {
     this._ensurePeaks(w);
     const peaks = this._peaks;
-    if (!peaks || !this._peakBuffer) return;
 
+    // Static peak layer: rendered once into an offscreen canvas, then blitted every frame
+    if (peaks && this._peakBuffer) {
+      this._ensurePeakLayer(w, h);
+      if (this._peakLayer) ctx.drawImage(this._peakLayer, 0, 0);
+    }
+
+    // Playhead is independent of peak state (never blocked by early returns)
+    const synth = this.synth;
+    if (synth && synth.isPlaying && synth.audioCtx) {
+      const duration = this.synth.phraseDurationSec || (this.synth.barDuration * (this.synth.totalBars || 1)) || 4;
+      const rawElapsed = synth.audioCtx.currentTime - synth.playStartTime;
+      const elapsed = (Number.isFinite(rawElapsed) ? Math.max(0, rawElapsed) : 0) % duration;
+      const playheadX = Math.round((Math.max(0, elapsed) / duration) * w) + 0.5;
+      if (Number.isFinite(playheadX)) this._drawPlayhead(ctx, playheadX, h);
+    }
+  }
+
+  /** Luminous 2px needle: white core with a subtle accent glow. */
+  _drawPlayhead(ctx, x, h) {
+    ctx.save();
     ctx.beginPath();
-    ctx.strokeStyle = this.accentColor;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
     ctx.shadowColor = this.accentColor;
-    ctx.shadowBlur = 2;
+    ctx.shadowBlur = 4;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  /**
+   * Re-renders the static peak lines into the offscreen layer only when
+   * (_peakVersion, _peakTrackId, w, h, accentColor) or the peak data changed.
+   */
+  _ensurePeakLayer(w, h) {
+    const key = `${this._peakVersion}|${this._peakTrackId}|${w}|${h}|${this.accentColor}|${this._peakStamp}`;
+    if (this._peakLayer && this._peakLayerKey === key) return;
+
+    if (!this._peakLayer) {
+      this._peakLayer = document.createElement('canvas');
+      this._peakLayerCtx = this._peakLayer.getContext('2d');
+    }
+    if (this._peakLayer.width !== w) this._peakLayer.width = w;
+    if (this._peakLayer.height !== h) this._peakLayer.height = h;
+
+    const lc = this._peakLayerCtx;
+    const peaks = this._peaks;
+    lc.clearRect(0, 0, w, h);
+    lc.beginPath();
+    lc.strokeStyle = this.accentColor;
+    lc.lineWidth = 1;
+    lc.shadowColor = this.accentColor;
+    lc.shadowBlur = 2;
 
     const gain = 1.5;
     const cols = Math.min(w, this._peakWidth);
     for (let i = 0; i < cols; i++) {
       const sMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
       const sMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
-      const x = Math.floor(i) + 0.5;
-      ctx.moveTo(x, (1 - (sMin + 1) / 2) * h);
-      ctx.lineTo(x, (1 - (sMax + 1) / 2) * h);
+      const x = i + 0.5;
+      lc.moveTo(x, (1 - (sMin + 1) / 2) * h);
+      lc.lineTo(x, (1 - (sMax + 1) / 2) * h);
     }
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Live Playhead Indicator
-    if (this.synth.isPlaying && this.synth.audioCtx && this.synth.barDuration > 0) {
-      const elapsed = (this.synth.audioCtx.currentTime - this.synth.playStartTime) % this.synth.barDuration;
-      const playheadX = (elapsed / this.synth.barDuration) * w;
-
-      ctx.beginPath();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX, h);
-      ctx.stroke();
-    }
+    lc.stroke();
+    lc.shadowBlur = 0;
+    this._peakLayerKey = key;
   }
 
   /**
@@ -221,6 +264,7 @@ export class SpectralVisualizer {
       peaks[i * 2 + 1] = max;
     }
     this._peakBuffer = data;
+    this._peakStamp = (this._peakStamp || 0) + 1; // invalidates the offscreen peak layer
     this._peakAudioBuffer = audioBuffer;
     this._peakVersion = version;
     this._peakTrackId = this.trackId;

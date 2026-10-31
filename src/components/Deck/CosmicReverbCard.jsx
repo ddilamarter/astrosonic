@@ -210,6 +210,13 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
             {mode === 'conv' ? 'CONV' : 'ALG'}
           </span>
+          <span
+            className="cyber-badge post-fx-badge"
+            title="Post-insert aux send: sits after Pan at the end of the chain"
+            style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap' }}
+          >
+            [ POST-FX ]
+          </span>
           <button
             type="button"
             className="cyber-badge"
@@ -237,9 +244,9 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         style={{
           position: 'absolute',
           top: 'calc(100% + 4px)',
-          // Dynamic Double-Wide: module 08 sits in the right grid column, so anchor right and grow left
-          left: mode === 'conv' ? 'auto' : 0,
-          right: 0,
+          // Dynamic Double-Wide: module 03 sits in the left grid column, so anchor left and grow right
+          left: 0,
+          right: mode === 'conv' ? 'auto' : 0,
           width: mode === 'conv' ? 'calc(200% + 14px)' : undefined,
           zIndex: 50,
           padding: '12px',
@@ -265,7 +272,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
       {/* Control Body (dimmed when bypassed) */}
       <div className={`flex-1 flex flex-col justify-between transition-opacity ${isEnabled ? '' : 'opacity-50 pointer-events-none'}`}>
       {/* Parameter Controls */}
-      <div className="my-2 space-y-2.5">
+      <div className="my-3 space-y-3">
         {mode === 'alg' ? (
           <div className="space-y-2">
             <div className="mode-dropdown-bar">
@@ -384,8 +391,8 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         <canvas
           ref={canvasRef}
           width={220}
-          height={46}
-          className="w-full h-12 rounded border border-[var(--border,#2d3748)]/50 bg-[var(--bg-color,#0d0f12)]/80"
+          height={64}
+          className="w-full h-16 rounded border border-[var(--border,#2d3748)]/50 bg-[var(--bg-color,#0d0f12)]/80"
         />
       </div>
 

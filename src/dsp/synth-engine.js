@@ -679,6 +679,14 @@ export class SynthEngine {
             cfg.overdriveMix = Number(om.mix ?? 50);
         }
 
+        // Delay: metric-synced time (beats at the current tempo), feedback and mix rendered into the PCM
+        const dlm = mm.delay;
+        const delayBeatMap = { '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 };
+        cfg.enableDelay = Boolean(dlm && dlm.enabled);
+        cfg.delayBeats = delayBeatMap[dlm?.time] ?? 0.5;
+        cfg.delayFeedback = Math.min(0.85, Math.max(0, Number(dlm?.feedback ?? 30) / 100));
+        cfg.delayMix = Math.max(0, Math.min(1, Number(dlm?.mix ?? 0) / 100));
+
         // Stereo field: trajectory mode + depth are rendered into the PCM. The static offset is applied
         // live on the channel strip (and by the export mixer), so it is excluded here to avoid doubling.
         const sm = mm.pan;
@@ -1665,6 +1673,42 @@ export class SynthEngine {
         }
 
         applyOverdrive(audioData, audioDataSize, config);
+
+        // Delay insert (post-Overdrive, pre-Pan): cyclic feedback delay rendered into the mono PCM.
+        // The delay line wraps modulo the loop length, so echoes cross the metric loop boundary
+        // seamlessly. Playback and WAV export both read this buffer, so they are identical.
+        if (config && config.enableDelay && config.delayMix > 0.001) {
+            const N = audioDataSize;
+            const bpmNow = Number(config.tempo) || this.currentBpm || 120;
+            const D = Math.round((60 / bpmNow) * (config.delayBeats || 0.5) * 44100);
+            const fb = Math.min(0.85, Math.max(0, config.delayFeedback || 0));
+            const mix = Math.min(1, Math.max(0, config.delayMix));
+            if (D >= 1 && N > 1) {
+                const dry = new Float32Array(audioData);
+                const echo = new Float32Array(N);
+                // y[i] = x[i] + fb * y[(i - D + N) % N] expanded as a cyclic echo series:
+                // y = x + sum_k fb^k * x[(i - kD + N) % N] until the tail is inaudible
+                let gain = fb;
+                for (let k = 1; k <= 64 && gain > 0.001; k++, gain *= fb) {
+                    const shift = (k * D) % N;
+                    for (let i = 0; i < N; i++) {
+                        let j = i - shift;
+                        if (j < 0) j += N;
+                        echo[i] += gain * dry[j];
+                    }
+                }
+                let wetPeak = 0.001;
+                for (let i = 0; i < N; i++) {
+                    const wet = dry[i] + echo[i];
+                    const out = dry[i] * (1 - mix) + wet * mix;
+                    audioData[i] = out;
+                    if (Math.abs(out) > wetPeak) wetPeak = Math.abs(out);
+                }
+                for (let i = 0; i < N; i++) {
+                    audioData[i] = (audioData[i] / wetPeak) * 0.8;
+                }
+            }
+        }
 
         this.applyStereoPan(st, config);
 

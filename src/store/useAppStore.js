@@ -60,6 +60,16 @@ export const selectPhraseSeconds = (s) => computeMetricBar(s.bpm, s.totalBars).p
 export const selectPhraseSecondsLabel = (s) => selectPhraseSeconds(s).toFixed(2);
 export const selectBufferSamples = (s) => computeMetricBar(s.bpm, s.totalBars).bufferSamples;
 
+// Canonical boot manifest: every fresh session initializes from here.
+export const INITIAL_BOOT_STATE = Object.freeze({
+  bpm: 110,
+  totalBars: 4,
+  scale: 'dDorian',
+  masterVolume: 80,
+  overdrive: Object.freeze({ enabled: false, mode: 'silicon', drive: 15, tone: 800, warmth: 5, mix: 50 }),
+  eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
+});
+
 const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
   id,
   name: `Track ${id}`,
@@ -72,9 +82,10 @@ const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
     pitch: { enabled: true, coarse: 0, fine: 0 },
     velocity: { enabled: true, sensitivity: 80 },
     filter: { enabled: true, cutoff: 2500, resonance: 1.5 },
-    overdrive: { enabled: false, drive: 0 },
+    overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
     pan: { enabled: true, spread: 50 },
+    delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 },
     density: { enabled: true, rate: 4 },
     reverb: { enabled: true, decay: 2.5, damping: 6000, mix: 35, mode: 'freeverb', preDelay: 0 }
   },
@@ -92,10 +103,10 @@ export const useAppStore = create(persist((set, get) => ({
 
   // --- GLOBAL TRANSPORT STATE ---
   isPlaying: false,
-  bpm: 120,
-  totalBars: 1,
-  scale: 'gMinorPent',
-  masterVolume: 80,
+  bpm: INITIAL_BOOT_STATE.bpm,
+  totalBars: INITIAL_BOOT_STATE.totalBars,
+  scale: INITIAL_BOOT_STATE.scale,
+  masterVolume: INITIAL_BOOT_STATE.masterVolume,
   currentDataType: 'pulsar-vela', // mirrors the selected track's dataType
 
   // --- PARAMETER MAPPING ENGINE (COLUMN 2) ---
@@ -135,12 +146,7 @@ export const useAppStore = create(persist((set, get) => ({
     offset: 0
   },
   overdrive: {
-    enabled: false,
-    mode: 'silicon',
-    drive: 50,
-    tone: 800,
-    warmth: 5,
-    mix: 50
+    ...INITIAL_BOOT_STATE.overdrive
   },
   sculpt: {
     slewEnabled: false,
@@ -397,6 +403,23 @@ export const useAppStore = create(persist((set, get) => ({
     if (state?.theme) {
       document.body.setAttribute('data-theme', state.theme);
     }
+  },
+  // Rehydration migration: sessions persisted before the Delay module lack mappingModules.delay.
+  // Done in merge (runs during hydration, before the store const is bound) so controls never fail silently.
+  merge: (persisted, current) => {
+    const merged = { ...current, ...(persisted || {}) };
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (t?.mappingModules?.delay
+        ? t
+        : {
+            ...t,
+            mappingModules: {
+              ...(t?.mappingModules || {}),
+              delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 }
+            }
+          }));
+    }
+    return merged;
   }
 }));
 

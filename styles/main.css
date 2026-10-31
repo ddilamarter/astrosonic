@@ -885,8 +885,52 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
    Width is driven inline: calc(200% + 14px) = two grid columns + the 15px-ish
    column gap of .mapping-grid; anchored right:0 so it grows leftwards.
    ========================================================================== */
-.reverb-popover { box-sizing: border-box; max-width: none; }
+.reverb-popover {
+  box-sizing: border-box;
+  max-width: none;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .reverb-popover.reverb-popover-wide { min-width: 0; }
+/* ==========================================================================
+   SIGNAL FLOW RIBBON (C2.2 header) + POST-FX ROUTING BADGE
+   Slot 03 Reverb sits in the left grid column, so the wide popover anchors left.
+   ========================================================================== */
+.signal-flow-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin: -4px 0 12px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.signal-flow-ribbon .sfr-trace { color: var(--text-muted); opacity: 0.45; }
+.signal-flow-ribbon .sfr-node {
+  all: unset;
+  box-sizing: border-box;
+  padding: 0 4px;
+  line-height: 16px;
+  color: var(--text-muted);
+  border-radius: 2px;
+}
+/* Static hardware block diagram: not interactive */
+.signal-flow-ribbon, .signal-flow-ribbon * { cursor: default; user-select: none; }
+.signal-flow-ribbon .sfr-io { color: var(--text-main); opacity: 0.7; }
+.signal-flow-ribbon .sfr-post { color: var(--accent); font-weight: 700; }
+.post-fx-badge { border: 1px solid var(--border); background: rgba(0, 0, 0, 0.3); }
+
+
 
 /* ==========================================================================
    EQ STRIP FACEPLATE & TOPOLOGY SKINS (scoped via data-topology)

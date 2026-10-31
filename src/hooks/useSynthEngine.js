@@ -132,7 +132,7 @@ export function useSynthEngine() {
       eq: { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api' },
       pan: { offset: 0 }
     };
-    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb'];
+    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb', 'delay'];
     const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth'];
     const pendingRegen = new Set();
     let frame = null;
