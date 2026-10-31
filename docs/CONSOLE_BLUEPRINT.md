@@ -54,9 +54,9 @@
 
 **Shared Mixer Fader Primitive (C1 + C3):** `.mixer-fader` (applied directly to Track VOL/PAN inputs) and `.mixer-fader-group input[type="range"]` (wrapping Master Spatial sliders) share one subdued style: 4px recessed `var(--bg-color)` track with a faint `rgba(255,255,255,0.06)` border and a 12px beveled round thumb colored by `--fader-accent` (track color in C1, `var(--text-muted)` in C3). C2 module faders remain the bright gold standard. Double-click reset behavior is unchanged.
 
-**Machined Track Card:** `.track-card` gives each C1 track row a surface gradient plus `inset 0 1px 0 rgba(255,255,255,0.06)` top bevel and `inset 0 -1px 0 rgba(0,0,0,0.4)` bottom depth. The selected state keeps the `--track-accent` border, tint and glow.
+**Machined Track Card:** `.track-card` sits on the `var(--panel-bg)` base (same mid-dark tone as C2 modules) with a gradient `rgba(255,255,255,0.07) 0px → 0.02 28px → 0.01 100%`, so the recessed `var(--bg-color)` fader troughs read as dark grooves. It gets a surface gradient plus `inset 0 1px 0 rgba(255,255,255,0.06)` top bevel and `inset 0 -1px 0 rgba(0,0,0,0.4)` bottom depth. The selected state keeps the `--track-accent` border, tint and glow.
 
-**Export Buttons (C3.4):** Audio and MIDI export triggers share the subdued `var(--panel-border)` border and `var(--text-main)` text, with `hover:brightness-125`.
+**Export Buttons (C3.4):** Audio and MIDI export triggers use `.export-trigger`, the same 3D machined treatment as C2 `.tactile-chassis`: `var(--panel-radius)`, metallic sheen gradient over `var(--panel-bg)`, dual inset bevel (`inset 0 1px 0 rgba(255,255,255,0.12)` / `inset 0 -1px 0 rgba(0,0,0,0.6)`), `var(--border)` edge, and the universal hover (`border-color: rgba(255,255,255,0.22)` plus sheen lift). Pressed state is an inset shadow with `scale(0.98)`.
 
 
 

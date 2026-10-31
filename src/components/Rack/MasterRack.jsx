@@ -50,8 +50,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
       <div className="cyber-panel col-master section-box">
         <h2>Export & Render</h2>
         <button
-          className="w-full text-left p-3 mb-3 rounded-md border font-semibold cursor-pointer transition-colors hover:brightness-125 active:scale-[0.98]"
-          style={{ background: 'var(--panel-bg)', borderColor: 'var(--panel-border)', color: 'var(--text-main)' }}
+          className="export-trigger mb-3 font-semibold"
           onClick={onExportWav}
         >
           [ ⤓ Export Audio (.wav) ]
@@ -61,8 +60,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
           </span>
         </button>
         <button
-          className="w-full text-left p-3 rounded-md border font-semibold cursor-pointer transition-colors hover:brightness-125 active:scale-[0.98]"
-          style={{ background: 'var(--panel-bg)', borderColor: 'var(--border)', color: 'var(--text-main)' }}
+          className="export-trigger font-semibold"
           onClick={onExportMidi}
         >
           [ ⤓ Export MIDI (.mid) ]
