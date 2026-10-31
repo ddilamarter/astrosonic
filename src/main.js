@@ -133,7 +133,7 @@ if (visModeSelector && visualizer) {
             
             const newType = this.getAttribute('data-type');
             if (datasetLabel) datasetLabel.innerText = this.querySelector('.dataset-title').innerText;
-            if (nerdBlurbs[newType] && nerdBlurbEl) nerdBlurbEl.innerText = nerdBlurbs[newType];
+            if (nerdBlurbs[newType] && nerdBlurbEl) nerdBlurbEl.innerText = (typeof nerdBlurbs[newType] === 'object' ? nerdBlurbs[newType].blurb : nerdBlurbs[newType]);
             
             synth.currentDataType = newType;
             triggerUpdate();

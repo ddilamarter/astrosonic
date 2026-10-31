@@ -1,76 +1,110 @@
-export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb, reverbDecaySec, reverbDampHz, reverbWetRatio) {
+/**
+ * Algorithmic reverb: Schroeder/Freeverb topology (parallel damped combs -> series allpasses)
+ * with 10 acoustically distinct algorithms. Each algorithm varies:
+ *  - comb geometry (delay-length table x size scale -> room size / modal density)
+ *  - L/R comb offset (stereo decorrelation)
+ *  - allpass count / coefficient (diffusion smoothness)
+ *  - decay multiplier and damping multiplier (RT60 + brightness)
+ *  - pre-delay and stereo width (cross-feed between the two wet channels)
+ */
+import { ALG_PRESETS, LEGACY_REVERB_MAP } from '../constants/reverbPresets.js';
+
+const SR = 44100;
+
+const BASE_COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617]; // classic Freeverb tuning
+const BASE_ALLPASS = [225, 341, 441, 556, 713, 827];
+
+const DEFAULT_DECAY_SEC = 2.0;
+const DEFAULT_DAMP_HZ = 6000;
+const STEREO_SPREAD = 23; // L/R comb and allpass length offset in samples (classic Freeverb stereo spread)
+const FALLBACK_ALG_ID = 'intimate_studio';
+
+/** Resolves any algorithmic preset key (canonical or legacy) to a canonical manifest ID. */
+export function resolveAlgPresetKey(key) {
+    const id = LEGACY_REVERB_MAP[key] ?? key;
+    return ALG_PRESETS.some((p) => p.id === id) ? id : FALLBACK_ALG_ID;
+}
+
+function processComb(input, out, N, dLen, feedback, dampFactor) {
+    const buf = new Float32Array(dLen);
+    let idx = 0;
+    let filterStore = 0.0;
+    for (let i = 0; i < N; i++) {
+        const output = buf[idx];
+        filterStore = (output * (1.0 - dampFactor)) + (filterStore * dampFactor);
+        buf[idx] = input[i] + (filterStore * feedback);
+        out[i] += output;
+        idx++;
+        if (idx >= dLen) idx = 0;
+    }
+}
+
+function processAllpass(data, N, dLen, g) {
+    const buf = new Float32Array(dLen);
+    let idx = 0;
+    for (let i = 0; i < N; i++) {
+        const bufOut = buf[idx];
+        const inVal = data[i];
+        buf[idx] = inVal + (bufOut * g);
+        data[i] = bufOut - (inVal * g);
+        idx++;
+        if (idx >= dLen) idx = 0;
+    }
+}
+
+
+export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb, reverbDecaySec, reverbDampHz, reverbWetRatio, presetKey) {
     if (!enableReverb || reverbWetRatio <= 0.001) return;
 
+    const alg = ALG_PRESETS.find((p) => p.id === resolveAlgPresetKey(presetKey));
     const N = audioDataSize;
-    const roomSizeNorm = Math.min(0.98, Math.max(0.1, reverbDecaySec / 10.0));
-    const feedback = 0.70 + (roomSizeNorm * 0.28);
-    const dampFactor = Math.max(0.05, Math.min(0.95, 1.0 - Math.exp(-2 * Math.PI * reverbDampHz / 44100.0)));
 
-    const combsL = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-    const combsR = [1139, 1211, 1300, 1379, 1445, 1514, 1580, 1640];
-    const allpassL = [225, 341, 441, 556];
-    const allpassR = [248, 364, 464, 579];
+    const decaySec = Math.max(0.1, (Number(reverbDecaySec) || DEFAULT_DECAY_SEC) * alg.decayMul);
+    const dampHz = Math.max(500, Math.min(20000, (Number(reverbDampHz) || DEFAULT_DAMP_HZ) * alg.dampMul));
+    // One-pole lowpass inside each comb: lower cutoff -> larger coefficient -> darker tail
+    const dampFactor = Math.max(0.05, Math.min(0.95, Math.exp(-2 * Math.PI * dampHz / SR)));
+
+    // Pre-delayed feed for the wet path
+    const preSamples = Math.floor((alg.preDelayMs / 1000) * SR);
+    let inL = audioDataL;
+    let inR = audioDataR;
+    if (preSamples > 0) {
+        inL = new Float32Array(N);
+        inR = new Float32Array(N);
+        for (let i = preSamples; i < N; i++) {
+            inL[i] = audioDataL[i - preSamples];
+            inR[i] = audioDataR[i - preSamples];
+        }
+    }
 
     const outL = new Float32Array(N);
     const outR = new Float32Array(N);
 
-    for (let k = 0; k < combsL.length; k++) {
-        const dLen = combsL[k];
-        const buf = new Float32Array(dLen);
-        let idx = 0;
-        let filterStore = 0.0;
-        for (let i = 0; i < N; i++) {
-            const output = buf[idx];
-            filterStore = (output * (1.0 - dampFactor)) + (filterStore * dampFactor);
-            buf[idx] = audioDataL[i] + (filterStore * feedback);
-            outL[i] += output;
-            idx = (idx + 1) % dLen;
-        }
+    // Per-comb feedback for a true RT60: g = 10^(-3 * delay / (sr * RT60))
+    const rt60Feedback = (len) => Math.min(0.985, Math.pow(10, (-3 * len) / (SR * decaySec)));
+
+    for (let k = 0; k < BASE_COMBS.length; k++) {
+        const lenL = Math.max(32, Math.round(BASE_COMBS[k] * alg.sizeScale));
+        const lenR = lenL + STEREO_SPREAD;
+        processComb(inL, outL, N, lenL, rt60Feedback(lenL), dampFactor);
+        processComb(inR, outR, N, lenR, rt60Feedback(lenR), dampFactor);
     }
 
-    for (let k = 0; k < combsR.length; k++) {
-        const dLen = combsR[k];
-        const buf = new Float32Array(dLen);
-        let idx = 0;
-        let filterStore = 0.0;
-        for (let i = 0; i < N; i++) {
-            const output = buf[idx];
-            filterStore = (output * (1.0 - dampFactor)) + (filterStore * dampFactor);
-            buf[idx] = audioDataR[i] + (filterStore * feedback);
-            outR[i] += output;
-            idx = (idx + 1) % dLen;
-        }
+    for (let k = 0; k < alg.apCount; k++) {
+        const base = BASE_ALLPASS[k % BASE_ALLPASS.length];
+        const lenL = Math.max(16, Math.round(base * Math.max(0.5, alg.sizeScale)));
+        processAllpass(outL, N, lenL, alg.apGain);
+        processAllpass(outR, N, lenL + STEREO_SPREAD, alg.apGain);
     }
 
-    for (let k = 0; k < allpassL.length; k++) {
-        const dLen = allpassL[k];
-        const buf = new Float32Array(dLen);
-        let idx = 0;
-        for (let i = 0; i < N; i++) {
-            const bufOut = buf[idx];
-            const inVal = outL[i];
-            buf[idx] = inVal + (bufOut * 0.5);
-            outL[i] = bufOut - (inVal * 0.5);
-            idx = (idx + 1) % dLen;
-        }
-    }
-
-    for (let k = 0; k < allpassR.length; k++) {
-        const dLen = allpassR[k];
-        const buf = new Float32Array(dLen);
-        let idx = 0;
-        for (let i = 0; i < N; i++) {
-            const bufOut = buf[idx];
-            const inVal = outR[i];
-            buf[idx] = inVal + (bufOut * 0.5);
-            outR[i] = bufOut - (inVal * 0.5);
-            idx = (idx + 1) % dLen;
-        }
-    }
-
-    const scale = 0.12;
+    // Stereo width: cross-feed between wet channels (1 = fully decorrelated, 0 = mono)
+    const w1 = 0.5 * (1 + alg.width);
+    const w2 = 0.5 * (1 - alg.width);
+    const dryAmt = 1.0 - reverbWetRatio;
     for (let i = 0; i < N; i++) {
-        audioDataL[i] = (audioDataL[i] * (1.0 - reverbWetRatio)) + (outL[i] * scale * reverbWetRatio);
-        audioDataR[i] = (audioDataR[i] * (1.0 - reverbWetRatio)) + (outR[i] * scale * reverbWetRatio);
+        const wl = (outL[i] * w1 + outR[i] * w2) * alg.gain;
+        const wr = (outR[i] * w1 + outL[i] * w2) * alg.gain;
+        audioDataL[i] = (audioDataL[i] * dryAmt) + (wl * reverbWetRatio);
+        audioDataR[i] = (audioDataR[i] * dryAmt) + (wr * reverbWetRatio);
     }
 }

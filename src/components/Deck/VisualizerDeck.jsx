@@ -13,20 +13,26 @@ const SUB_AUDIBLE_DATASETS = {
 export function VisualizerDeck({ synth }) {
   const canvasRef = useRef(null);
   const visualizerRef = useRef(null);
+  const accentColorRef = useRef('#00e5ff');
 
   const currentDataType = useAppStore((s) => s.currentDataType);
-  const pitchEnabled = useAppStore((s) => s.pitch.enabled);
+  const pitchEnabled = useAppStore((s) => {
+    const t = (s.tracks || []).find((tr) => tr.id === s.selectedTrackId) || (s.tracks || [])[0];
+    return t?.mappingModules?.pitch?.enabled ?? true;
+  });
   const infoBlurbOpen = useAppStore((s) => s.infoBlurbOpen);
   const toggleInfoBlurb = useAppStore((s) => s.toggleInfoBlurb);
   const visMode = useAppStore((s) => s.visMode);
   const setVisMode = useAppStore((s) => s.setVisMode);
+  const selectedTrackId = useAppStore((s) => s.selectedTrackId);
+  // Primitive selector: stable string, so track array churn never re-triggers effects
+  const accentColor = useAppStore((s) => {
+    const t = (s.tracks || []).find((tr) => tr.id === s.selectedTrackId) || (s.tracks || [])[0];
+    return t?.color || '#00e5ff';
+  });
 
-  const isPlaying = useAppStore((s) => s.isPlaying);
-  const togglePlay = useAppStore((s) => s.togglePlay);
   const bpm = useAppStore((s) => s.bpm);
   const totalBars = useAppStore((s) => s.totalBars);
-  const masterVolume = useAppStore((s) => s.masterVolume);
-  const setMasterVolume = useAppStore((s) => s.setMasterVolume);
 
   // Find dataset title
   let currentTitle = 'Quiet Sun Convection';
@@ -44,13 +50,17 @@ export function VisualizerDeck({ synth }) {
   // Initialize and bind SpectralVisualizer to canvas
   useEffect(() => {
     if (canvasRef.current && synth) {
-      visualizerRef.current = new SpectralVisualizer(canvasRef.current, synth);
-      visualizerRef.current.setMode(visMode);
-      visualizerRef.current.start();
+      const viz = new SpectralVisualizer(canvasRef.current, synth);
+      visualizerRef.current = viz;
+      viz.setMode(useAppStore.getState().visMode);
+      viz.setSource(useAppStore.getState().selectedTrackId);
+      viz.setAccentColor(accentColorRef.current);
+      viz.start();
     }
     return () => {
       if (visualizerRef.current) {
-        visualizerRef.current.stop();
+        visualizerRef.current.stop(); // also removes the window resize listener
+        visualizerRef.current = null;
       }
     };
   }, [synth]);
@@ -61,6 +71,21 @@ export function VisualizerDeck({ synth }) {
       visualizerRef.current.setMode(visMode);
     }
   }, [visMode]);
+
+  // Lock visualizer to the selected track; keyed strictly to mode + track (not the unstable tracks array)
+  useEffect(() => {
+    if (visualizerRef.current) {
+      visualizerRef.current.setSource(selectedTrackId);
+    }
+  }, [visMode, selectedTrackId]);
+
+  // Inherit the selected track's pastel accent color
+  useEffect(() => {
+    accentColorRef.current = accentColor;
+    if (visualizerRef.current) {
+      visualizerRef.current.setAccentColor(accentColor);
+    }
+  }, [accentColor]);
 
   return (
     <div className="visualizer-deck flex-shrink-0">
@@ -94,79 +119,16 @@ export function VisualizerDeck({ synth }) {
         <div className="deck-controls">
           <span
             className="audio-status-badge"
-            id="transportStateBadge"
-            style={{
-              fontWeight: 700,
-              color: isPlaying ? 'var(--accent)' : 'var(--text-muted)'
-            }}
-          >
-            {isPlaying ? '▶ RUNNING' : '⏸ STOPPED'}
-          </span>
-          <span
-            className="audio-status-badge"
             id="loopSyncBadge"
-            style={{ borderLeft: '1px solid var(--border)', paddingLeft: '10px' }}
           >
             ⏱ Loop: {totalBars} Bar{totalBars !== 1 ? 's' : ''} @ {bpm} BPM
           </span>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'rgba(128,128,128,0.12)',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              border: '1px solid var(--border)'
-            }}
-          >
-            <span style={{ fontSize: '0.8rem', cursor: 'default' }} title="Master Volume">
-              🔊
-            </span>
-            <input
-              type="range"
-              id="masterVolSlider"
-              min="0"
-              max="100"
-              value={masterVolume}
-              onChange={(e) => setMasterVolume(e.target.value)}
-              style={{ width: '65px', margin: 0, cursor: 'pointer' }}
-              title="Master Volume"
-            />
-            <span
-              id="masterVolBadge"
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--accent)',
-                fontWeight: 700,
-                minWidth: '32px',
-                fontVariantNumeric: 'tabular-nums'
-              }}
-            >
-              {masterVolume}%
-            </span>
-          </div>
-          <button
-            className={`play-btn ${isPlaying ? 'is-playing' : ''}`}
-            id="playBtn"
-            onClick={togglePlay}
-            aria-label="Toggle Transport"
-          >
-            <svg className="transport-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              {isPlaying ? (
-                <path d="M6 6h12v12H6z" />
-              ) : (
-                <path d="M8 5v14l11-7z" />
-              )}
-            </svg>
-            <span id="playBtnText">{isPlaying ? 'Stop' : 'Play'}</span>
-          </button>
         </div>
       </div>
 
       {infoBlurbOpen && (
         <div className="nerd-blurb show">
-          {nerdBlurbs[currentDataType] || 'Astrophysical observation stream.'}
+          {(typeof nerdBlurbs[currentDataType] === 'object' ? nerdBlurbs[currentDataType]?.blurb : nerdBlurbs[currentDataType]) || 'Astrophysical observation stream.'}
         </div>
       )}
 
@@ -204,12 +166,12 @@ export function VisualizerDeck({ synth }) {
             onClick={() => setVisMode(m.id)}
             style={{
               background: visMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-              color: visMode === m.id ? '#ffffff' : 'var(--text-muted)',
+              color: visMode === m.id ? '#000000' : 'var(--text-muted)',
               border: 'none',
               padding: '3px 10px',
               borderRadius: '4px',
               fontSize: '0.72rem',
-              fontWeight: 600,
+              fontWeight: visMode === m.id ? 900 : 600,
               cursor: 'pointer'
             }}
           >

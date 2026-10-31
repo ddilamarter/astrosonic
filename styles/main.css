@@ -52,6 +52,70 @@ body[data-theme="monolith"] {
     --border: #333333;
     color-scheme: dark;
 }
+/* ==========================================================================
+   TACTILE CYBER-CONSOLE DESIGN SYSTEM
+   ========================================================================== */
+
+/* 1. Milled Aluminum Chassis Inset */
+.tactile-chassis {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.25) 100%), var(--panel-bg);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+              inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+              0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* 2. Illuminated Jewel LED Indicator */
+.jewel-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.jewel-led.off {
+  background: #121417;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+.jewel-led.on {
+  background: var(--track-accent, var(--accent));
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 6px var(--track-accent, var(--accent)),
+              0 0 12px var(--track-accent, var(--accent));
+}
+
+/* 3. Recessed Fader Well & 0 dB Zero-Detent */
+.recessed-fader-track {
+  background: #090a0d;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.85);
+  border-radius: 6px;
+  position: relative;
+}
+.fader-zero-detent {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+}
+
+/* 4. Aerospace Monospace Telemetry Badges */
+.cyber-badge {
+  font-family: monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+
 
 body {
     margin: 0;
@@ -81,6 +145,20 @@ body {
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
+}
+
+/* Zone C0 Conductor overrides */
+.app-header { padding-top: 0; padding-bottom: 0; padding-left: 16px; padding-right: 16px; height: 48px; }
+.app-header .user-menu { gap: 14px; }
+.mode-dropdown-select {
+    background: rgba(0,0,0,0.4);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 0.72rem;
+    padding: 3px 6px;
+    width: auto;
+    cursor: pointer;
 }
 
 body[data-theme="orbital"] .app-header { background-color: #0f172a; }
@@ -138,11 +216,17 @@ body[data-theme="orbital"] .settings-link:hover { color: #fff; }
 
 /* Column 1: Library */
 .col-left {
-    width: 300px; background-color: var(--panel-bg);
-    border-right: 1px solid var(--border); padding: 20px 15px 20px 20px;
-    overflow-y: auto;
+    width: 390px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    background-color: var(--panel-bg);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    gap: 12px;
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
     transition: background-color 0.3s, border-color 0.3s;
 }
 
@@ -154,10 +238,16 @@ body[data-theme="orbital"] .settings-link:hover { color: #fff; }
     border-radius: 6px;
     width: 100%;
     box-sizing: border-box;
-    margin-bottom: 15px;
+    margin-bottom: 0;
     font-size: 0.9rem;
+    transition: border-color 0.2s, background-color 0.2s;
 }
 .search-bar::placeholder { color: var(--text-muted); }
+.search-bar:focus { 
+    outline: none;
+    border-color: var(--accent);
+    background: rgba(128,128,128,0.15);
+}
 
 details.dataset-group { margin-bottom: 14px; }
 summary.dataset-category { 
@@ -194,7 +284,7 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 /* Pinned Visualizer Deck */
 .visualizer-deck {
     flex-shrink: 0;
-    background: rgba(128,128,128,0.05);
+    background: var(--panel-bg);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 14px 18px;
@@ -202,7 +292,7 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     flex-direction: column;
     gap: 10px;
     box-shadow: 0 4px 15px rgba(0,0,0,0.25);
-    transition: border-color 0.3s;
+    transition: border-color 0.3s, background-color 0.3s;
 }
 
 .deck-top-row {
@@ -331,26 +421,34 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 
 /* Column 3: Output & Global */
 .col-right {
-    width: 320px; background-color: var(--panel-bg);
+    width: 385px; background-color: var(--panel-bg);
     border-left: 1px solid var(--border); padding: 30px 20px;
-    display: flex; flex-direction: column; gap: 20px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 20px; overflow-y: auto; overflow-x: hidden;
     transition: background-color 0.3s, border-color 0.3s;
 }
 
 /* Shared UI Elements */
 .section-box {
-    background: rgba(128,128,128,0.05); border: 1px solid var(--border);
-    border-radius: 8px; padding: 22px;
-    transition: border-color 0.3s;
+    background: var(--panel-bg); 
+    border: 1px solid var(--border);
+    border-radius: 8px; 
+    padding: 22px;
+    transition: border-color 0.3s, background-color 0.3s;
 }
 h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--text-main);}
 .section-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; margin-top: -5px; margin-bottom: 15px;}
 
 .mapping-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .param-card {
-    display: flex; flex-direction: column; align-items: stretch; gap: 8px; 
-    background: rgba(128,128,128,0.1); padding: 14px 16px; border-radius: 6px; 
-    border: 1px solid var(--border); transition: 0.2s;
+    display: flex; 
+    flex-direction: column; 
+    align-items: stretch; 
+    gap: 8px; 
+    background: rgba(128,128,128,0.08); 
+    padding: 14px 16px; 
+    border-radius: 6px; 
+    border: 1px solid var(--border); 
+    transition: border-color 0.2s, background-color 0.3s;
 }
 .param-card:hover { border-color: var(--accent); }
 .param-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
@@ -434,6 +532,13 @@ select, input[type="number"] {
 select:focus, select:hover, input[type="number"]:focus, input[type="number"]:hover {
     border-color: var(--accent);
 }
+/* Header tempo input: override global number-input width/padding */
+.app-header input#tempoInput.tempo-input[type="number"] {
+    width: 56px;
+    min-width: 56px;
+    padding: 2px 4px;
+    text-align: center;
+}
 select option {
     background-color: var(--panel-bg);
     color: var(--text-main);
@@ -499,18 +604,198 @@ select option {
     opacity: 1;
 }
 
+/* Floating tooltip (portaled to <body>; never clipped by faceplate overflow) */
+.tooltip-floating {
+    position: fixed;
+    z-index: 10000;
+    width: 220px;
+    box-sizing: border-box;
+    background-color: var(--panel-bg);
+    color: var(--text-main);
+    text-align: left;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 0.74rem;
+    line-height: 1.35;
+    font-weight: normal;
+    border: 1px solid var(--accent);
+    box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    pointer-events: none;
+}
+.tooltip-floating::after {
+    content: "";
+    position: absolute;
+    left: var(--arrow-left, 50%);
+    margin-left: -5px;
+    border-width: 5px;
+    border-style: solid;
+}
+.tooltip-floating.above::after {
+    top: 100%;
+    border-color: var(--accent) transparent transparent transparent;
+}
+.tooltip-floating.below::after {
+    bottom: 100%;
+    border-color: transparent transparent var(--accent) transparent;
+}
+
 /* Export Tools */
-.sync-box { border: 1px solid var(--accent); padding: 18px; border-radius: 8px; margin-bottom: 0px; transition: border-color 0.3s;}
+.sync-box { border: 1px solid var(--border); padding: 18px; border-radius: 8px; margin-bottom: 0px; transition: border-color 0.3s;}
 
 .btn-export {
-    width: 100%; padding: 15px; border: 1px solid var(--accent);
-    background: transparent; color: var(--accent); font-weight: 600;
+    width: 100%; padding: 15px; border: 1px solid rgba(255, 255, 255, 0.1);
+    background: transparent; color: var(--text-main); font-weight: 600;
     border-radius: 6px; cursor: pointer; transition: 0.2s; text-align: left;
     margin-bottom: 12px;
 }
-.btn-export:hover { background: var(--accent); color: var(--bg-color); }
-.btn-primary { background: var(--accent); color: var(--bg-color); border-color: transparent;}
+.btn-export:hover { background: rgba(255, 255, 255, 0.05); color: var(--text-main); }
+.btn-primary { background: transparent; color: var(--text-main); border-color: rgba(255, 255, 255, 0.1);}
 
-body[data-theme="orbital"] .play-btn, body[data-theme="orbital"] .btn-primary,
-body[data-theme="monolith"] .play-btn, body[data-theme="monolith"] .btn-primary { color: #fff; }
-body[data-theme="orbital"] .btn-export:hover, body[data-theme="monolith"] .btn-export:hover { color: #fff; }
+body[data-theme="orbital"] .play-btn,
+body[data-theme="monolith"] .play-btn { color: #fff; }
+
+
+/* ==========================================================================
+   TACTILE POPOVER (ELEVATED INSTRUMENT SURFACE)
+   Noticeably lighter than the collapsed rack faceplates to eliminate visual
+   confusion and clearly delineate expanded edit surfaces from resting strips.
+   ========================================================================== */
+.tactile-popover {
+  background: linear-gradient(180deg, #242c3c 0%, #171d29 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85),
+              inset 0 1px 0 rgba(255, 255, 255, 0.18),
+              0 0 1px rgba(255, 255, 255, 0.3) !important;
+  backdrop-filter: blur(16px);
+  color: #e2e8f0;
+}
+
+/* ==========================================================================
+   MODE DROPDOWN BAR (Bay Z3.1 gold standard shared by modules 02, 03, 05, 06, 07)
+   ========================================================================== */
+.mode-dropdown-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 10px 0;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.mode-dropdown-bar .mode-dropdown-label {
+  flex: 0 0 auto;
+  font-family: monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.mode-dropdown-bar select {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: monospace;
+  font-size: 0.75rem;
+  background: var(--panel-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.mode-dropdown-bar select:focus { border-color: var(--accent); outline: none; }
+
+/* ==========================================================================
+   PRIMITIVE: ENGINE TOGGLE (A/B SEGMENTED ROCKER)
+   Used for dual-engine modules like Reverb in Bay Z3.1
+   ========================================================================== */
+.engine-toggle-group {
+  display: flex;
+  width: 100%;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 12px;
+  box-sizing: border-box;
+}
+
+.engine-toggle-btn {
+  flex: 1;
+  padding: 6px 12px;
+  font-family: monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-align: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.engine-toggle-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.engine-toggle-btn.active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+
+/* ==========================================================================
+   DYNAMIC DOUBLE-WIDE POPOVER (Module 08 Reverb, mode === 'conv')
+   Width is driven inline: calc(200% + 14px) = two grid columns + the 15px-ish
+   column gap of .mapping-grid; anchored right:0 so it grows leftwards.
+   ========================================================================== */
+.reverb-popover { box-sizing: border-box; max-width: none; }
+.reverb-popover.reverb-popover-wide { min-width: 0; }
+
+/* ==========================================================================
+   EQ STRIP FACEPLATE & TOPOLOGY SKINS (scoped via data-topology)
+   ========================================================================== */
+.eq-module-wrapper .eq-strip .jewel-led { width: 16px; height: 16px; }
+.eq-module-wrapper .eq-strip .jewel-led.on {
+  box-shadow: 0 0 8px var(--track-accent, var(--accent)),
+              0 0 16px var(--track-accent, var(--accent)),
+              inset 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+.eq-module-wrapper .eq-strip .cyber-badge { letter-spacing: 0.06em; }
+
+/* API 560: hard industrial slate, squared edges, accent top rail */
+.eq-module-wrapper[data-topology="api"] .eq-popover {
+  border-radius: 2px !important;
+  border-top: 2px solid #22d3ee !important;
+  background: linear-gradient(180deg, #1e2e3d 0%, #131d27 100%) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85),
+              inset 0 1px 0 rgba(34, 211, 238, 0.3),
+              0 0 16px rgba(34, 211, 238, 0.12) !important;
+}
+
+/* Baxandall: smooth brushed-silver hi-fi, rounded, soft glow */
+.eq-module-wrapper[data-topology="baxandall"] .eq-popover {
+  border-radius: 14px !important;
+  border-top: 2px solid #bae6fd !important;
+  background: linear-gradient(180deg, #262e3d 0%, #181d28 100%) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85),
+              inset 0 1px 0 rgba(186, 230, 253, 0.3),
+              0 0 16px rgba(186, 230, 253, 0.12) !important;
+}
+
+/* Pultec: warm vintage brass faceplate */
+.eq-module-wrapper[data-topology="pultec"] .eq-popover {
+  border-radius: 6px !important;
+  border-top: 2px solid #f59e0b !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  background: linear-gradient(180deg, #2c251d 0%, #1b1712 100%) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85),
+              inset 0 1px 0 rgba(245, 158, 11, 0.3),
+              0 0 16px rgba(245, 158, 11, 0.15) !important;
+}
+

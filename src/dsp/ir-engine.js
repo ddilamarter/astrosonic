@@ -1,3 +1,12 @@
+import { CONV_PRESETS } from '../constants/reverbPresets.js';
+
+const FACTORY_DAMP_HZ = 3000;
+
+/** Resolves a convolution preset key to a manifest ID. Unknown or legacy keys fall back to the first factory preset. */
+export function resolveConvPresetKey(key) {
+    return CONV_PRESETS.some((p) => p.id === key) ? key : CONV_PRESETS[0].id;
+}
+
 export class IREngine {
     constructor() {
         this.audioCtx = null;
@@ -5,13 +14,6 @@ export class IREngine {
         this.irName = 'Subterranean Hangar';
         this.isLoaded = false;
         
-        // Builtin synthetic/procedural space IR definitions for instant offline rendering
-        this.builtinPresets = {
-            'hangar': { name: 'Subterranean Hangar', decay: 3.2, damp: 2200 },
-            'dish': { name: 'Orbital Dish Array', decay: 4.8, damp: 4500 },
-            'cavern': { name: 'Lunar Basalt Cave', decay: 2.8, damp: 1500 },
-            'church': { name: "St. George's Episcopal Church (OpenAIR)", decay: 3.8, damp: 3200 }
-        };
     }
 
     initContext() {
@@ -23,11 +25,11 @@ export class IREngine {
 
     async loadBuiltinPreset(presetKey) {
         this.initContext();
-        const preset = this.builtinPresets[presetKey] || this.builtinPresets['hangar'];
+        const preset = CONV_PRESETS.find((p) => p.id === resolveConvPresetKey(presetKey));
         this.irName = preset.name;
 
-        // Generate high-quality procedural acoustic Impulse Response buffer
-        this.activeIRBuffer = this.generateSyntheticIR(preset.decay, preset.damp);
+        // Generate procedural acoustic Impulse Response buffer from the manifest duration
+        this.activeIRBuffer = this.generateSyntheticIR(preset.duration, FACTORY_DAMP_HZ);
         this.isLoaded = true;
         return true;
     }
@@ -90,7 +92,21 @@ export class IREngine {
         return buffer;
     }
 
-    drawIRWaveform(canvas) {
+    getTelemetry() {
+        const buf = this.activeIRBuffer;
+        if (!buf) return null;
+        let peak = 0;
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+            const data = buf.getChannelData(c);
+            for (let i = 0; i < data.length; i++) {
+                const a = Math.abs(data[i]);
+                if (a > peak) peak = a;
+            }
+        }
+        return { duration: buf.duration, channels: buf.numberOfChannels, sampleRate: buf.sampleRate, peak };
+    }
+
+    drawIRWaveform(canvas, color = '#00e5ff') {
         if (!canvas || !this.activeIRBuffer) return;
         const ctx = canvas.getContext('2d');
         const w = canvas.width;
@@ -98,11 +114,19 @@ export class IREngine {
 
         ctx.clearRect(0, 0, w, h);
         ctx.fillStyle = 'rgba(0, 229, 255, 0.15)';
-        ctx.strokeStyle = '#00e5ff';
+        ctx.strokeStyle = color;
         ctx.lineWidth = 1;
 
         const data = this.activeIRBuffer.getChannelData(0);
         const step = Math.max(1, Math.floor(data.length / w));
+
+        // Normalize display so quiet IRs remain readable
+        let peak = 0.0001;
+        for (let i = 0; i < data.length; i++) {
+            const a = Math.abs(data[i]);
+            if (a > peak) peak = a;
+        }
+        const norm = 0.92 / peak;
 
         ctx.beginPath();
         ctx.moveTo(0, h / 2);
@@ -115,8 +139,8 @@ export class IREngine {
                 if (val < min) min = val;
                 if (val > max) max = val;
             }
-            const y1 = ((1 - min) / 2) * h;
-            const y2 = ((1 - max) / 2) * h;
+            const y1 = ((1 - min * norm) / 2) * h;
+            const y2 = ((1 - max * norm) / 2) * h;
             ctx.moveTo(i, y1);
             ctx.lineTo(i, y2);
         }
@@ -156,6 +180,7 @@ export class IREngine {
 
         source.start(0);
 
+
         const renderedBuffer = await offlineCtx.startRendering();
         const convL = renderedBuffer.getChannelData(0);
         const convR = renderedBuffer.getChannelData(1);
@@ -177,4 +202,14 @@ export class IREngine {
             audioDataR[i] = (audioDataR[i] * (1.0 - wetRatio)) + (wetR * wetRatio);
         }
     }
+}
+
+// Shared singleton: the React hook (render pipeline), ConvolutionLoader and CosmicReverbCard all use this instance.
+let sharedIREngine = null;
+export function getSharedIREngine() {
+    if (!sharedIREngine) {
+        sharedIREngine = new IREngine();
+        sharedIREngine.loadBuiltinPreset('deep_space');
+    }
+    return sharedIREngine;
 }

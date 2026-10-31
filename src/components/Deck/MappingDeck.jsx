@@ -1,39 +1,199 @@
-import React from 'react';
-import { useAppStore } from '../../store/useAppStore.js';
+import React, { useState, useEffect } from 'react';
+import { useAppStore, TRACK_PALETTE } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
+import CosmicReverbCard from './CosmicReverbCard';
+import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
+import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
+
+// Unified 74px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
+function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activePopover, setActivePopover, activeColor, children }) {
+  const open = activePopover === id;
+  const toggleOpen = () => setActivePopover((p) => (p === id ? null : id));
+
+  return (
+    <div
+      data-popover-root={id}
+      className="eq-module-wrapper"
+      style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
+    >
+      <div
+        className="tactile-chassis eq-strip"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggleOpen}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleOpen();
+          }
+        }}
+        style={{
+          height: '74px',
+          minHeight: '74px',
+          boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: '8px 12px',
+          borderRadius: '6px',
+          borderColor: `${activeColor}35`,
+          borderLeftWidth: '3px',
+          borderLeftColor: activeColor,
+          cursor: 'pointer',
+          overflow: 'hidden'
+        }}
+      >
+        {/* TIER 1: header row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div
+            className={`jewel-led ${enabled ? 'on' : 'off'}`}
+            role="switch"
+            aria-checked={enabled}
+            aria-label={ariaLabel}
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggle();
+              }
+            }}
+          />
+          <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{title}</span>
+          <Tooltip physics={physics} utility={utility} />
+          <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
+            {badge}
+          </span>
+          <button
+            type="button"
+            className="cyber-badge"
+            aria-expanded={open}
+            style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
+          >
+            {open ? 'CLOSE ▲' : 'EDIT ▼'}
+          </button>
+        </div>
+
+        {/* TIER 2: real-time readouts */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '6px',
+            opacity: enabled ? 1 : 0.5
+          }}
+        >
+          {readouts.map(([label, value]) => (
+            <div
+              key={label}
+              style={{
+                display: 'flex',
+                flex: 1,
+                minWidth: 0,
+                alignItems: 'baseline',
+                justifyContent: 'center',
+                gap: '4px',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{label}</span>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: activeColor }}>{value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {open && (
+        <div
+          className="tactile-popover eq-popover"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            zIndex: 50,
+            padding: '12px',
+            borderRadius: '6px',
+            borderColor: `${activeColor}70`
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function MappingDeck() {
-  const pitch = useAppStore((s) => s.pitch);
-  const updatePitch = useAppStore((s) => s.updatePitch);
-  const velocity = useAppStore((s) => s.velocity);
-  const updateVelocity = useAppStore((s) => s.updateVelocity);
-  const filter = useAppStore((s) => s.filter);
-  const updateFilter = useAppStore((s) => s.updateFilter);
-  const overdrive = useAppStore((s) => s.overdrive);
-  const updateOverdrive = useAppStore((s) => s.updateOverdrive);
-  const pan = useAppStore((s) => s.pan);
-  const updatePan = useAppStore((s) => s.updatePan);
-  const density = useAppStore((s) => s.density);
-  const updateDensity = useAppStore((s) => s.updateDensity);
+  const [activePopover, setActivePopover] = useState(null); // 'pitch' | 'velocity' | 'filter' | 'overdrive' | 'eq' | null
+
+  useEffect(() => {
+    if (!activePopover) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setActivePopover(null);
+    };
+    const onPointerDown = (e) => {
+      if (!e.target.closest?.(`[data-popover-root="${activePopover}"]`)) setActivePopover(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [activePopover]);
   const sculpt = useAppStore((s) => s.sculpt);
   const updateSculpt = useAppStore((s) => s.updateSculpt);
-  const totalBars = useAppStore((s) => s.totalBars);
-  const setTotalBars = useAppStore((s) => s.setTotalBars);
   const bpm = useAppStore((s) => s.bpm);
 
   const drawersOpen = useAppStore((s) => s.drawersOpen);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
 
-  const eq = useAppStore((s) => s.eq);
-  const setEqEnabled = useAppStore((s) => s.setEqEnabled);
-  const setEqTopology = useAppStore((s) => s.setEqTopology);
-  const updateEqBand = useAppStore((s) => s.updateEqBand);
+  const activeTrack = useAppStore((s) =>
+    (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
+  );
+  const activeColor = activeTrack?.color || TRACK_PALETTE[0];
+  const updateTrackModule = useAppStore((s) => s.updateTrackModule);
+  const toggleTrackModulePower = useAppStore((s) => s.toggleTrackModulePower);
 
-  const phraseDurationSec = ((60 / bpm) * 4 * totalBars).toFixed(2);
+  // Per-track module bindings. createTrack() only seeds a few keys per module, so stored values are
+  // merged over safe fallbacks to keep every control fully controlled (no undefined -> NaN).
+  const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(activeTrack?.mappingModules?.pitch || {}) };
+  const velState = { enabled: true, sensitivity: 80, mode: 'expander', depth: 100, floor: 0, curve: 0, smooth: 0, ...(activeTrack?.mappingModules?.velocity || {}) };
+  const filterState = { enabled: true, cutoff: 2500, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
+  const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 0, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
+  const driveMode = resolveOverdriveMode(driveState.mode);
+  const eqState = { enabled: false, low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api', ...(activeTrack?.mappingModules?.eq || {}) };
+  const panState = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
+  const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(activeTrack?.mappingModules?.density || {}) };
+  const reverbModule = {
+    decay: 2.5,
+    damping: 0.4,
+    mix: 30,
+    enabled: false,
+    ...(activeTrack?.mappingModules?.reverb || {})
+  };
+
+
+
 
   return (
-    <div className="cards-scroll-container flex-1 flex flex-col overflow-y-auto">
+    <div
+      className="cards-scroll-container flex-1 flex flex-col overflow-y-auto"
+      style={{
+        '--track-accent': activeColor,
+        '--track-module-bg': `${activeColor}1a`,
+        '--track-module-border': `${activeColor}45`,
+      }}
+    >
       {/* 1. MAPPING ENGINE */}
       <div className="section-box">
         <h2>1. Mapping Engine</h2>
@@ -41,538 +201,575 @@ export function MappingDeck() {
           Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
         </p>
         <div className="mapping-grid">
-          {/* PITCH CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={pitch.enabled}
-                  onChange={(e) => {
-                    updatePitch({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.pitch) toggleDrawer('pitch');
-                  }}
-                />
-                <span className="param-title">Pitch (Melody)</span>
-              </label>
-              <Tooltip
-                physics="Maps scalar amplitude to logarithmic frequency spectrum."
-                utility="Converts energy peaks into lead melodies and basslines."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: pitch.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
+          {/* PITCH STRIP (Module 01) */}
+          <ModuleStrip
+            id="pitch"
+            title={MODULE_REGISTRY.pitch.title}
+            ariaLabel="Toggle Pitch"
+            physics="Maps scalar amplitude to logarithmic frequency spectrum."
+            utility="Converts energy peaks into lead melodies and basslines."
+            enabled={pitchState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'pitch', 'enabled', !pitchState.enabled)}
+            badge={`${pitchState.register > 0 ? '+' : ''}${pitchState.register} OCT`}
+            readouts={[
+              ['DEPTH', `${pitchState.depth}%`],
+              ['SNAP', `${pitchState.snap}%`],
+              ['GLIDE', `${pitchState.glide}ms`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <SliderRow
+              label="Modulation Depth"
+              value={pitchState.depth}
+              min={0}
+              max={100}
+              defaultValue={50}
+              unit="%"
+              onChange={(depth) => updateTrackModule(activeTrack?.id, 'pitch', 'depth', depth)}
+            />
+            <SliderRow
+              label="Octave"
+              value={pitchState.register}
+              displayValue={`${pitchState.register > 0 ? '+' : ''}${pitchState.register} (${pitchState.register === 0 ? 'Normal' : pitchState.register > 0 ? 'High' : 'Sub'})`}
+              min={-2}
+              max={2}
+              defaultValue={0}
+              onChange={(register) => updateTrackModule(activeTrack?.id, 'pitch', 'register', register)}
+            />
+            <SliderRow
+              label="Tune to Scale"
+              value={pitchState.snap}
+              displayValue={`${pitchState.snap}% (${pitchState.snap === 0 ? 'Raw Drift' : pitchState.snap === 100 ? 'Quantized' : 'Blended'})`}
+              min={0}
+              max={100}
+              defaultValue={0}
+              onChange={(snap) => updateTrackModule(activeTrack?.id, 'pitch', 'snap', snap)}
+            />
+            <SliderRow
+              label="Glide / Portamento"
+              value={pitchState.glide}
+              min={0}
+              max={200}
+              step={5}
+              defaultValue={0}
+              unit=" ms"
+              onChange={(glide) => updateTrackModule(activeTrack?.id, 'pitch', 'glide', glide)}
+            />
+          </ModuleStrip>
+
+          {/* VELOCITY STRIP (Module 02) */}
+          <ModuleStrip
+            id="velocity"
+            title={MODULE_REGISTRY.velocity.title}
+            ariaLabel="Toggle Velocity"
+            physics="Translates kinetic particle flux into strike force & overtones."
+            utility="Multi-mode engine for harmonic saturation, transient punch, or VCA expansion."
+            enabled={velState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'velocity', 'enabled', !velState.enabled)}
+            badge={String(velState.mode).toUpperCase()}
+            readouts={[
+              ['DEPTH', `${velState.depth}%`],
+              ['FLOOR', `${velState.floor}%`],
+              ['DRIVE', `${velState.curve}%`],
+              ['SMOOTH', `${velState.smooth}ms`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Mode</span>
+              <select
+                value={velState.mode}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'velocity', 'mode', e.target.value)}
               >
-                {pitch.enabled ? 'Active' : 'Off'}
-              </span>
+                <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
+                <option value="transient">Transient Punch (Attack Edge)</option>
+                <option value="expander">VCA Expander (Dynamic Contrast)</option>
+              </select>
             </div>
-            <span className="param-desc">Map data peaks to high notes and valleys to deep bass.</span>
+            <SliderRow
+              label="Modulation Depth"
+              value={velState.depth}
+              min={0}
+              max={100}
+              defaultValue={100}
+              unit="%"
+              onChange={(depth) => updateTrackModule(activeTrack?.id, 'velocity', 'depth', depth)}
+            />
+            <SliderRow
+              label="Base Floor"
+              value={velState.floor}
+              min={0}
+              max={100}
+              defaultValue={0}
+              unit="%"
+              onChange={(floor) => updateTrackModule(activeTrack?.id, 'velocity', 'floor', floor)}
+            />
+            <SliderRow
+              label="Drive / Ratio"
+              value={velState.curve}
+              displayValue={`${velState.curve}% (${velState.curve === 0 ? 'Linear' : velState.curve > 0 ? 'Punch' : 'Compressed'})`}
+              min={-100}
+              max={100}
+              defaultValue={0}
+              onChange={(curve) => updateTrackModule(activeTrack?.id, 'velocity', 'curve', curve)}
+            />
+            <SliderRow
+              label="Envelope Smoothing"
+              value={velState.smooth}
+              min={0}
+              max={500}
+              step={5}
+              defaultValue={0}
+              unit=" ms"
+              onChange={(smooth) => updateTrackModule(activeTrack?.id, 'velocity', 'smooth', smooth)}
+            />
+          </ModuleStrip>
 
-            <div className={`param-drawer ${pitch.enabled || drawersOpen.pitch ? 'open' : ''}`}>
-              <SliderRow
-                label="Modulation Depth"
-                value={pitch.depth}
-                min={0}
-                max={100}
-                defaultValue={50}
-                unit="%"
-                onChange={(depth) => updatePitch({ depth })}
-              />
-              <SliderRow
-                label="Octave"
-                value={pitch.register}
-                displayValue={`${pitch.register > 0 ? '+' : ''}${pitch.register} (${pitch.register === 0 ? 'Normal' : pitch.register > 0 ? 'High' : 'Sub'})`}
-                min={-2}
-                max={2}
-                defaultValue={0}
-                onChange={(register) => updatePitch({ register })}
-              />
-              <SliderRow
-                label="Tune to Scale"
-                value={pitch.snap}
-                displayValue={`${pitch.snap}% (${pitch.snap === 0 ? 'Raw Drift' : pitch.snap === 100 ? 'Quantized' : 'Blended'})`}
-                min={0}
-                max={100}
-                defaultValue={0}
-                onChange={(snap) => updatePitch({ snap })}
-              />
-              <SliderRow
-                label="Glide / Portamento"
-                value={pitch.glide}
-                min={0}
-                max={200}
-                step={5}
-                defaultValue={0}
-                unit=" ms"
-                onChange={(glide) => updatePitch({ glide })}
-              />
-            </div>
-          </div>
-
-          {/* VELOCITY CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={velocity.enabled}
-                  onChange={(e) => {
-                    updateVelocity({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.velocity) toggleDrawer('velocity');
-                  }}
-                />
-                <span className="param-title">Velocity (Dynamics)</span>
-              </label>
-              <Tooltip
-                physics="Translates kinetic particle flux into strike force & overtones."
-                utility="Multi-mode engine for harmonic saturation, transient punch, or VCA expansion."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: velocity.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
+          {/* FILTER STRIP (Module 03) */}
+          <ModuleStrip
+            id="filter"
+            title={MODULE_REGISTRY.filter.title}
+            ariaLabel="Toggle Filter"
+            physics="Spectral cutoff frequency driven by electromagnetic density."
+            utility="Opens up bright harmonics during high-energy space events."
+            enabled={filterState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'filter', 'enabled', !filterState.enabled)}
+            badge={String(filterState.mode).toUpperCase()}
+            readouts={[
+              ['DEPTH', `${filterState.depth}%`],
+              ['CUTOFF', `${filterState.cutoff}Hz`],
+              ['Q', Number(filterState.resonance).toFixed(1)]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Mode</span>
+              <select
+                value={filterState.mode}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'filter', 'mode', e.target.value)}
               >
-                {velocity.enabled ? 'Active' : 'Off'}
-              </span>
+                <option value="lowpass">Lowpass (Classic Subtractive)</option>
+                <option value="highpass">Highpass (Thinning)</option>
+                <option value="bandpass">Bandpass (Wah/Vocal)</option>
+              </select>
             </div>
-            <span className="param-desc">Shape strike force, harmonic overtones, and transient punch.</span>
+            <SliderRow
+              label="Modulation Depth"
+              value={filterState.depth}
+              min={0}
+              max={100}
+              defaultValue={100}
+              unit="%"
+              onChange={(depth) => updateTrackModule(activeTrack?.id, 'filter', 'depth', depth)}
+            />
+            <SliderRow
+              label="Base Cutoff (Floor)"
+              value={filterState.cutoff}
+              min={20}
+              max={5000}
+              step={10}
+              defaultValue={2500}
+              unit=" Hz"
+              onChange={(cutoff) => updateTrackModule(activeTrack?.id, 'filter', 'cutoff', cutoff)}
+            />
+            <SliderRow
+              label="Resonance (Q)"
+              value={filterState.resonance}
+              displayValue={Number(filterState.resonance).toFixed(1)}
+              min={0.1}
+              max={10}
+              step={0.1}
+              defaultValue={1.5}
+              onChange={(resonance) => updateTrackModule(activeTrack?.id, 'filter', 'resonance', resonance)}
+            />
+          </ModuleStrip>
 
-            <div className={`param-drawer ${velocity.enabled || drawersOpen.velocity ? 'open' : ''}`}>
-              <div className="slider-row">
-                <div className="slider-meta"><span>Expression Mode</span></div>
-                <select
-                  value={velocity.mode}
-                  onChange={(e) => updateVelocity({ mode: e.target.value })}
-                  style={{ marginTop: '4px' }}
-                >
-                  <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
-                  <option value="transient">Transient Punch (Attack Edge)</option>
-                  <option value="expander">VCA Expander (Dynamic Contrast)</option>
-                </select>
-              </div>
-              <SliderRow
-                label="Modulation Depth"
-                value={velocity.depth}
-                min={0}
-                max={100}
-                defaultValue={100}
-                unit="%"
-                onChange={(depth) => updateVelocity({ depth })}
-              />
-              <SliderRow
-                label="Base Floor"
-                value={velocity.floor}
-                min={0}
-                max={100}
-                defaultValue={0}
-                unit="%"
-                onChange={(floor) => updateVelocity({ floor })}
-              />
-              <SliderRow
-                label="Drive / Ratio"
-                value={velocity.curve}
-                displayValue={`${velocity.curve}% (${velocity.curve === 0 ? 'Linear' : velocity.curve > 0 ? 'Punch' : 'Compressed'})`}
-                min={-100}
-                max={100}
-                defaultValue={0}
-                onChange={(curve) => updateVelocity({ curve })}
-              />
-              <SliderRow
-                label="Envelope Smoothing"
-                value={velocity.smooth}
-                min={0}
-                max={500}
-                step={5}
-                defaultValue={0}
-                unit=" ms"
-                onChange={(smooth) => updateVelocity({ smooth })}
-              />
-            </div>
-          </div>
-
-          {/* FILTER CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={filter.enabled}
-                  onChange={(e) => {
-                    updateFilter({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.filter) toggleDrawer('filter');
-                  }}
-                />
-                <span className="param-title">Filter (Timbre)</span>
-              </label>
-              <Tooltip
-                physics="Spectral cutoff frequency driven by electromagnetic density."
-                utility="Opens up bright harmonics during high-energy space events."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: filter.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
+          {/* ANALOG OVERDRIVE STRIP (Module 04) */}
+          <ModuleStrip
+            id="overdrive"
+            title={MODULE_REGISTRY.overdrive.title}
+            ariaLabel="Toggle Analog Overdrive"
+            physics="Asymmetric soft-clipping waveshaper with tone filters."
+            utility="Adds tape warmth, low-mid saturation bloom, and creamy analog drive."
+            enabled={driveState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'overdrive', 'enabled', !driveState.enabled)}
+            badge={driveMode.badge}
+            readouts={[
+              ['DRIVE', `${driveState.drive}%`],
+              ['TONE', `${driveState.tone}Hz`],
+              ['WARMTH', `${driveState.warmth}%`],
+              ['MIX', `${driveState.mix}%`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Mode</span>
+              <select
+                value={driveMode.id}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'overdrive', 'mode', e.target.value)}
               >
-                {filter.enabled ? 'Active' : 'Off'}
-              </span>
+                {OVERDRIVE_MODES.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </select>
             </div>
-            <span className="param-desc">Use the curve to organically open and close synth textures.</span>
+            <SliderRow
+              label="Drive Amount"
+              value={driveState.drive}
+              min={0}
+              max={100}
+              defaultValue={50}
+              unit="%"
+              onChange={(drive) => updateTrackModule(activeTrack?.id, 'overdrive', 'drive', drive)}
+            />
+            <SliderRow
+              label="Mid Focus Sweep"
+              value={driveState.tone}
+              min={300}
+              max={2500}
+              step={50}
+              defaultValue={800}
+              unit=" Hz"
+              onChange={(tone) => updateTrackModule(activeTrack?.id, 'overdrive', 'tone', tone)}
+            />
+            <SliderRow
+              label="Harmonic Warmth (Even Order)"
+              value={driveState.warmth}
+              min={0}
+              max={20}
+              defaultValue={5}
+              unit="%"
+              onChange={(warmth) => updateTrackModule(activeTrack?.id, 'overdrive', 'warmth', warmth)}
+            />
+            <SliderRow
+              label="Dry / Wet Mix"
+              value={driveState.mix}
+              min={0}
+              max={100}
+              defaultValue={50}
+              unit="%"
+              onChange={(mix) => updateTrackModule(activeTrack?.id, 'overdrive', 'mix', mix)}
+            />
+          </ModuleStrip>
 
-            <div className={`param-drawer ${filter.enabled || drawersOpen.filter ? 'open' : ''}`}>
-              <SliderRow
-                label="Modulation Depth"
-                value={filter.depth}
-                min={0}
-                max={100}
-                defaultValue={100}
-                unit="%"
-                onChange={(depth) => updateFilter({ depth })}
-              />
-              <SliderRow
-                label="Base Cutoff (Floor)"
-                value={filter.cutoff}
-                min={20}
-                max={5000}
-                step={10}
-                defaultValue={200}
-                unit=" Hz"
-                onChange={(cutoff) => updateFilter({ cutoff })}
-              />
-              <SliderRow
-                label="Resonance (Q)"
-                value={filter.res}
-                displayValue={(filter.res / 10).toFixed(1)}
-                min={1}
-                max={100}
-                defaultValue={10}
-                onChange={(res) => updateFilter({ res })}
-              />
-              <div className="slider-row">
-                <div className="slider-meta"><span>Filter Mode</span></div>
-                <select
-                  value={filter.mode}
-                  onChange={(e) => updateFilter({ mode: e.target.value })}
-                  style={{ marginTop: '4px' }}
-                >
-                  <option value="lowpass">Lowpass (Classic Subtractive)</option>
-                  <option value="highpass">Highpass (Thinning)</option>
-                  <option value="bandpass">Bandpass (Wah/Vocal)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* ANALOG OVERDRIVE CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={overdrive.enabled}
-                  onChange={(e) => {
-                    updateOverdrive({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.overdrive) toggleDrawer('overdrive');
-                  }}
-                />
-                <span className="param-title">Analog Overdrive (Warmth)</span>
-              </label>
-              <Tooltip
-                physics="Asymmetric soft-clipping waveshaper with tone filters."
-                utility="Adds tape warmth, low-mid saturation bloom, and creamy analog drive."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: overdrive.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
+          {/* 5-BAND GRAPHIC EQ SLIM STRIP (Module 05) */}
+          <div
+            data-topology={eqState.topology || 'api'}
+            data-popover-root="eq"
+            className="eq-module-wrapper"
+            style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
+          >
+            <div
+              className="tactile-chassis eq-strip"
+              role="button"
+              tabIndex={0}
+              aria-expanded={activePopover === 'eq'}
+              onClick={() => setActivePopover((p) => (p === 'eq' ? null : 'eq'))}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActivePopover((p) => (p === 'eq' ? null : 'eq'));
+                }
+              }}
+              style={{
+                height: '74px',
+                minHeight: '74px',
+                boxSizing: 'border-box',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                padding: '8px 12px',
+                borderRadius: '6px',
+                borderColor: `${activeColor}35`,
+                borderLeftWidth: '3px',
+                borderLeftColor: activeColor,
+                cursor: 'pointer',
+                overflow: 'hidden'
+              }}
+            >
+              {/* TIER 1: header row */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div
+                className={`jewel-led ${eqState.enabled ? 'on' : 'off'}`}
+                role="switch"
+                aria-checked={eqState.enabled}
+                aria-label="Toggle 5-Band Graphic EQ"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
-              >
-                {overdrive.enabled ? 'Active' : 'Off'}
-              </span>
-            </div>
-            <span className="param-desc">Create saturation haze or tube preamp drive without digital harshness.</span>
-
-            <div className={`param-drawer ${overdrive.enabled || drawersOpen.overdrive ? 'open' : ''}`}>
-              <SliderRow
-                label="Drive Amount"
-                value={overdrive.drive}
-                min={0}
-                max={100}
-                defaultValue={50}
-                unit="%"
-                onChange={(drive) => updateOverdrive({ drive })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
+                  }
+                }}
               />
-              <SliderRow
-                label="Mid Focus Sweep"
-                value={overdrive.tone}
-                min={300}
-                max={2500}
-                step={50}
-                defaultValue={800}
-                unit=" Hz"
-                onChange={(tone) => updateOverdrive({ tone })}
-              />
-              <SliderRow
-                label="Harmonic Warmth (Even Order)"
-                value={overdrive.warmth}
-                min={0}
-                max={20}
-                defaultValue={5}
-                unit="%"
-                onChange={(warmth) => updateOverdrive({ warmth })}
-              />
-              <SliderRow
-                label="Dry / Wet Mix"
-                value={overdrive.mix}
-                min={0}
-                max={100}
-                defaultValue={50}
-                unit="%"
-                onChange={(mix) => updateOverdrive({ mix })}
-              />
-            </div>
-          </div>
-
-          {/* 5-BAND GRAPHIC EQ CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={eq.enabled}
-                  onChange={(e) => {
-                    setEqEnabled(e.target.checked);
-                    if (e.target.checked && !drawersOpen.eq) toggleDrawer('eq');
-                  }}
-                />
-                <span className="param-title">5-Band Graphic EQ</span>
-              </label>
+              <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{MODULE_REGISTRY.eq.title}</span>
               <Tooltip
                 physics="Cascaded analog topology filter array."
                 utility="Precision tonal shaping placed safely inside global HPF/LPF boundaries."
               />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: eq.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
-              >
-                {eq.enabled ? 'Active' : 'Off'}
+              <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
+                {eqState.topology.toUpperCase()}
               </span>
-            </div>
-            <span className="param-desc">Shape the core output tone before it enters the spatial rack.</span>
-
-            <div className={`param-drawer ${eq.enabled || drawersOpen.eq ? 'open' : ''}`}>
-              <div className="slider-row">
-                <div className="slider-meta"><span>Analog Topology Selector</span></div>
-                <select
-                  value={eq.topology}
-                  onChange={(e) => setEqTopology(e.target.value)}
-                  style={{ marginTop: '4px' }}
-                >
-                  <option value="api">American 560 (Proportional Q)</option>
-                  <option value="baxandall">Bax Active Broad (Smooth Curve)</option>
-                  <option value="pultec">Pulse Mid-Passive (Asymmetric Q)</option>
-                </select>
+              <button
+                type="button"
+                className="cyber-badge"
+                aria-expanded={activePopover === 'eq'}
+                style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
+              >
+                {activePopover === 'eq' ? 'CLOSE ▲' : 'EDIT ▼'}
+              </button>
               </div>
 
+              {/* TIER 2: real-time band readouts */}
               <div
-                className="eq-container"
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  gap: '8px',
-                  marginTop: '12px',
-                  height: '140px',
-                  padding: '10px',
-                  background: 'rgba(0,0,0,0.2)',
-                  borderRadius: '6px'
+                  alignItems: 'center',
+                  gap: '6px',
+                  opacity: eqState.enabled ? 1 : 0.5
                 }}
               >
-                {['60', '250', '1K', '4K', '12K'].map((freq, idx) => (
+                {[['60', 'low'], ['250', 'lowMid'], ['1K', 'mid'], ['4K', 'highMid'], ['12K', 'high']].map(([freq, bandKey]) => (
                   <div
-                    key={freq}
-                    className="eq-band"
+                    key={bandKey}
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
                       flex: 1,
-                      height: '100%'
+                      minWidth: 0,
+                      alignItems: 'baseline',
+                      justifyContent: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
                     }}
                   >
-                    <input
-                      type="range"
-                      className="eq-fader"
-                      min="-12"
-                      max="12"
-                      step="0.1"
-                      value={eq.bands[idx]}
-                      onChange={(e) => updateEqBand(idx, e.target.value)}
-                      style={{
-                        writingMode: 'vertical-lr',
-                        direction: 'rtl',
-                        height: '100px',
-                        cursor: 'pointer'
-                      }}
-                    />
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                      {freq}
-                    </span>
-                    <span style={{ fontSize: '0.65rem', color: 'var(--accent)', fontWeight: 600 }}>
-                      {eq.bands[idx]}dB
+                    <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{freq}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: activeColor }}>
+                      {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)}
                     </span>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* PAN CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={pan.enabled}
-                  onChange={(e) => {
-                    updatePan({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.pan) toggleDrawer('pan');
-                  }}
-                />
-                <span className="param-title">Pan (Trajectory)</span>
-              </label>
-              <Tooltip
-                physics="Spatial positioning vector based on flux curves."
-                utility="Steers audio movement across stereo speakers in real time."
-              />
-              <span
+            {activePopover === 'eq' && (
+              <div
+                className="tactile-popover eq-popover"
                 style={{
-                  fontSize: '0.75rem',
-                  color: pan.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
+                  position: 'absolute',
+                  top: 'calc(100% + 4px)',
+                  left: 0,
+                  right: 0,
+                  zIndex: 50,
+                  padding: '12px',
+                  borderRadius: '6px',
+                  borderColor: `${activeColor}70`
                 }}
               >
-                {pan.enabled ? 'Active' : 'Off'}
-              </span>
-            </div>
-            <span className="param-desc">Steer celestial movement across the stereo field.</span>
+                <div className="mode-dropdown-bar">
+                  <span className="mode-dropdown-label">Mode</span>
+                  <select
+                    value={eqState.topology}
+                    onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', 'topology', e.target.value)}
+                  >
+                    <option value="api">American 560 (Proportional Q)</option>
+                    <option value="baxandall">Bax Active Broad (Smooth Curve)</option>
+                    <option value="pultec">Pulse Mid-Passive (Asymmetric Q)</option>
+                  </select>
+                </div>
 
-            <div className={`param-drawer ${pan.enabled || drawersOpen.pan ? 'open' : ''}`}>
-              <SliderRow
-                label="Modulation Depth"
-                value={pan.depth}
-                min={0}
-                max={100}
-                defaultValue={100}
-                unit="%"
-                onChange={(depth) => updatePan({ depth })}
-              />
-              <SliderRow
-                label="Center Offset"
-                value={pan.offset}
-                displayValue={`${pan.offset}% (${pan.offset === 0 ? 'Center' : pan.offset < 0 ? 'Left' : 'Right'})`}
-                min={-100}
-                max={100}
-                defaultValue={0}
-                onChange={(offset) => updatePan({ offset })}
-              />
-              <div className="slider-row">
-                <div className="slider-meta"><span>Trajectory Mode</span></div>
-                <select
-                  value={pan.mode}
-                  onChange={(e) => updatePan({ mode: e.target.value })}
-                  style={{ marginTop: '4px' }}
-                >
-                  <option value="transit">Transit Sweep (Left ➔ Right)</option>
-                  <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
-                  <option value="data">Dynamic Flux (Modulated by Data)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* DENSITY CARD */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={density.enabled}
-                  onChange={(e) => {
-                    updateDensity({ enabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.density) toggleDrawer('density');
+                <div
+                  className="eq-container"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                    marginTop: '12px',
+                    padding: '10px',
+                    background: 'rgba(0,0,0,0.2)',
+                    borderRadius: '6px',
+                    opacity: eqState.enabled ? 1 : 0.5
                   }}
-                />
-                <span className="param-title">Density (Rhythm)</span>
-              </label>
-              <Tooltip
-                physics="Time-subdivision ratcheting scaled to plasma turbulence."
-                utility="Converts data spikes into rapid note rolls and arpeggios."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: density.enabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
-              >
-                {density.enabled ? 'Active' : 'Off'}
-              </span>
-            </div>
-            <span className="param-desc">Turn turbulent data clusters into rapid-fire arpeggios.</span>
-
-            <div className={`param-drawer ${density.enabled || drawersOpen.density ? 'open' : ''}`}>
-              <SliderRow
-                label="Modulation Depth (Ratchet)"
-                value={density.depth}
-                min={0}
-                max={100}
-                defaultValue={75}
-                unit="%"
-                onChange={(depth) => updateDensity({ depth })}
-              />
-              <div className="slider-row">
-                <div className="slider-meta"><span>Base Grid</span></div>
-                <select
-                  value={density.grid}
-                  onChange={(e) => updateDensity({ grid: Number(e.target.value) })}
-                  style={{ marginTop: '4px' }}
                 >
-                  <option value={4}>1/4 Note (Beat Pulse)</option>
-                  <option value={8}>1/8 Note (Groove)</option>
-                  <option value={16}>1/16 Note (Fast Step)</option>
-                  <option value={32}>1/32 Note (Roll)</option>
-                </select>
+                  {[['60', 'low'], ['250', 'lowMid'], ['1K', 'mid'], ['4K', 'highMid'], ['12K', 'high']].map(([freq, bandKey]) => (
+                    <div
+                      key={freq}
+                      className="eq-band"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        flex: 1,
+                        minWidth: 0
+                      }}
+                    >
+                      <div className="recessed-fader-track" style={{ height: '100px', padding: '0 4px' }}>
+                        <div className="fader-zero-detent" />
+                        <input
+                          type="range"
+                          className="eq-fader"
+                          min="-12"
+                          max="12"
+                          step="0.1"
+                          value={eqState[bandKey]}
+                          onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', bandKey, Number(e.target.value))}
+                          style={{
+                            writingMode: 'vertical-lr',
+                            direction: 'rtl',
+                            height: '100px',
+                            margin: 0,
+                            cursor: 'pointer'
+                          }}
+                        />
+                      </div>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '8px' }}>
+                        {freq}
+                      </span>
+                      <span className="cyber-badge" style={{ color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
+                        {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)} dB
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <SliderRow
-                label="Gate Length"
-                value={density.gate}
-                min={10}
-                max={95}
-                defaultValue={50}
-                unit="%"
-                onChange={(gate) => updateDensity({ gate })}
-              />
-              <SliderRow
-                label="Activity Threshold"
-                value={density.thresh}
-                min={0}
-                max={90}
-                defaultValue={20}
-                unit="%"
-                onChange={(thresh) => updateDensity({ thresh })}
-              />
-            </div>
+            )}
           </div>
+
+
+
+          {/* PAN STRIP (Module 06) */}
+          <ModuleStrip
+            id="pan"
+            title={MODULE_REGISTRY.pan.title}
+            ariaLabel="Toggle Stereo Panner"
+            physics="Spatial positioning vector based on flux curves."
+            utility="Steers audio movement across stereo speakers in real time."
+            enabled={panState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'pan', 'enabled', !panState.enabled)}
+            badge="06"
+            readouts={[
+              ['Mode', String(panState.mode).toUpperCase()],
+              ['Mod', `${panState.depth}%`],
+              ['Offset', `${panState.offset}%`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Mode</span>
+              <select
+                value={panState.mode}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'pan', 'mode', e.target.value)}
+              >
+                <option value="transit">Transit Sweep (Left ➔ Right)</option>
+                <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
+                <option value="data">Dynamic Flux (Modulated by Data)</option>
+              </select>
+            </div>
+            <SliderRow
+              label="Modulation Depth"
+              value={panState.depth}
+              min={0}
+              max={100}
+              defaultValue={100}
+              unit="%"
+              onChange={(depth) => updateTrackModule(activeTrack?.id, 'pan', 'depth', depth)}
+            />
+            <SliderRow
+              label="Center Offset"
+              value={panState.offset}
+              displayValue={`${panState.offset}% (${panState.offset === 0 ? 'Center' : panState.offset < 0 ? 'Left' : 'Right'})`}
+              min={-100}
+              max={100}
+              defaultValue={0}
+              onChange={(offset) => updateTrackModule(activeTrack?.id, 'pan', 'offset', offset)}
+            />
+          </ModuleStrip>
+
+          {/* DENSITY STRIP (Module 07) */}
+          <ModuleStrip
+            id="density"
+            title={MODULE_REGISTRY.density.title}
+            ariaLabel="Toggle Arpeggiator / Density"
+            physics="Time-subdivision ratcheting scaled to plasma turbulence."
+            utility="Converts data spikes into rapid note rolls and arpeggios."
+            enabled={densityState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
+            badge="07"
+            readouts={[
+              ['Grid', `1/${densityState.grid}`],
+              ['Gate', `${densityState.gate}%`],
+              ['Thresh', `${densityState.thresh}%`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <div className="mode-dropdown-bar">
+              <span className="mode-dropdown-label">Mode</span>
+              <select
+                value={densityState.grid}
+                onChange={(e) => updateTrackModule(activeTrack?.id, 'density', 'grid', Number(e.target.value))}
+              >
+                <option value={4}>1/4 Note (Beat Pulse)</option>
+                <option value={8}>1/8 Note (Groove)</option>
+                <option value={16}>1/16 Note (Fast Step)</option>
+                <option value={32}>1/32 Note (Roll)</option>
+              </select>
+            </div>
+            <SliderRow
+              label="Modulation Depth (Ratchet)"
+              value={densityState.depth}
+              min={0}
+              max={100}
+              defaultValue={75}
+              unit="%"
+              onChange={(depth) => updateTrackModule(activeTrack?.id, 'density', 'depth', depth)}
+            />
+            <SliderRow
+              label="Gate Length"
+              value={densityState.gate}
+              min={10}
+              max={95}
+              defaultValue={50}
+              unit="%"
+              onChange={(gate) => updateTrackModule(activeTrack?.id, 'density', 'gate', gate)}
+            />
+            <SliderRow
+              label="Activity Threshold"
+              value={densityState.thresh}
+              min={0}
+              max={90}
+              defaultValue={20}
+              unit="%"
+              onChange={(thresh) => updateTrackModule(activeTrack?.id, 'density', 'thresh', thresh)}
+            />
+          </ModuleStrip>
+
+          {/* REVERB STRIP (Module 08) */}
+          <CosmicReverbCard
+            key="reverb"
+            activeColor={activeColor}
+            activeTrack={activeTrack}
+            isOpen={activePopover === 'reverb'}
+            onToggle={() => setActivePopover(activePopover === 'reverb' ? null : 'reverb')}
+          />
+
         </div>
       </div>
 
@@ -584,139 +781,65 @@ export function MappingDeck() {
         </p>
         <div className="mapping-grid">
           {/* SLEW LIMITING */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={sculpt.slewEnabled}
-                  onChange={(e) => {
-                    updateSculpt({ slewEnabled: e.target.checked });
-                    if (e.target.checked && !drawersOpen.slew) toggleDrawer('slew');
-                  }}
-                />
-                <span className="param-title">Slew Limiting</span>
-              </label>
-              <Tooltip
-                physics="Exponential smoothing integrator on raw values."
-                utility="Rounds off jagged noise spikes into ambient swells."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: sculpt.slewEnabled ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
-              >
-                {sculpt.slewEnabled ? 'Active' : 'Off'}
-              </span>
-            </div>
-            <span className="param-desc">Smooth out jagged numbers for creeping, ambient swells.</span>
-
-            <div className={`param-drawer ${sculpt.slewEnabled || drawersOpen.slew ? 'open' : ''}`}>
-              <SliderRow
-                label="Attack Smoothing"
-                value={sculpt.slewAttack}
-                min={0}
-                max={2000}
-                step={10}
-                defaultValue={100}
-                unit=" ms"
-                onChange={(slewAttack) => updateSculpt({ slewAttack })}
-              />
-              <SliderRow
-                label="Decay Smoothing"
-                value={sculpt.slewDecay}
-                min={0}
-                max={4000}
-                step={10}
-                defaultValue={500}
-                unit=" ms"
-                onChange={(slewDecay) => updateSculpt({ slewDecay })}
-              />
-            </div>
-          </div>
+          <ModuleStrip
+            id="slew"
+            title={MODULE_REGISTRY.slew.title}
+            ariaLabel="Toggle Slew Limiting"
+            physics="Exponential smoothing integrator on raw values."
+            utility="Rounds off jagged noise spikes into ambient swells."
+            enabled={sculpt.slewEnabled}
+            onToggle={() => updateSculpt({ slewEnabled: !sculpt.slewEnabled })}
+            badge=""
+            readouts={[
+              ['Atk', `${sculpt.slewAttack}ms`],
+              ['Dec', `${sculpt.slewDecay}ms`]
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
+            <SliderRow
+              label="Attack Smoothing"
+              value={sculpt.slewAttack}
+              min={0}
+              max={2000}
+              step={10}
+              defaultValue={100}
+              unit=" ms"
+              onChange={(slewAttack) => updateSculpt({ slewAttack })}
+            />
+            <SliderRow
+              label="Decay Smoothing"
+              value={sculpt.slewDecay}
+              min={0}
+              max={4000}
+              step={10}
+              defaultValue={500}
+              unit=" ms"
+              onChange={(slewDecay) => updateSculpt({ slewDecay })}
+            />
+          </ModuleStrip>
 
           {/* INVERT CURVE */}
-          <div className="param-card">
-            <div className="param-card-header">
-              <label className="param-title-group">
-                <input
-                  type="checkbox"
-                  checked={sculpt.invert}
-                  onChange={(e) => updateSculpt({ invert: e.target.checked })}
-                />
-                <span className="param-title">Invert Curve</span>
-              </label>
-              <Tooltip
-                physics="Polarity inversion (1.0 - x) of normalized stream."
-                utility="Flips light-curve transits into sidechain volume ducking."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: sculpt.invert ? 'var(--accent)' : 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}
-              >
-                {sculpt.invert ? 'Active' : 'Off'}
-              </span>
-            </div>
+          <ModuleStrip
+            id="invert"
+            title={MODULE_REGISTRY.invert.title}
+            ariaLabel="Toggle Invert Curve"
+            physics="Polarity inversion (1.0 - x) of normalized stream."
+            utility="Flips light-curve transits into sidechain volume ducking."
+            enabled={sculpt.invert}
+            onToggle={() => updateSculpt({ invert: !sculpt.invert })}
+            badge=""
+            readouts={[
+              ['Polarity', sculpt.invert ? 'Inverted' : 'Normal']
+            ]}
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            activeColor={activeColor}
+          >
             <span className="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
-          </div>
+          </ModuleStrip>
 
-          {/* TIME STRETCH (PHRASE LENGTH) */}
-          <div className="param-card" style={{ gridColumn: 'span 2' }}>
-            <div className="param-card-header">
-              <div className="param-title-group">
-                <span className="param-title">⏱️ Time Stretch (Phrase Length)</span>
-              </div>
-              <Tooltip
-                physics="Temporal dilation scaling cosmological events across bar measures."
-                utility="Locks multi-day flares or orbital periods to DAW timeline grids."
-              />
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: 'var(--accent)',
-                  fontWeight: 700,
-                  marginLeft: 'auto'
-                }}
-              >
-                {totalBars} Bar ({phraseDurationSec}s)
-              </span>
-            </div>
-            <span className="param-desc" style={{ marginLeft: 0 }}>
-              Scale macroeconomic cosmic evolution across your DAW's musical timeline.
-            </span>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '6px' }}>
-              <div className="slider-row">
-                <div className="slider-meta"><span>Timeline Scale</span></div>
-                <select
-                  value={totalBars}
-                  onChange={(e) => setTotalBars(e.target.value)}
-                  style={{ marginTop: '4px' }}
-                >
-                  <option value="0.5">1/2 Bar (2 Beats - Stutter Riser)</option>
-                  <option value="1">1 Bar (4 Beats - Standard Loop)</option>
-                  <option value="2">2 Bars (8 Beats - Half Phrase)</option>
-                  <option value="4">4 Bars (16 Beats - Full Phrase)</option>
-                  <option value="8">8 Bars (32 Beats - Section Build)</option>
-                  <option value="16">16 Bars (64 Beats - Epic Arc)</option>
-                </select>
-              </div>
-              <div className="slider-row">
-                <div className="slider-meta">
-                  <span>Total Phrase Duration</span>
-                  <span className="val-badge">{phraseDurationSec} s</span>
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '8px' }}>
-                  Controls preview cycle duration, real-time playhead sweep, and full-length multi-bar MIDI export.
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>

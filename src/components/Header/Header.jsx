@@ -1,10 +1,56 @@
-import React, { useState } from 'react';
-import { useAppStore } from '../../store/useAppStore.js';
+import React, { useState, useRef, useEffect } from 'react';
+import { useAppStore, selectPhraseSecondsLabel } from '../../store/useAppStore.js';
 
 export function Header() {
   const [showSettings, setShowSettings] = useState(false);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+
+  const isPlaying = useAppStore((s) => s.isPlaying);
+  const togglePlayback = useAppStore((s) => s.togglePlay);
+  const bpm = useAppStore((s) => s.bpm);
+  const setBpm = useAppStore((s) => s.setBpm);
+  const scale = useAppStore((s) => s.scale);
+  const setScale = useAppStore((s) => s.setScale);
+  const totalBars = useAppStore((s) => s.totalBars);
+  const setTotalBars = useAppStore((s) => s.setTotalBars);
+  const masterVolume = useAppStore((s) => s.masterVolume);
+  const setMasterVolume = useAppStore((s) => s.setMasterVolume);
+  const phraseDurationSec = useAppStore(selectPhraseSecondsLabel);
+
+  // Local draft so typing/backspacing is never clamped mid-keystroke
+  const [draftBpm, setDraftBpm] = useState(String(bpm));
+  useEffect(() => {
+    setDraftBpm(String(bpm));
+  }, [bpm]);
+  const commitBpm = () => {
+    const next = Math.max(40, Math.min(240, Number(draftBpm) || 120));
+    setBpm(next);
+    setDraftBpm(String(next));
+  };
+
+  // Tap Tempo calculation
+  const tapTimesRef = useRef([]);
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const taps = tapTimesRef.current;
+    if (taps.length > 0 && now - taps[taps.length - 1] > 2000) {
+      tapTimesRef.current = [];
+    }
+    tapTimesRef.current.push(now);
+    if (tapTimesRef.current.length > 4) {
+      tapTimesRef.current.shift();
+    }
+    if (tapTimesRef.current.length >= 2) {
+      const t = tapTimesRef.current;
+      const intervals = [];
+      for (let i = 1; i < t.length; i++) {
+        intervals.push(t[i] - t[i - 1]);
+      }
+      const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+      setBpm(Math.round(60000 / avgInterval));
+    }
+  };
 
   const themes = [
     { id: 'default', label: '🔵 Deep Space (Cyan)' },
@@ -15,14 +61,135 @@ export function Header() {
   ];
 
   return (
-    <div className="app-header">
-      <div className="logo">
-        🪐 ASTROSONIC <span style={{ fontSize: '0.6rem', color: 'var(--text-main)', fontWeight: 'normal' }}>V0.50 (React)</span>
-      </div>
-      <div className="user-menu relative">
+    <div className="app-header h-12 px-4 bg-[#0d1117] border-b border-white/10 gap-4">
+      {/* C0.1 Brand Hub */}
+      <div className="flex items-center gap-3">
+        <div className="logo">
+          🪐 ASTROSONIC <span style={{ fontSize: '0.6rem', color: 'var(--text-main)', fontWeight: 'normal' }}>V0.50 (React)</span>
+        </div>
         <div className="ableton-link cursor-pointer" id="abletonLinkBtn">
           🔗 LINK
         </div>
+      </div>
+
+      {/* C0.2 Transport Cluster */}
+      <div className="flex items-center gap-2" id="conductorTransport">
+        <button
+          className={`play-btn ${isPlaying ? 'is-playing' : ''}`}
+          id="playBtn"
+          onClick={togglePlayback}
+          aria-label="Toggle Transport"
+        >
+          <svg className="transport-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            {isPlaying ? <path d="M6 6h12v12H6z" /> : <path d="M8 5v14l11-7z" />}
+          </svg>
+          <span id="playBtnText">{isPlaying ? 'Stop' : 'Play'}</span>
+        </button>
+        <span
+          id="transportStateBadge"
+          className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+            isPlaying ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/10 text-slate-400'
+          }`}
+        >
+          {isPlaying ? 'RUNNING' : 'STOPPED'}
+        </span>
+      </div>
+
+      {/* C0.3 Conductor Tempo */}
+      <div className="flex items-center gap-1.5">
+        <span className="text-[10px] font-mono tracking-wider text-[var(--text-dim)] uppercase">BPM</span>
+        <input
+          type="number"
+          id="tempoInput"
+          min="40"
+          max="240"
+          value={draftBpm}
+          onChange={(e) => setDraftBpm(e.target.value)}
+          onBlur={commitBpm}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              commitBpm();
+              e.currentTarget.blur();
+            }
+          }}
+          className="tempo-input w-14 text-center font-mono text-xs bg-black/40 border border-white/10 rounded px-1 text-white"
+          title="Tempo (BPM)"
+        />
+        <button
+          id="tapTempoBtn"
+          onClick={handleTapTempo}
+          className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
+        >
+          TAP
+        </button>
+      </div>
+
+      {/* C0.4 Harmonic Law */}
+      <select
+        id="scaleSelect"
+        className="mode-dropdown-select"
+        value={scale}
+        onChange={(e) => setScale(e.target.value)}
+        title="Key / Scale"
+      >
+        <option value="cMinorPent">C Minor Pentatonic</option>
+        <option value="gMinorPent">G Minor Pentatonic</option>
+        <option value="aMinor">A Natural Minor (Aeolian)</option>
+        <option value="dDorian">D Dorian Mode</option>
+        <option value="cMajorPent">C Major Pentatonic</option>
+        <option value="eMinor">E Natural Minor</option>
+        <option value="fLydian">F Lydian Mode</option>
+        <option value="cosmicPhrygian">D Phrygian Dominant</option>
+        <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+      </select>
+
+      {/* C0.5 Metric Loop Selector */}
+      <div className="flex items-center gap-1.5">
+        <select
+          id="loopLengthSelect"
+          className="mode-dropdown-select"
+          value={totalBars}
+          onChange={(e) => setTotalBars(e.target.value)}
+          title="Phrase Length"
+        >
+          <option value="0.5">1/2 Bar</option>
+          <option value="1">1 Bar</option>
+          <option value="2">2 Bars</option>
+          <option value="4">4 Bars</option>
+          <option value="8">8 Bars</option>
+          <option value="16">16 Bars</option>
+        </select>
+        <span
+          id="loopLengthBadge"
+          className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[var(--accent)]"
+        >
+          {phraseDurationSec}s
+        </span>
+      </div>
+
+      {/* C0.6 Master Output */}
+      <div className="flex items-center gap-2">
+        <span className="text-xs" title="Master Volume">🔊</span>
+        <input
+          type="range"
+          id="masterVolSlider"
+          min="0"
+          max="100"
+          value={masterVolume}
+          onChange={(e) => setMasterVolume(e.target.value)}
+          style={{ width: '90px', margin: 0, cursor: 'pointer' }}
+          title="Master Volume"
+        />
+        <span
+          id="masterVolBadge"
+          className="font-mono text-[10px] text-[var(--accent)] min-w-[32px] text-right"
+        >
+          {masterVolume}%
+        </span>
+      </div>
+
+      {/* C0.7 Utilities */}
+      <div className="user-menu relative">
         <div
           className="settings-link cursor-pointer select-none"
           onClick={() => setShowSettings(!showSettings)}

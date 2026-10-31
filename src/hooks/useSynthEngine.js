@@ -1,15 +1,17 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { SynthEngine } from '../dsp/synth-engine.js';
 import { updateEQTopology } from '../dsp/eq-engine.js';
-import { IREngine } from '../dsp/ir-engine.js';
-import { useAppStore } from '../store/useAppStore.js';
+import { getSharedIREngine } from '../dsp/ir-engine.js';
+import { useAppStore, selectMetricBar, computeMetricBar } from '../store/useAppStore.js';
 import { generateStandaloneMidiUri } from '../export/midi-export.js';
-import { generateStandaloneWavBlob } from '../export/wav-export.js';
+import { generateStandaloneWavBlob, mixMasterBus } from '../export/wav-export.js';
 
 export function useSynthEngine() {
   const synthRef = useRef(null);
   const irEngineRef = useRef(null);
   const isUpdatingRef = useRef(false);
+  const pendingUpdateRef = useRef(false);
+  const triggerBufferUpdateRef = useRef(null);
 
   // Zustand state subscriptions
   const isPlaying = useAppStore((s) => s.isPlaying);
@@ -17,26 +19,28 @@ export function useSynthEngine() {
   const totalBars = useAppStore((s) => s.totalBars);
   const scale = useAppStore((s) => s.scale);
   const masterVolume = useAppStore((s) => s.masterVolume);
-  const currentDataType = useAppStore((s) => s.currentDataType);
-  const pitch = useAppStore((s) => s.pitch);
-  const velocity = useAppStore((s) => s.velocity);
-  const filter = useAppStore((s) => s.filter);
-  const density = useAppStore((s) => s.density);
-  const pan = useAppStore((s) => s.pan);
-  const overdrive = useAppStore((s) => s.overdrive);
+  const selectedTrackId = useAppStore((s) => s.selectedTrackId);
   const sculpt = useAppStore((s) => s.sculpt);
   const spatial = useAppStore((s) => s.spatial);
   const reverb = useAppStore((s) => s.reverb);
   const eq = useAppStore((s) => s.eq);
   const getConfigSnapshot = useAppStore((s) => s.getConfigSnapshot);
+  const tracks = useAppStore((s) => s.tracks);
+
+  // Full-regeneration key: the SET of track ids only (add / remove). Every per-track edit (dataset,
+  // sculpting, reverb and the pitch / velocity / filter / overdrive / density / pan PCM modules)
+  // regenerates just that track via the subscription below, and track selection never renders.
+  // Mixer changes (volume / pan / mute / solo) are applied on the strips without re-rendering.
+  const trackRenderKey = (tracks || []).map((t) => t.id).join('|');
+  const trackMixerKey = JSON.stringify((tracks || []).map((t) => ({ id: t.id, mixer: t.mixer })));
 
   // Initialize SynthEngine & IREngine singletons on mount
   if (!synthRef.current) {
     synthRef.current = new SynthEngine();
   }
   if (!irEngineRef.current) {
-    irEngineRef.current = new IREngine();
-    irEngineRef.current.loadBuiltinPreset('hangar');
+    // Shared singleton (also used by ConvolutionLoader / CosmicReverbCard)
+    irEngineRef.current = getSharedIREngine();
   }
   const synth = synthRef.current;
   const irEngine = irEngineRef.current;
@@ -53,54 +57,200 @@ export function useSynthEngine() {
     }
   }, [synth, eq.topology, eq.bands, eq.enabled]);
 
+  // 2b. Live Reverb Insert (active track's mappingModules.reverb -> Wet/Dry GainNodes + Convolver)
+  const trackReverb = useAppStore((s) => {
+    const t = (s.tracks || []).find((tr) => tr.id === s.selectedTrackId) || (s.tracks || [])[0];
+    return t?.mappingModules?.reverb;
+  });
+  useEffect(() => {
+    if (!synthRef.current) return;
+    const r = trackReverb || {};
+    synthRef.current.updateLiveReverb({
+      enabled: r.enabled ?? false,
+      mix: Number(r.mix ?? 30),
+      decay: Number(r.decay ?? 2.0),
+      damping: Number(r.damping ?? 6000),
+      preDelay: Number(r.preDelay ?? 0),
+      mode: r.mode || 'freeverb',
+      preset: r.preset || 'station',
+    });
+  }, [trackReverb]);
+
   // 3. Synthesis Buffer Regeneration (Debounced via requestAnimationFrame)
   const triggerBufferUpdate = useCallback(() => {
-    if (isUpdatingRef.current) return;
+    if (isUpdatingRef.current) {
+      pendingUpdateRef.current = true; // queue instead of dropping
+      return;
+    }
     isUpdatingRef.current = true;
 
     requestAnimationFrame(async () => {
+      const state = useAppStore.getState();
       const config = getConfigSnapshot();
       config.irEngineInstance = irEngine;
+      config.selectedTrackId = state.selectedTrackId;
       synth.currentBpm = config.tempo;
       synth.totalBars = config.timeStretch;
-      const singleBarSec = (60 / synth.currentBpm) * 4;
-      synth.barDuration = singleBarSec * synth.totalBars;
-      synth.audioDataSize = Math.round(44100 * synth.barDuration);
+      const metric = selectMetricBar(state);
+      synth.barDuration = metric.phraseSeconds;
+      synth.audioDataSize = metric.bufferSamples;
 
-      await synth.generateCosmicData(currentDataType, config);
+      try {
+        const liveTracks = state.tracks && state.tracks.length > 0 ? state.tracks : state.currentDataType;
+        await synth.generateCosmicData(liveTracks, config);
 
-      if (synth.isPlaying) {
-        synth.start();
+        if (synth.isPlaying) {
+          synth.start(Array.isArray(liveTracks) ? liveTracks : undefined);
+        }
+      } finally {
+        isUpdatingRef.current = false;
+        // Replay any update requested while this render was in flight (prevents dropped updates)
+        if (pendingUpdateRef.current) {
+          pendingUpdateRef.current = false;
+          triggerBufferUpdateRef.current?.();
+        }
       }
-      isUpdatingRef.current = false;
     });
-  }, [synth, irEngine, currentDataType, getConfigSnapshot]);
+  }, [synth, irEngine, getConfigSnapshot]);
+  triggerBufferUpdateRef.current = triggerBufferUpdate;
+
+  // 2c. Track selection: re-point the visualizer / exporter mirror at the already rendered buffers.
+  // No synthesis and no synth.start(), so playback continues seamlessly.
+  useEffect(() => {
+    synth.mirrorSelectedTrack(selectedTrackId);
+  }, [synth, selectedTrackId]);
+
+  // 3a. Per-track module bindings: store.updateTrackModule(trackId, moduleName, paramKey, val)
+  //   - eq / pan offset -> synth.updateLiveParam(trackId, moduleName, paramKey, val)
+  //     (real-time Web Audio node writes on that track's channel strip, no buffer regeneration)
+  //   - pitch / velocity / filter / overdrive / density / reverb, pan mode+depth+enabled, dataType and
+  //     dataSculpting -> regenerate ONLY the edited track's buffer (filter / overdrive are rendered
+  //     into the PCM, so their strip nodes stay neutral and nothing is processed twice)
+  // Disabling a live insert drives its node to the bypass value, so the toggle is audible immediately.
+  useEffect(() => {
+    const LIVE_BYPASS = {
+      eq: { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api' },
+      pan: { offset: 0 }
+    };
+    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb'];
+    const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth'];
+    const pendingRegen = new Set();
+    let frame = null;
+    let disposed = false;
+
+    const flushRegen = () => {
+      frame = null;
+      if (disposed || pendingRegen.size === 0) return;
+      // A full render owns the shared per-track scratch buffers: wait a frame instead of racing it
+      if (isUpdatingRef.current) {
+        frame = requestAnimationFrame(flushRegen);
+        return;
+      }
+      isUpdatingRef.current = true;
+      const ids = [...pendingRegen];
+      pendingRegen.clear();
+
+      const state = useAppStore.getState();
+      const config = getConfigSnapshot();
+      config.irEngineInstance = irEngine;
+      config.selectedTrackId = state.selectedTrackId;
+      synth.currentBpm = config.tempo;
+      synth.totalBars = config.timeStretch;
+      const metric = selectMetricBar(state);
+      synth.barDuration = metric.phraseSeconds;
+      synth.audioDataSize = metric.bufferSamples;
+
+      const targets = (state.tracks || []).filter((t) => ids.includes(t.id));
+      Promise.all(targets.map((t) => synth.regenerateTrackBuffer(t, config)))
+        .then(() => {
+          if (!disposed && synth.isPlaying) synth.start(state.tracks);
+        })
+        .finally(() => {
+          isUpdatingRef.current = false;
+          if (!disposed && pendingRegen.size > 0 && frame === null) {
+            frame = requestAnimationFrame(flushRegen);
+          }
+        });
+    };
+
+    const unsubscribe = useAppStore.subscribe((state, prevState) => {
+      if (state.tracks === prevState.tracks) return;
+      (state.tracks || []).forEach((track) => {
+        const before = (prevState.tracks || []).find((t) => t.id === track.id);
+        if (!before) return;
+
+        if (track.dataType !== before.dataType || track.dataSculpting !== before.dataSculpting) {
+          pendingRegen.add(track.id);
+          if (frame === null) frame = requestAnimationFrame(flushRegen);
+        }
+
+        const modules = track.mappingModules || {};
+        Object.keys(modules).forEach((moduleName) => {
+          const next = modules[moduleName];
+          const prev = before.mappingModules?.[moduleName];
+          if (!next || next === prev) return;
+          const changedKeys = Object.keys(next).filter((k) => !prev || prev[k] !== next[k]);
+          if (changedKeys.length === 0) return;
+
+          if (REGEN_MODULES.includes(moduleName)) {
+            pendingRegen.add(track.id);
+            if (frame === null) frame = requestAnimationFrame(flushRegen);
+            return;
+          }
+
+          if (moduleName === 'pan' && changedKeys.some((k) => PAN_REGEN_KEYS.includes(k))) {
+            pendingRegen.add(track.id);
+            if (frame === null) frame = requestAnimationFrame(flushRegen);
+          }
+
+          const bypass = LIVE_BYPASS[moduleName];
+          if (!bypass) return;
+          const on = next.enabled !== false;
+          Object.keys(bypass).forEach((paramKey) => {
+            if (!changedKeys.includes(paramKey) && !changedKeys.includes('enabled')) return;
+            const val = on && next[paramKey] !== undefined ? next[paramKey] : bypass[paramKey];
+            synth.updateLiveParam(track.id, moduleName, paramKey, val);
+          });
+        });
+      });
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [synth, irEngine, getConfigSnapshot]);
 
   // Re-generate audio when core synthesis parameters change
   useEffect(() => {
     triggerBufferUpdate();
   }, [
     triggerBufferUpdate,
-    currentDataType,
     bpm,
     totalBars,
     scale,
-    pitch,
-    velocity,
-    filter,
-    density,
-    pan,
-    overdrive,
     sculpt,
     spatial,
-    reverb
+    reverb,
+    trackRenderKey // Track set changes (add / remove) only
   ]);
+
+  // 3b. Live track mixer (volume / pan / mute / solo) -> isolated channel strips, no re-render
+  useEffect(() => {
+    if (!synth.audioCtx) return;
+    if (synth.isPlaying) {
+      synth.start(tracks); // re-triggers voices only when the audible (mute/solo) set changed
+    } else {
+      synth.syncMixer(tracks);
+    }
+  }, [synth, tracks, trackMixerKey]);
 
   // 4. Play / Stop Transport Execution
   useEffect(() => {
     if (isPlaying) {
       if (!synth.isPlaying) {
-        synth.start();
+        synth.start(tracks);
       }
     } else {
       if (synth.isPlaying) {
@@ -128,13 +278,44 @@ export function useSynthEngine() {
   }, [synth, getConfigSnapshot]);
 
   const exportWav = useCallback(() => {
-    if (!synth.audioDataL || synth.audioDataSize === 0) return;
-    const config = getConfigSnapshot();
-    const wavBlob = generateStandaloneWavBlob(synth.audioDataL, synth.audioDataR, synth.audioDataSize);
+    const state = useAppStore.getState();
+    const metric = computeMetricBar(state.bpm, state.totalBars);
+    const size = synth.audioDataSize || metric.bufferSamples;
+    if (!size) return;
+
+    const all = state.tracks || [];
+    const soloed = all.filter((t) => synth._isTrackSolo(t));
+    const audible = soloed.length > 0 ? soloed : all.filter((t) => !synth._isTrackMuted(t));
+
+    const entries = audible.map((t) => {
+      const st = synth._renderStates.get(t.id);
+      const left = st?.audioDataL || st?.audioData || null;
+      const right = st?.audioDataR || st?.audioData || null;
+      if (!left) return null;
+      const pm = t.mappingModules?.pan;
+      const offset = (pm && pm.enabled !== false) ? (Number(pm.offset) || 0) / 2 : 0;
+      const pan = synth._panToNode(t.pan ?? t.mixer?.pan ?? 0) + synth._panToNode(offset);
+      return { left, right, gain: synth._trackVolume(t), pan };
+    }).filter(Boolean);
+    if (entries.length === 0) return;
+
+    const { left, right } = mixMasterBus(entries, size, (Number(state.masterVolume) || 0) / 100);
+    const wavBlob = generateStandaloneWavBlob(left, right, size);
+
+    const bars = state.totalBars;
+    const bpmVal = state.bpm;
+    let fileName;
+    if (audible.length === 1) {
+      const slug = String(audible[0].name || audible[0].id).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Track';
+      fileName = `AstroSonic_${slug}_${bars}Bar_${bpmVal}BPM.wav`;
+    } else {
+      fileName = `AstroSonic_MasterMix_${bars}Bar_${bpmVal}BPM.wav`;
+    }
+
     const url = URL.createObjectURL(wavBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `AstroSonic_${synth.currentDataType}_${synth.currentBpm}BPM_${config.scale}.wav`;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

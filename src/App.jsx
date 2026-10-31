@@ -1,13 +1,44 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Header } from './components/Header/Header.jsx';
 import { DatasetLibrary } from './components/Library/DatasetLibrary.jsx';
 import { VisualizerDeck } from './components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from './components/Deck/MappingDeck.jsx';
 import { MasterRack } from './components/Rack/MasterRack.jsx';
 import { useSynthEngine } from './hooks/useSynthEngine.js';
+import TrackManager from './components/TrackManager.jsx';
+import { ModalRoot } from './components/Modal/ModalRoot.jsx';
+import { useAppStore } from './store/useAppStore.js';
+
+// Elements where Space has its own native meaning (text entry, activation, selection).
+const SPACE_IGNORED_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A']);
+const SPACE_IGNORED_ROLES = new Set(['button', 'link', 'textbox', 'combobox', 'listbox', 'slider', 'spinbutton', 'checkbox', 'radio', 'switch', 'menuitem', 'option', 'tab']);
+
+const isSpaceIgnoredTarget = (target) => {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (SPACE_IGNORED_TAGS.has(target.tagName)) return true;
+  const role = target.getAttribute('role');
+  return Boolean(role && SPACE_IGNORED_ROLES.has(role));
+};
 
 export function App() {
   const { synth, irEngine, exportMidi, exportWav } = useSynthEngine();
+
+  // Global Spacebar transport toggle (Play/Stop)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.code !== 'Space' && e.key !== ' ') return;
+      if (e.repeat) return;                                   // ignore key-repeat chatter
+      if (e.ctrlKey || e.metaKey || e.altKey) return;         // leave browser/OS shortcuts alone
+      if (isSpaceIgnoredTarget(e.target)) return;            // text inputs & native controls keep Space
+      if (useAppStore.getState().activeModal) return;        // no transport toggle behind an open modal
+
+      e.preventDefault();                                    // prevent page scroll
+      useAppStore.getState().togglePlay();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className="astrosonic-app h-screen flex flex-col overflow-hidden bg-space-darkest text-space-text">
@@ -16,8 +47,11 @@ export function App() {
 
       {/* 2. Three-Column Workspace */}
       <div className="main-container flex-1 flex overflow-hidden min-h-0">
-        {/* Column 1: Celestial Library */}
-        <DatasetLibrary />
+        {/* Column 1: Celestial Library + Track Manager */}
+        <div className="col-left flex flex-col h-full min-h-0 bg-space-dark border-r border-space-border overflow-hidden">
+          <DatasetLibrary />
+          <TrackManager />
+        </div>
 
         {/* Column 2: Workspace with Monitor Deck & Mapping Cards */}
         <div className="col-center flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -32,6 +66,9 @@ export function App() {
           irEngine={irEngine}
         />
       </div>
+
+      {/* 3. Global Modal Host */}
+      <ModalRoot />
     </div>
   );
 }

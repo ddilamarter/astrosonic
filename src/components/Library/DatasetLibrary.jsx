@@ -7,7 +7,8 @@ export const DATASET_GROUPS = [
     items: [
       { id: 'sdo-quiet', title: 'Quiet Sun Convection', desc: '14 days of magnetic bubbling. Evolving ambient pads.' },
       { id: 'sdo-flare', title: 'X-Class Flare (2017)', desc: 'Extreme x-ray flux. Aggressive transient modulations.' },
-      { id: 'sdo-cme', title: 'CME Shockwave', desc: 'Coronal mass ejection. Supersonic plasma rumble.' }
+      { id: 'sdo-cme', title: 'CME Shockwave', desc: 'Coronal mass ejection. Supersonic plasma rumble.' },
+      { id: 'solar-parker', title: 'Parker: Alfvénic Switchback', desc: 'Magnetic S-kink stepped pitch jumps.' }
     ]
   },
   {
@@ -15,14 +16,17 @@ export const DATASET_GROUPS = [
     items: [
       { id: 'pulsar-vela', title: 'Vela Pulsar (PSR B0833-45)', desc: '11 bursts/sec. Precise cosmic techno metronome.' },
       { id: 'pulsar-crab', title: 'Crab Pulsar', desc: '30 rotations/sec. Machine-gun transient roll.' },
-      { id: 'magnetar-sgr', title: 'SGR 1806-20 Starquake', desc: 'Ringing quasi-periodic crust oscillations (QPO).' }
+      { id: 'magnetar-sgr', title: 'SGR 1806-20 Starquake', desc: 'Ringing quasi-periodic crust oscillations (QPO).' },
+      { id: 'pulsar-grs1915', title: 'GRS 1915+105: Heartbeat', desc: 'Microquasar accretion double pulse.' }
     ]
   },
   {
     category: 'Gravitational Waves (LIGO)',
     items: [
       { id: 'ligo-chirp', title: 'LIGO GW150914', desc: 'Black hole merger. Classic upward sweeping chirp.' },
-      { id: 'ligo-neutron', title: 'LIGO GW170817', desc: 'Neutron star collision. Dense, high-frequency riser.' }
+      { id: 'ligo-neutron', title: 'LIGO GW170817', desc: 'Neutron star collision. Dense, high-frequency riser.' },
+      { id: 'ligo-gw190412', title: 'GW190412: Asymmetric Binary', desc: 'Chirp with 3:2 musical fifth harmonic.' },
+      { id: 'ligo-gw190521', title: 'GW190521: Sub-Bass Impact', desc: '142 M☉ intermediate-mass BH thump.' }
     ]
   },
   {
@@ -30,14 +34,17 @@ export const DATASET_GROUPS = [
     items: [
       { id: 'exo-trappist', title: 'TRAPPIST-1b Transit', desc: 'Wide U-shaped light dip. Ideal for rhythmic ducking.' },
       { id: 'exo-kepler', title: 'Kepler-22b Transit', desc: 'Habitable zone transit with steep V-cut & noise.' },
-      { id: 'exo-wasp', title: 'WASP-12b Hot Jupiter', desc: 'Tidally distorted egg planet with phase-curve curve.' }
+      { id: 'exo-wasp', title: 'WASP-12b Hot Jupiter', desc: 'Tidally distorted egg planet with phase-curve curve.' },
+      { id: 'exo-hd189733b', title: 'HD 189733 b: Silicate Storms', desc: 'Scorched wind Doppler & glass rain.' }
     ]
   },
   {
     category: 'Primordial & Interstellar',
     items: [
       { id: 'cmb-planck', title: 'Planck CMB Anisotropy', desc: 'Early universe acoustic peaks. Ethereal primordial hum.' },
-      { id: 'voyager-plasma', title: 'Voyager 1 Heliopause', desc: 'Interstellar plasma density whistling glissando.' }
+      { id: 'voyager-plasma', title: 'Voyager 1 Heliopause', desc: 'Interstellar plasma density whistling glissando.' },
+      { id: 'plasma-juno', title: 'Juno: Jovian Auroral Chorus', desc: 'Whistler-mode ascending sci-fi chirps.' },
+      { id: 'plasma-cassini', title: 'Cassini: Saturn Ring Rain', desc: 'Micron dust impacts & vinyl crackle.' }
     ]
   },
   {
@@ -45,56 +52,54 @@ export const DATASET_GROUPS = [
     items: [
       { id: 'smbh-perseus', title: 'Perseus Cluster SMBH', desc: 'Acoustic pressure ripples. Infrasonic sub-bass drone.' },
       { id: 'frb-repeater', title: 'FRB 121102 (Repeater)', desc: 'Fast Radio Burst with chromatic dispersion sweep.' },
-      { id: 'quasar-3c273', title: '3C 273 Quasar Disk', desc: 'Relativistic accretion disk optical reverberation flicker.' }
+      { id: 'quasar-3c273', title: '3C 273 Quasar Disk', desc: 'Relativistic accretion disk optical reverberation flicker.' },
+      { id: 'transient-kic', title: 'Kepler: Red Giant p-Modes', desc: 'Acoustic stellar standing wave chime.' }
     ]
   }
 ];
 
 export function DatasetLibrary() {
   const currentDataType = useAppStore((s) => s.currentDataType);
-  const setDataType = useAppStore((s) => s.setDataType);
-  const searchQuery = useAppStore((s) => s.searchQuery);
-  const setSearchQuery = useAppStore((s) => s.setSearchQuery);
+  const setTrackDataType = useAppStore((s) => s.setTrackDataType);
+  const activeTrack = useAppStore(
+    (s) => (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
+  );
+  const activeDataType = activeTrack?.dataType || currentDataType;
+  const openModal = useAppStore((s) => s.openModal);
 
-  const term = searchQuery.toLowerCase().trim();
+  const activeItem = DATASET_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeDataType);
+  const totalSets = DATASET_GROUPS.reduce((sum, g) => sum + g.items.length, 0);
 
   return (
-    <div className="col-left w-[300px] flex-shrink-0 flex flex-col overflow-y-auto">
-      <input
-        type="text"
-        className="search-bar"
-        placeholder="🔍 Search 16 celestial datasets..."
-        value={searchQuery}
-        onChange={(e) => setSearchQuery(e.target.value)}
-      />
-      <div id="libraryContainer" style={{ overflowY: 'auto', flex: 1, paddingRight: '5px' }}>
-        {DATASET_GROUPS.map((group) => {
-          const filteredItems = group.items.filter(
-            (item) =>
-              term === '' ||
-              item.title.toLowerCase().includes(term) ||
-              item.desc.toLowerCase().includes(term)
-          );
-
-          if (filteredItems.length === 0) return null;
-
-          return (
-            <details key={group.category} className="dataset-group" open>
-              <summary className="dataset-category">{group.category}</summary>
-              {filteredItems.map((item) => (
-                <div
-                  key={item.id}
-                  className={`dataset-item ${currentDataType === item.id ? 'active' : ''}`}
-                  onClick={() => setDataType(item.id)}
-                >
-                  <div className="dataset-title">{item.title}</div>
-                  <div className="dataset-desc">{item.desc}</div>
-                </div>
-              ))}
-            </details>
-          );
-        })}
+    <div className="section-box w-full min-w-0 flex flex-col overflow-hidden flex-shrink-0 p-4">
+      {/* Header */}
+      <div className="w-full min-w-0 flex items-center justify-between mb-3 pb-3 border-b border-space-border">
+        <h3 className="text-sm font-semibold text-space-text truncate">Telemetry &amp; Observatory</h3>
+        <span className="text-xs px-2 py-1 rounded bg-space-accent/10 text-space-accent font-medium">
+          {totalSets} Sets
+        </span>
       </div>
+
+      {/* Active dataset readout */}
+      <div className="w-full min-w-0 px-3 py-2.5 rounded border border-space-border bg-space-accent/10 mb-3">
+        <div className="text-xs text-space-muted uppercase tracking-wide">Active Dataset</div>
+        <div className="text-sm font-semibold text-space-text truncate">
+          {activeItem?.title || activeDataType || 'None'}
+        </div>
+        {activeItem && (
+          <div className="text-xs text-space-muted leading-tight mt-0.5 line-clamp-1">
+            {activeItem.desc}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="w-full px-3 py-2 rounded text-sm font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 focus:outline-none focus-visible:outline-none transition-all"
+        onClick={() => openModal('OBSERVATORY')}
+      >
+        Open Observatory
+      </button>
     </div>
   );
 }

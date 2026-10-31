@@ -50,6 +50,23 @@ export class SynthEngine {
             slewAttack: 100,
             slewDecay: 500
         };
+
+        /* === [MODULE: POLYPHONIC TRACK VOICES] START === */
+        // trackId -> channel strip (insert nodes + per-track buffer + active source)
+        this.trackVoices = new Map();
+        // Summing bus for all track strips. Created in initAudioContext() because the
+        // AudioContext is lazily constructed (autoplay policy) and does not exist yet here.
+        this.masterSumNode = null;
+        // Last track list handed to generateCosmicData()/start()
+        this.activeTracks = [];
+        // trackId -> persistent offline render state (PCM scratch arrays, smoothed DSP state)
+        this._renderStates = new Map();
+        // Cached summed multi-track waveform for the visualizer MIX source
+        this._compositeAudioData = null;
+        this._compositeDirty = true;
+        // Bumped whenever any track PCM is rewritten (buffers may be overwritten in place); lets the visualizer cache peaks
+        this.waveformVersion = 0;
+        /* === [MODULE: POLYPHONIC TRACK VOICES] END === */
     }
 
     initAudioContext() {
@@ -63,10 +80,50 @@ export class SynthEngine {
                 this.eqNodes[this.eqNodes.length - 1].connect(this.masterGainNode);
             }
 
+            /* === [MODULE: LIVE TRACK REVERB INSERT] START === */
+            // Source -> reverbInput -> (dry | convolver -> wet) -> reverbOutput -> EQ/Master
+            this.reverbInputNode = this.audioCtx.createGain();
+            this.reverbOutputNode = this.audioCtx.createGain();
+            this.dryGainNode = this.audioCtx.createGain();
+            this.wetGainNode = this.audioCtx.createGain();
+            this.reverbNode = this.audioCtx.createConvolver();
+            this.dryGainNode.gain.value = 1;
+            this.wetGainNode.gain.value = 0;
+
+            this.reverbInputNode.connect(this.dryGainNode);
+            this.dryGainNode.connect(this.reverbOutputNode);
+            this.reverbInputNode.connect(this.reverbNode);
+            this.reverbNode.connect(this.wetGainNode);
+            this.wetGainNode.connect(this.reverbOutputNode);
+
+            if (this.enableEQ && this.eqNodes.length > 0) {
+                this.reverbOutputNode.connect(this.eqNodes[0]);
+            } else {
+                this.reverbOutputNode.connect(this.masterGainNode);
+            }
+            this._reverbIRKey = null;
+            if (this._pendingReverbParams) {
+                this.updateLiveReverb(this._pendingReverbParams);
+            }
+            /* === [MODULE: LIVE TRACK REVERB INSERT] END === */
+
+            /* === [MODULE: TRACK SUMMING BUS] START === */
+            // All track channel strips sum here, then feed the Column 3 master chain
+            // (EQ -> masterGain -> analyser -> destination). Reverb is a per-track strip stage,
+            // so the summing bus intentionally bypasses the legacy global reverb insert.
+            this.masterSumNode = this.audioCtx.createGain();
+            this.masterSumNode.gain.value = 1.0;
+            if (this.enableEQ && this.eqNodes.length > 0) {
+                this.masterSumNode.connect(this.eqNodes[0]);
+            } else {
+                this.masterSumNode.connect(this.masterGainNode);
+            }
+            /* === [MODULE: TRACK SUMMING BUS] END === */
+
             /* === [MODULE: ANALYSER ROUTING] START === */
             this._analyser = this.audioCtx.createAnalyser();
             this._analyser.fftSize = 2048;
-            this._analyser.smoothingTimeConstant = 0.8;
+            this._analyser.smoothingTimeConstant = 0.5;
 
             // Route Signal Chain: Master Gain -> Analyser -> Speakers
             this.masterGainNode.connect(this._analyser);
@@ -79,6 +136,70 @@ export class SynthEngine {
     }
 
     /**
+     * Builds a stereo algorithmic impulse response (decaying noise + progressive low-pass damping).
+     */
+    _buildReverbIR(decaySec, dampHz, preDelayMs) {
+        const sr = this.audioCtx.sampleRate;
+        const preSamples = Math.floor((preDelayMs / 1000) * sr);
+        const tailSamples = Math.max(1, Math.floor(decaySec * sr));
+        const length = preSamples + tailSamples;
+        const buffer = this.audioCtx.createBuffer(2, length, sr);
+        const alpha = Math.max(0.02, Math.min(1, 1 - Math.exp(-2 * Math.PI * dampHz / sr)));
+        for (let ch = 0; ch < 2; ch++) {
+            const data = buffer.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < tailSamples; i++) {
+                const env = Math.exp(-6.9 * (i / tailSamples));
+                lp += alpha * ((Math.random() * 2 - 1) - lp);
+                data[preSamples + i] = lp * env * 0.5;
+            }
+        }
+        return buffer;
+    }
+
+    /**
+     * Live update of the reverb insert. params: { enabled, mix (0-100), decay (s), damping (Hz), preDelay (ms) }
+     * Safe to call before the AudioContext exists (params are applied on init).
+     */
+    updateLiveReverb(params) {
+        this._pendingReverbParams = params;
+        if (params) {
+            this.reverbState.enable = Boolean(params.enabled);
+            this.reverbState.mode = params.mode || 'freeverb';
+            this.reverbState.preset = params.preset || 'station';
+            this.reverbState.decaySec = Math.max(0.1, Math.min(10, Number(params.decay) || 2));
+            const dampRawState = Number(params.damping);
+            this.reverbState.dampHz = dampRawState > 100 ? dampRawState : 6000;
+            this.reverbState.wetRatio = Math.max(0, Math.min(100, Number(params.mix) || 0)) / 100;
+            this.reverbState.irPreDelay = Math.max(0, Number(params.preDelay) || 0);
+        }
+        if (!this.audioCtx || !this.wetGainNode || !params) return;
+        const now = this.audioCtx.currentTime;
+        const mixNorm = Math.max(0, Math.min(100, Number(params.mix) || 0)) / 100;
+
+        if (!params.enabled) {
+            this.dryGainNode.gain.cancelScheduledValues(now);
+            this.wetGainNode.gain.cancelScheduledValues(now);
+            this.dryGainNode.gain.value = 1;
+            this.wetGainNode.gain.value = 0;
+            return;
+        }
+
+        const decay = Math.max(0.1, Math.min(10, Number(params.decay) || 2));
+        const dampRaw = Number(params.damping);
+        const damp = dampRaw > 100 ? dampRaw : 6000;
+        const pre = Math.max(0, Number(params.preDelay) || 0);
+        const key = `${decay.toFixed(2)}|${Math.round(damp)}|${pre}`;
+        if (key !== this._reverbIRKey) {
+            this._reverbIRKey = key;
+            this.reverbNode.buffer = this._buildReverbIR(decay, damp, pre);
+        }
+
+        this.wetGainNode.gain.setTargetAtTime(mixNorm, now, 0.03);
+        this.dryGainNode.gain.setTargetAtTime(1 - mixNorm, now, 0.03);
+    }
+
+    /**
      * Auto-initializing Getter for Master Analyser Node
      */
     get analyser() {
@@ -86,27 +207,656 @@ export class SynthEngine {
         return this._analyser;
     }
 
-    async generateCosmicData(type, config) {
-        this.currentDataType = type || this.currentDataType;
-        const audioDataSize = this.audioDataSize;
-        const totalBars = this.totalBars;
-        const dspState = this.dspState;
+    /* === [MODULE: VISUALIZER SOURCE ROUTING] START === */
+
+    /**
+     * Summed, volume-weighted, mute/solo-aware waveform of every audible track (visualizer MIX source).
+     * Cached until a mixer change, buffer regeneration or transport start flags _compositeDirty.
+     */
+    getCompositeAudioData(tracks = []) {
+        if (!this._compositeDirty && this._compositeAudioData) return this._compositeAudioData;
+
+        const list = (Array.isArray(tracks) && tracks.length > 0) ? tracks : (this.activeTracks || []);
+        const hasSolo = list.some((t) => this._isTrackSolo(t));
+        const audible = list.filter((t) => !this._isTrackMuted(t) && (!hasSolo || this._isTrackSolo(t)));
+
+        const channels = audible.map((t) => {
+            const voice = this.trackVoices.get(t.id);
+            const data = voice?.buffer?.getChannelData(0) || this._renderStates.get(t.id)?.audioData || null;
+            return data ? { data, gain: this._trackVolume(t) } : null;
+        }).filter(Boolean);
+
+        if (channels.length === 0) {
+            return new Float32Array(1024);
+        }
+
+        let maxLen = 0;
+        for (const c of channels) if (c.data.length > maxLen) maxLen = c.data.length;
+
+        const composite = new Float32Array(maxLen);
+        for (const { data, gain } of channels) {
+            for (let i = 0; i < data.length; i++) composite[i] += data[i] * gain;
+        }
+
+        // Soft-normalize so the summed waveform never clips visually
+        let peak = 0;
+        for (let i = 0; i < maxLen; i++) {
+            const a = Math.abs(composite[i]);
+            if (a > peak) peak = a;
+        }
+        if (peak > 1.0) {
+            const inv = 1.0 / peak;
+            for (let i = 0; i < maxLen; i++) composite[i] *= inv;
+        }
+
+        this._compositeAudioData = composite;
+        this._compositeDirty = false;
+        return composite;
+    }
+
+    /** Waveform source for the visualizer: summed 'mix' or one isolated 'track'. */
+    getWaveformData(source = 'mix', trackId = null, tracks = []) {
+        if (source === 'mix') return this.getCompositeAudioData(tracks);
+        if (source === 'track') {
+            return this.trackVoices.get(trackId)?.buffer?.getChannelData(0) || this.audioData;
+        }
+        return this.audioData;
+    }
+
+    /** Analyser for the visualizer: the track's own tap in 'track' mode, otherwise the master analyser. */
+    getAnalyser(source = 'mix', trackId = null) {
+        if (source === 'track') {
+            const voiceAnalyser = this.trackVoices.get(trackId)?.analyser;
+            if (voiceAnalyser) return voiceAnalyser;
+        }
+        return this.analyser;
+    }
+
+    /* === [MODULE: VISUALIZER SOURCE ROUTING] END === */
+
+    /* === [MODULE: TRACK CHANNEL STRIPS] START === */
+
+    _isTrackMuted(track) {
+        return Boolean(track.muted ?? track.mixer?.mute);
+    }
+
+    _isTrackSolo(track) {
+        return Boolean(track.solo ?? track.mixer?.solo);
+    }
+
+    _trackVolume(track) {
+        const v = Number(track.volume ?? track.mixer?.volume);
+        if (Number.isNaN(v)) return 1.0;
+        return Math.max(0, Math.min(2, v / 100));
+    }
+
+    // Mixer pan is -50..50 in the UI; StereoPannerNode wants -1..1
+    _panToNode(val) {
+        const p = Number(val);
+        return Math.max(-1, Math.min(1, (Number.isNaN(p) ? 0 : p) / 50));
+    }
+
+    _setParam(param, value) {
+        param.cancelScheduledValues(this.audioCtx.currentTime);
+        param.value = value;
+    }
+
+    /**
+     * Static tanh soft-clip curve for the per-track drive stage (same transfer function and
+     * makeup-gain compensation as overdrive-engine.js). driveNorm: 0..1. Returns null = transparent.
+     */
+    _makeDriveCurve(driveNorm) {
+        if (!(driveNorm > 0.001)) return null;
+        const samples = 2048;
+        const curve = new Float32Array(samples);
+        const gainFactor = 1.0 + (driveNorm * 24.0);
+        const makeupGain = 1.0 / Math.pow(gainFactor, 0.42);
+        for (let i = 0; i < samples; i++) {
+            const x = (i * 2) / (samples - 1) - 1;
+            curve[i] = Math.tanh(x * gainFactor) * makeupGain;
+        }
+        return curve;
+    }
+
+    /** Applies volume / mute / solo state of every strip (solo-aware). */
+    _refreshVoiceGains() {
+        // Any volume / mute / solo change invalidates the cached visualizer mix
+        this._compositeDirty = true;
+        if (!this.audioCtx) return;
+        let hasSolo = false;
+        for (const v of this.trackVoices.values()) if (v.mixer.solo) hasSolo = true;
+        for (const v of this.trackVoices.values()) {
+            const audible = !v.mixer.mute && (!hasSolo || v.mixer.solo);
+            this._setParam(v.gainNode.gain, audible ? v.mixer.volume : 0);
+        }
+    }
+
+    /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
+    _syncVoiceFromTrack(voice, track) {
+        voice.mixer = {
+            volume: this._trackVolume(track),
+            mute: this._isTrackMuted(track),
+            solo: this._isTrackSolo(track)
+        };
+        voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
+        // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
+        const pm = track.mappingModules?.pan;
+        voice.panOffset = (pm && pm.enabled !== false) ? this._panToNode((Number(pm.offset) || 0) / 2) : 0;
+        this._applyVoicePan(voice);
+    }
+
+    /** Strip position = mixer pan + pan-module offset, clamped to the StereoPannerNode range. */
+    _applyVoicePan(voice) {
+        const pos = (voice.mixerPan || 0) + (voice.panOffset || 0);
+        this._setParam(voice.pannerNode.pan, Math.max(-1, Math.min(1, pos)));
+    }
+
+    /**
+     * Builds an isolated insert chain for one track and registers it in this.trackVoices:
+     *   Source -> Filter -> Drive -> EQ(low/mid/high) -> Reverb(dry | convolver wet) -> Panner -> Gain -> masterSumNode
+     * The AudioBufferSourceNode is created per start() and connects to strip.inputNode (= filterNode).
+     * All inserts are transparent at creation: filter/drive/EQ/reverb are already rendered into the
+     * track PCM by generateTrackBuffer(), so the live nodes only act once updateLiveParam() moves them.
+     */
+    createTrackChannelStrip(trackId, track = null) {
+        this.initAudioContext();
+        const existing = this.trackVoices.get(trackId);
+        if (existing) return existing;
+
+        const ctx = this.audioCtx;
+
+        const filterNode = ctx.createBiquadFilter();
+        filterNode.type = 'lowpass';
+        filterNode.frequency.value = 20000;
+        filterNode.Q.value = 0.0001; // Q is in dB for lowpass: ~flat passband
+
+        const driveNode = ctx.createWaveShaper();
+        driveNode.curve = null;
+        driveNode.oversample = '2x';
+
+        const eqLow = ctx.createBiquadFilter();
+        eqLow.type = 'lowshelf';
+        eqLow.frequency.value = 60;
+        eqLow.gain.value = 0;
+        const eqLowMid = ctx.createBiquadFilter();
+        eqLowMid.type = 'peaking';
+        eqLowMid.frequency.value = 250;
+        eqLowMid.Q.value = 1.0;
+        eqLowMid.gain.value = 0;
+        const eqMid = ctx.createBiquadFilter();
+        eqMid.type = 'peaking';
+        eqMid.frequency.value = 1000;
+        eqMid.Q.value = 1.0;
+        eqMid.gain.value = 0;
+        const eqHighMid = ctx.createBiquadFilter();
+        eqHighMid.type = 'peaking';
+        eqHighMid.frequency.value = 4000;
+        eqHighMid.Q.value = 1.0;
+        eqHighMid.gain.value = 0;
+        const eqHigh = ctx.createBiquadFilter();
+        eqHigh.type = 'highshelf';
+        eqHigh.frequency.value = 12000;
+        eqHigh.gain.value = 0;
+
+        // Reverb stage: dry path + convolver wet send (wet = 0 until a live send is dialed in)
+        const reverbIn = ctx.createGain();
+        const reverbDry = ctx.createGain();
+        reverbDry.gain.value = 1;
+        const reverbConvolver = ctx.createConvolver();
+        const reverbGain = ctx.createGain();
+        reverbGain.gain.value = 0;
+        const reverbOut = ctx.createGain();
+
+        const pannerNode = ctx.createStereoPanner();
+        pannerNode.pan.value = 0;
+
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = 1;
+
+        filterNode.connect(driveNode);
+        driveNode.connect(eqLow);
+        eqLow.connect(eqLowMid);
+        eqLowMid.connect(eqMid);
+        eqMid.connect(eqHighMid);
+        eqHighMid.connect(eqHigh);
+        eqHigh.connect(reverbIn);
+        reverbIn.connect(reverbDry);
+        reverbDry.connect(reverbOut);
+        reverbIn.connect(reverbConvolver);
+        reverbConvolver.connect(reverbGain);
+        reverbGain.connect(reverbOut);
+        reverbOut.connect(pannerNode);
+        pannerNode.connect(gainNode);
+        gainNode.connect(this.masterSumNode);
+
+        // Per-track analyser tap (TRACK visualizer source); a dead-end tap, not part of the signal path
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.5;
+        gainNode.connect(analyser);
+
+        const channelStrip = {
+            trackId,
+            inputNode: filterNode,
+            filterNode, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            eqNodes: {
+                low: eqLow,
+                lowMid: eqLowMid,
+                mid: eqMid,
+                highMid: eqHighMid,
+                high: eqHigh
+            },
+            eqTopology: 'api',
+            reverbIn, reverbDry, reverbConvolver, reverbGain, reverbOut,
+            pannerNode, gainNode, analyser,
+            buffer: null,
+            sourceNode: null,
+            mixer: { volume: 1.0, mute: false, solo: false }
+        };
+
+        this.trackVoices.set(trackId, channelStrip);
+        if (track) this._syncVoiceFromTrack(channelStrip, track);
+        this._refreshVoiceGains();
+        return channelStrip;
+    }
+
+    _stopVoiceSource(voice) {
+        if (!voice.sourceNode) return;
+        try { voice.sourceNode.stop(); } catch (e) {}
+        try { voice.sourceNode.disconnect(); } catch (e) {}
+        voice.sourceNode = null;
+    }
+
+    _disposeVoice(voice) {
+        this._stopVoiceSource(voice);
+        [
+            voice.filterNode, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
+            voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
+            voice.pannerNode, voice.gainNode, voice.analyser
+        ].forEach((n) => { try { n.disconnect(); } catch (e) {} });
+    }
+
+    /** Pushes volume / pan / mute / solo of the given tracks onto their strips (no buffer regeneration). */
+    syncMixer(tracks) {
+        if (!this.audioCtx) return;
+        const list = Array.isArray(tracks) ? tracks : (tracks ? [tracks] : this.activeTracks);
+        list.forEach((t) => {
+            const voice = this.trackVoices.get(t.id);
+            if (voice) this._syncVoiceFromTrack(voice, t);
+        });
+        this._refreshVoiceGains();
+    }
+
+    /**
+     * Real-time modulation dispatch to the exact nodes of one track strip.
+     *   pan     -> pannerNode.pan.value        (val in mixer range -50..50)
+     *   filter  -> filterNode.frequency / Q    (paramKey: cutoff | resonance)
+     *   volume  -> gainNode.gain.value         (moduleName 'volume', or 'mixer' + 'volume'; val 0..100)
+     *   mixer   -> mute / solo / pan / volume
+     *   overdrive / eq -> driveNode.curve / eqLow|eqMid|eqHigh.gain
+     * Returns true when a node was updated.
+     */
+    updateLiveParam(trackId, moduleName, paramKey, val) {
+        if (!this.audioCtx) return false;
+        const voice = this.trackVoices.get(trackId);
+        if (!voice) return false;
+        const num = Number(val);
+
+        if (moduleName === 'pan') {
+            // Only 'offset' (-100..100) moves the strip; depth / mode / spread / orbit are PCM-side
+            // trajectory settings (or non-numeric) and must never reach the StereoPannerNode.
+            if (paramKey !== 'offset') return false;
+            voice.panOffset = this._panToNode(num / 2);
+            this._applyVoicePan(voice);
+            return true;
+        }
+
+        if (moduleName === 'mixer' && paramKey === 'pan') {
+            voice.mixerPan = this._panToNode(num);
+            this._applyVoicePan(voice);
+            return true;
+        }
+
+        if (moduleName === 'filter') {
+            if (paramKey === 'cutoff') {
+                this._setParam(voice.filterNode.frequency, Math.max(20, Math.min(20000, num)));
+                return true;
+            }
+            if (paramKey === 'resonance') {
+                this._setParam(voice.filterNode.Q, Math.max(0.0001, num));
+                return true;
+            }
+            return false;
+        }
+
+        if (moduleName === 'volume' || (moduleName === 'mixer' && paramKey === 'volume')) {
+            voice.mixer.volume = Math.max(0, Math.min(2, num / 100));
+            this._refreshVoiceGains();
+            return true;
+        }
+
+        if (moduleName === 'mixer' && (paramKey === 'mute' || paramKey === 'solo')) {
+            voice.mixer[paramKey] = Boolean(val);
+            this._refreshVoiceGains();
+            return true;
+        }
+
+        if (moduleName === 'overdrive' && paramKey === 'drive') {
+            voice.driveNode.curve = this._makeDriveCurve(num / 100);
+            return true;
+        }
+
+        if (moduleName === 'eq' && voice.eqNodes && voice.eqNodes[paramKey]) {
+            voice.eqGains = voice.eqGains || {};
+            voice.eqGains[paramKey] = Math.max(-24, Math.min(24, num));
+            this._applyVoiceEq(voice);
+            return true;
+        }
+
+        if (moduleName === 'eq' && paramKey === 'topology') {
+            voice.eqTopology = ['api', 'baxandall', 'pultec'].includes(val) ? val : 'api';
+            this._applyVoiceEq(voice);
+            return true;
+        }
+
+        return false;
+    }
+
+    /** Applies band gains + topology-dependent Q (mirrors eq-engine.updateEQTopology) to one strip's 5 biquads. */
+    _applyVoiceEq(voice) {
+        const gains = voice.eqGains || {};
+        ['low', 'lowMid', 'mid', 'highMid', 'high'].forEach((band) => {
+            const node = voice.eqNodes[band];
+            const g = gains[band] || 0;
+            let q = 1.0;
+            switch (voice.eqTopology) {
+                case 'baxandall': q = 0.45; break;
+                case 'pultec': q = g >= 0 ? 0.75 : 2.2; break;
+                default: q = Math.max(0.55, 0.55 + Math.abs(g) * 0.12); // api
+            }
+            this._setParam(node.gain, g);
+            this._setParam(node.Q, q);
+        });
+    }
+
+    /* === [MODULE: TRACK CHANNEL STRIPS] END === */
+
+    /* === [MODULE: PER-TRACK PCM GENERATION] START === */
+
+    /** Persistent per-track offline render state (scratch arrays + smoothed DSP/reverb state). */
+    _getRenderState(trackId) {
+        const size = this.audioDataSize;
+        let st = this._renderStates.get(trackId);
+        if (!st) {
+            st = {
+                dspState: { ...this.dspState },
+                reverbState: {
+                    enable: true, mode: 'freeverb', decaySec: 2.0, dampHz: 6000.0,
+                    wetRatio: 0.3, irPreDelay: 0, irEngine: null
+                },
+                currentDataType: this.currentDataType,
+                audioDataSize: 0,
+                totalBars: this.totalBars,
+                audioData: null, audioDataL: null, audioDataR: null, telemetryData: null
+            };
+            this._renderStates.set(trackId, st);
+        }
+        st.audioDataSize = size;
+        st.totalBars = this.totalBars;
+        if (!st.audioData || st.audioData.length !== size) {
+            st.audioData = new Float32Array(size);
+            st.audioDataL = new Float32Array(size);
+            st.audioDataR = new Float32Array(size);
+            st.telemetryData = new Float32Array(size);
+        }
+        return st;
+    }
+
+    /**
+     * Resolves the per-track view of the global config snapshot. A track's pitch / density / reverb
+     * mapping module overrides the matching global key only when it defines that key; the global
+     * mapPitch / mapDensity toggles still gate the effect, so Column 2 behaviour is unchanged.
+     * Every other key (velocity, filter, overdrive, eq, pan, sculpt, spatial) passes through
+     * untouched so the existing DSP math is not altered.
+     */
+    _buildTrackConfig(track, globalConfig) {
+        const cfg = { ...(globalConfig || {}) };
+        const mm = track.mappingModules || {};
+
+        const pm = mm.pitch;
+        if (pm) {
+            // The track module is the source of truth for the on/off state (Column 2 no longer
+            // writes the legacy global pitch slice)
+            if (pm.enabled !== undefined) cfg.mapPitch = Boolean(pm.enabled);
+            if (pm.scale !== undefined) cfg.scale = pm.scale;
+            if (pm.depth !== undefined) cfg.pitchDepth = Number(pm.depth);
+            if (pm.snap !== undefined) cfg.pitchSnap = Number(pm.snap);
+            if (pm.glide !== undefined) cfg.pitchGlide = Number(pm.glide);
+            // register is in octaves (2^register); coarse (semitones) + fine (cents) detune on top
+            const baseRegister = pm.register !== undefined ? Number(pm.register) : Number(cfg.pitchRegister || 0);
+            const detuneSemis = Number(pm.coarse || 0) + (Number(pm.fine || 0) / 100);
+            cfg.pitchRegister = baseRegister + (detuneSemis / 12);
+        }
+
+        const dm = mm.density;
+        if (dm) {
+            if (dm.enabled !== undefined) cfg.mapDensity = Boolean(dm.enabled);
+            if (dm.depth !== undefined) cfg.denseDepth = Number(dm.depth);
+            if (dm.grid !== undefined) cfg.denseGrid = Number(dm.grid);
+            if (dm.gate !== undefined) cfg.denseGate = Number(dm.gate);
+            if (dm.thresh !== undefined) cfg.denseThresh = Number(dm.thresh);
+        }
+
+        // Dynamics (velocity): the track module replaces the dead legacy global velocity slice
+        const vm = mm.velocity;
+        if (vm) {
+            cfg.mapVelocity = vm.enabled !== false;
+            cfg.velTopology = ['saturation', 'transient', 'expander'].includes(vm.mode) ? vm.mode : 'expander';
+            cfg.velDepth = Number(vm.depth ?? 100);
+            cfg.velFloor = Number(vm.floor ?? 0);
+            cfg.velCurve = Number(vm.curve ?? 0);
+            cfg.velSmooth = Number(vm.smooth ?? 0);
+        }
+
+        // Filter: module cutoff / resonance(Q) / depth / mode drive the in-render SVF
+        const fm = mm.filter;
+        if (fm) {
+            cfg.mapFilter = fm.enabled !== false;
+            cfg.filtType = ['lowpass', 'bandpass', 'highpass'].includes(fm.mode) ? fm.mode : 'lowpass';
+            cfg.filtCutoff = Number(fm.cutoff ?? 2500);
+            cfg.filtRes = Number(fm.resonance ?? 1.5) * 10; // renderer divides by 10 -> Q
+            cfg.filtDepth = Number(fm.depth ?? 50);
+        }
+
+        // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
+        const om = mm.overdrive;
+        if (om) {
+            cfg.enableOverdrive = Boolean(om.enabled);
+            cfg.overdriveMode = om.mode || 'silicon';
+            cfg.overdriveDrive = Number(om.drive ?? 0);
+            cfg.overdriveTone = Number(om.tone ?? 800);
+            cfg.overdriveWarmth = Number(om.warmth ?? 5) / 100;
+            cfg.overdriveMix = Number(om.mix ?? 50);
+        }
+
+        // Stereo field: trajectory mode + depth are rendered into the PCM. The static offset is applied
+        // live on the channel strip (and by the export mixer), so it is excluded here to avoid doubling.
+        const sm = mm.pan;
+        if (sm) {
+            cfg.mapPan = sm.enabled !== false;
+            cfg.panDepth = Number(sm.depth ?? 100);
+            cfg.panMode = ['data', 'transit', 'orbit'].includes(sm.mode) ? sm.mode : 'data';
+            cfg.panOffset = 0;
+        }
+
+        const rm = mm.reverb;
+        if (rm) {
+            cfg.enableReverb = Boolean(rm.enabled);
+            cfg.reverbMode = rm.mode || 'freeverb';
+            cfg.reverbPreset = rm.preset || 'station';
+            cfg.reverbDecay = Number(rm.decay) || 2.0;
+            cfg.reverbDamp = Number(rm.damping || rm.damp) || 6000;
+            cfg.reverbWet = Math.max(0, Math.min(100, Number(rm.mix ?? 30))) / 100;
+            cfg.irPreDelay = Number(rm.preDelay) || 0;
+        }
+
+        return cfg;
+    }
+
+    /**
+     * Synthesizes one track's telemetry (selected by track.dataType) into a stereo AudioBuffer.
+     * Pitch (scale / register / depth) and density modules are resolved via _buildTrackConfig and
+     * fed to the unchanged frequency / timing / trigger math in _renderTrackPCM.
+     */
+    async generateTrackBuffer(track, globalConfig) {
+        this.initAudioContext();
+        this._compositeDirty = true;
+        const cfg = this._buildTrackConfig(track, globalConfig);
+        const st = this._getRenderState(track.id);
+        st.currentDataType = track.dataType || this.currentDataType;
+
+        await this._renderTrackPCM(st, cfg);
+
+        const buffer = this.audioCtx.createBuffer(2, st.audioDataSize, 44100);
+        buffer.getChannelData(0).set(st.audioDataL);
+        buffer.getChannelData(1).set(st.audioDataR);
+        return buffer;
+    }
+
+    /**
+     * Renders every track in parallel and stores each AudioBuffer on its channel strip.
+     * Accepts an array of tracks, a single track object, or (legacy) a dataType string.
+     * globalConfig.selectedTrackId (optional) picks the track mirrored into the legacy
+     * audioData / audioDataL / audioDataR / telemetryData fields used by the visualizer and exporters.
+     */
+    async generateCosmicData(tracks, globalConfig) {
+        let list;
+        if (Array.isArray(tracks)) {
+            list = tracks;
+        } else if (tracks && typeof tracks === 'object') {
+            list = [tracks];
+        } else {
+            list = [{ id: '__legacy__', dataType: tracks || this.currentDataType, mixer: {}, mappingModules: {} }];
+        }
+        this.initAudioContext();
+
+        // Retire strips / render state of removed tracks
+        const liveIds = new Set(list.map((t) => t.id));
+        for (const [id, voice] of this.trackVoices) {
+            if (!liveIds.has(id)) {
+                this._disposeVoice(voice);
+                this.trackVoices.delete(id);
+            }
+        }
+        for (const id of [...this._renderStates.keys()]) {
+            if (!liveIds.has(id)) this._renderStates.delete(id);
+        }
+
+        const buffers = await Promise.all(list.map((t) => this.generateTrackBuffer(t, globalConfig)));
+
+        list.forEach((track, idx) => {
+            const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
+            const fresh = buffers[idx];
+            if (voice.buffer && voice.buffer.length === fresh.length) {
+                // Same length: overwrite in place so a playing source hot-swaps without a restart
+                voice.buffer.copyToChannel(fresh.getChannelData(0), 0);
+                voice.buffer.copyToChannel(fresh.getChannelData(1), 1);
+            } else {
+                voice.buffer = fresh;
+            }
+            this._syncVoiceFromTrack(voice, track);
+        });
+        this._refreshVoiceGains();
+        this.waveformVersion++;
+        this.activeTracks = list;
+
+        // Mirror the primary track into the legacy single-track fields
+        const primary = list.find((t) => t.id === (globalConfig && globalConfig.selectedTrackId)) || list[0];
+        const pst = primary ? this._renderStates.get(primary.id) : null;
+        if (pst) {
+            this.currentDataType = pst.currentDataType;
+            this.audioData = pst.audioData;
+            this.audioDataL = pst.audioDataL;
+            this.audioDataR = pst.audioDataR;
+            this.telemetryData = pst.telemetryData;
+        }
+    }
+
+    /**
+     * Re-renders a single track (pitch / density / reverb / dataset changes) and swaps the fresh
+     * buffer into that track's channel strip, leaving every other track's buffer untouched.
+     * Same-length buffers are overwritten in place so a playing source hot-swaps without a restart.
+     * Requires audioDataSize to already be set for the current tempo / bar count.
+     */
+    async regenerateTrackBuffer(track, globalConfig) {
+        this.initAudioContext();
+        const fresh = await this.generateTrackBuffer(track, globalConfig);
+
+        const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
+        if (voice.buffer && voice.buffer.length === fresh.length) {
+            voice.buffer.copyToChannel(fresh.getChannelData(0), 0);
+            voice.buffer.copyToChannel(fresh.getChannelData(1), 1);
+        } else {
+            voice.buffer = fresh;
+        }
+        this._syncVoiceFromTrack(voice, track);
+        this._refreshVoiceGains();
+        this.waveformVersion++;
+
+        // Keep the legacy single-track mirror (visualizer / exporters) current for the selected track
+        if (globalConfig && track.id === globalConfig.selectedTrackId) {
+            const st = this._renderStates.get(track.id);
+            if (st) {
+                this.currentDataType = st.currentDataType;
+                this.audioData = st.audioData;
+                this.audioDataL = st.audioDataL;
+                this.audioDataR = st.audioDataR;
+                this.telemetryData = st.telemetryData;
+            }
+        }
+    }
+
+    /**
+     * Re-points the legacy single-track mirror (visualizer / exporters) at an already rendered track.
+     * No synthesis: used when the selected track changes.
+     */
+    mirrorSelectedTrack(trackId) {
+        const st = this._renderStates.get(trackId);
+        if (!st || !st.audioDataL) return false;
+        this.currentDataType = st.currentDataType;
+        this.audioData = st.audioData;
+        this.audioDataL = st.audioDataL;
+        this.audioDataR = st.audioDataR;
+        this.telemetryData = st.telemetryData;
+        this.waveformVersion++;
+        return true;
+    }
+
+    /* === [MODULE: PER-TRACK PCM GENERATION] END === */
+
+    /**
+     * Core per-track PCM renderer (formerly the body of generateCosmicData).
+     * All mutable DSP state lives on the per-track render state object st, so several
+     * tracks can be rendered concurrently without sharing buffers.
+     */
+    async _renderTrackPCM(st, config) {
+        const audioDataSize = st.audioDataSize;
+        const totalBars = st.totalBars;
+        const dspState = st.dspState;
 
         if (config) {
-            this.reverbState.enable = config.enableReverb;
-            this.reverbState.mode = config.reverbMode || 'freeverb';
-            this.reverbState.decaySec = config.reverbDecay;
-            this.reverbState.dampHz = config.reverbDamp;
-            this.reverbState.wetRatio = config.reverbWet;
-            this.reverbState.irPreDelay = config.irPreDelay || 0;
-            this.reverbState.irEngine = config.irEngineInstance || null;
+            st.reverbState.enable = config.enableReverb;
+            st.reverbState.mode = config.reverbMode || 'freeverb';
+            st.reverbState.preset = config.reverbPreset || 'station';
+            st.reverbState.decaySec = config.reverbDecay;
+            st.reverbState.dampHz = config.reverbDamp;
+            st.reverbState.wetRatio = config.reverbWet;
+            st.reverbState.irPreDelay = config.irPreDelay || 0;
+            st.reverbState.irEngine = config.irEngineInstance || null;
         }
 
-        if (this.telemetryData.length !== audioDataSize) {
-            this.telemetryData = new Float32Array(audioDataSize);
-        }
-        const telemetryData = this.telemetryData;
-        const audioData = this.audioData;
+        const telemetryData = st.telemetryData;
+        const audioData = st.audioData;
 
         let prngSeed = 1337;
         function seededRandom() {
@@ -269,7 +1019,7 @@ export class SynthEngine {
             return lastSlewEnv;
         }
         
-        if (this.currentDataType === 'sdo-quiet') {
+        if (st.currentDataType === 'sdo-quiet') {
             let walk = 0; 
             let p1 = 0, p2 = 0, p3 = 0;
             const tonicBase = tonicFreq * 0.25 * octMultiplier;
@@ -298,7 +1048,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         } 
-        else if (this.currentDataType === 'sdo-flare') {
+        else if (st.currentDataType === 'sdo-flare') {
             let lastOut = 0, p1 = 0;
             const tonicSub = tonicFreq * 0.125 * octMultiplier;
             const s1 = {val: tonicSub}, sVel = {val: 0};
@@ -327,7 +1077,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         } 
-        else if (this.currentDataType === 'sdo-cme') {
+        else if (st.currentDataType === 'sdo-cme') {
             let p1 = 0, p2 = 0;
             const tonicSub = tonicFreq * 0.125 * octMultiplier;
             const s1 = {val: tonicSub}, s2 = {val: tonicSub * modalFifthRatio}, sVel = {val: 0};
@@ -353,8 +1103,8 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'pulsar-vela' || this.currentDataType === 'pulsar-crab') {
-            const hz = this.currentDataType === 'pulsar-vela' ? 11 : 30;
+        else if (st.currentDataType === 'pulsar-vela' || st.currentDataType === 'pulsar-crab') {
+            const hz = st.currentDataType === 'pulsar-vela' ? 11 : 30;
             const interval = Math.floor(44100 / hz);
             let p1 = 0, p2 = 0;
             const tonicLow = tonicFreq * 0.25 * octMultiplier;
@@ -369,7 +1119,7 @@ export class SynthEngine {
                 dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
 
                 const pos = i % interval;
-                const baseEnv = Math.max(0, 1 - (pos / (this.currentDataType === 'pulsar-vela' ? 1500 : 800)));
+                const baseEnv = Math.max(0, 1 - (pos / (st.currentDataType === 'pulsar-vela' ? 1500 : 800)));
                 const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
                 
                 p1 += (processFreq(tonicLow + (rawEnv * 120 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
@@ -380,7 +1130,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         } 
-        else if (this.currentDataType === 'magnetar-sgr') {
+        else if (st.currentDataType === 'magnetar-sgr') {
             let p1 = 0, p2 = 0;
             const qpoFundamental = tonicFreq * 0.5 * octMultiplier;
             const s1 = {val: qpoFundamental}, s2 = {val: qpoFundamental * 2.5}, sVel = {val: 0};
@@ -406,9 +1156,258 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         } 
-        else if (this.currentDataType.startsWith('ligo')) {
+        else if (st.currentDataType === 'solar-parker') {
+            let step = 0;
+            let p1 = 0, p2 = 0;
+            const tonicBase = tonicFreq * 0.5 * octMultiplier;
+            const s1 = {val: tonicBase}, s2 = {val: tonicBase * 2};
+            const sVel = {val: 0};
+            const stepInterval = Math.floor(audioDataSize / 16);
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                if (i % stepInterval === 0 && seededRandom() > 0.4) {
+                    step = (seededRandom() > 0.5 ? 1 : -1) * (0.3 + seededRandom() * 0.7);
+                }
+                const flutter = (seededRandom() * 2 - 1) * 0.08;
+                const baseEnv = Math.max(0, Math.min(1, 0.5 + 0.5 * step + flutter));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                p1 += (processFreq(tonicBase + (step * 80 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+                p2 += (processFreq((tonicBase * 1.5) + (step * 120 * dspState.pitchDepth * octMultiplier), s2) / 44100) * Math.PI * 2;
+
+                const tone = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.3) + flutter;
+                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'pulsar-grs1915') {
+            let p1 = 0, pSub = 0;
+            const tonicSub = tonicFreq * 0.25 * octMultiplier;
+            const s1 = {val: tonicSub}, sSub = {val: tonicSub * 0.5};
+            const sVel = {val: 0};
+            const cycleLen = Math.floor(audioDataSize / 2);
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                const phase = (i % cycleLen) / cycleLen;
+                const b1 = Math.exp(-Math.pow((phase - 0.15) * 18, 2));
+                const b2 = 0.6 * Math.exp(-Math.pow((phase - 0.35) * 14, 2));
+                const quench = 0.2 * (1 - Math.exp(-Math.pow((phase - 0.55) * 8, 2)));
+                const baseEnv = Math.max(0, Math.min(1.0, (b1 + b2) * 1.1 + quench));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                const pitchKick = (b1 * 120 + b2 * 60) * dspState.pitchDepth * octMultiplier;
+                p1 += (processFreq(tonicSub + pitchKick, s1) / 44100) * Math.PI * 2;
+                pSub += (processFreq(tonicSub * 0.5 + pitchKick * 0.5, sSub) / 44100) * Math.PI * 2;
+
+                const tone = (Math.sin(p1) * 0.7) + (Math.sin(pSub) * 0.5);
+                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'ligo-gw190412') {
+            let pFund = 0, pHarm = 0;
+            const tonicBase = tonicFreq * 0.25 * octMultiplier;
+            const s1 = {val: tonicBase}, s2 = {val: tonicBase * 1.5};
+            const sVel = {val: 0};
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                const t = i / audioDataSize;
+                const chirpMod = Math.pow(t, 2.5);
+                const envCut = (1 - 0.5 * (1 + Math.tanh((t - 0.92) * 50)));
+                const baseEnv = Math.min(1.0, Math.exp(2.2 * t) / Math.exp(2.2) * envCut);
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                const fFund = tonicBase + (chirpMod * 400 * dspState.pitchDepth * octMultiplier);
+                pFund += (processFreq(fFund, s1) / 44100) * Math.PI * 2;
+                pHarm += (processFreq(fFund * 1.5, s2) / 44100) * Math.PI * 2;
+
+                const tone = (Math.sin(pFund) * 0.65) + (Math.sin(pHarm) * 0.35);
+                const amp = tone * baseEnv * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'ligo-gw190521') {
+            let pSub = 0;
+            const tonicSub = tonicFreq * 0.125 * octMultiplier;
+            const s1 = {val: tonicSub};
+            const sVel = {val: 0};
+            const impactIdx = Math.floor(audioDataSize * 0.35);
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                let env = 0;
+                if (i < impactIdx) {
+                    const tIn = i / impactIdx;
+                    env = Math.pow(tIn, 4);
+                } else {
+                    const tOut = (i - impactIdx) / (audioDataSize * 0.25);
+                    env = Math.exp(-tOut * 4);
+                }
+                const baseEnv = Math.max(0, Math.min(1.0, env));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                const f = tonicSub + (baseEnv * 45 * dspState.pitchDepth * octMultiplier);
+                pSub += (processFreq(f, s1) / 44100) * Math.PI * 2;
+
+                const rawSine = Math.sin(pSub);
+                const saturated = Math.tanh(rawSine * 1.8);
+                const amp = saturated * baseEnv * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'exo-hd189733b') {
+            let p1 = 0, windFilter = 0;
+            const tonicBase = tonicFreq * 0.5 * octMultiplier;
+            const s1 = {val: tonicBase};
+            const sVel = {val: 0};
+            const transitCenter = Math.floor(audioDataSize * 0.5);
+            const transitWidth = Math.floor(audioDataSize * 0.18);
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                const dist = Math.abs(i - transitCenter);
+                let dip = 0;
+                if (dist < transitWidth) {
+                    dip = 0.55 * Math.cos((dist / transitWidth) * (Math.PI / 2));
+                }
+                const windNoise = (seededRandom() * 2 - 1) * 0.25;
+                const baseEnv = Math.max(0, Math.min(1.0, 0.85 - dip + windNoise));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                const doppler = Math.sin((i / audioDataSize) * Math.PI * 4) * 35;
+                p1 += (processFreq(tonicBase + (doppler * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+
+                windFilter += (windNoise - windFilter) * 0.08;
+                const tone = (Math.sin(p1) * 0.5) + (windFilter * 1.2);
+                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'plasma-juno') {
+            let p1 = 0, p2 = 0;
+            const tonicHigh = tonicFreq * 2.0 * octMultiplier;
+            const s1 = {val: tonicHigh}, s2 = {val: tonicHigh * 1.33};
+            const sVel = {val: 0};
+            const burstPeriod = Math.floor(audioDataSize / 4);
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                const burstPhase = (i % burstPeriod) / burstPeriod;
+                const chirpRise = Math.pow(burstPhase, 1.8);
+                const burstEnv = Math.sin(burstPhase * Math.PI);
+                const baseEnv = Math.max(0, Math.min(1.0, burstEnv * 0.9 + 0.1));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                const fWhistle = tonicHigh + (chirpRise * 480 * dspState.pitchDepth * octMultiplier);
+                p1 += (processFreq(fWhistle, s1) / 44100) * Math.PI * 2;
+                p2 += (processFreq(fWhistle * 1.33, s2) / 44100) * Math.PI * 2;
+
+                const tone = (Math.sin(p1) * 0.65 + Math.sin(p2) * 0.35) * burstEnv;
+                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'plasma-cassini') {
+            let p1 = 0, crackleDecay = 0;
+            const tonicBase = tonicFreq * 0.5 * octMultiplier;
+            const s1 = {val: tonicBase};
+            const sVel = {val: 0};
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                if (seededRandom() > 0.985) {
+                    crackleDecay = (seededRandom() > 0.5 ? 1 : -1) * (0.6 + seededRandom() * 0.8);
+                } else {
+                    crackleDecay *= 0.88;
+                }
+                const hiss = (seededRandom() * 2 - 1) * 0.12;
+                const baseEnv = Math.max(0, Math.min(1.0, Math.abs(crackleDecay) + 0.15));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                p1 += (processFreq(tonicBase + (crackleDecay * 180 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
+
+                const tone = (Math.sin(p1) * 0.25) + crackleDecay + hiss;
+                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType === 'transient-kic') {
+            let p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+            const tonicBase = tonicFreq * octMultiplier;
+            const s1 = {val: tonicBase}, s2 = {val: tonicBase * 1.333}, s3 = {val: tonicBase * 1.5}, s4 = {val: tonicBase * 2.0};
+            const sVel = {val: 0};
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                const t = (i / audioDataSize) * Math.PI * 4;
+                const waveBeats = 0.5 + 0.25 * Math.sin(t) + 0.25 * Math.cos(t * 1.618);
+                const baseEnv = Math.max(0, Math.min(1.0, waveBeats));
+                const rawEnv = (telemetryData[i] = processSlew(processInvert(baseEnv)));
+
+                p1 += (processFreq(tonicBase, s1) / 44100) * Math.PI * 2;
+                p2 += (processFreq(tonicBase * 1.333, s2) / 44100) * Math.PI * 2;
+                p3 += (processFreq(tonicBase * 1.500, s3) / 44100) * Math.PI * 2;
+                p4 += (processFreq(tonicBase * 2.000, s4) / 44100) * Math.PI * 2;
+
+                const bellChime = (Math.sin(p1) * 0.45) + (Math.sin(p2) * 0.25) + (Math.sin(p3) * 0.20) + (Math.sin(p4) * 0.10);
+                const amp = bellChime * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
+                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
+            }
+        }
+
+        else if (st.currentDataType.startsWith('ligo')) {
             let phase = 0;
-            const topFreq = this.currentDataType === 'ligo-chirp' ? 400 : 800; 
+            const topFreq = st.currentDataType === 'ligo-chirp' ? 400 : 800; 
             const baseF = tonicFreq * 0.125 * octMultiplier;
             const s1 = {val: baseF}, sVel = {val: 0};
 
@@ -431,7 +1430,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         } 
-        else if (this.currentDataType === 'exo-trappist') {
+        else if (st.currentDataType === 'exo-trappist') {
             let p1 = 0, p2 = 0, p3 = 0;
             const rootChord = tonicFreq * 0.5 * octMultiplier;
             const s1 = {val: rootChord}, s2 = {val: rootChord * modalThirdRatio}, s3 = {val: rootChord * modalFifthRatio}, sVel = {val: 1};
@@ -464,7 +1463,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'exo-kepler') {
+        else if (st.currentDataType === 'exo-kepler') {
             let p1 = 0, p2 = 0;
             const tonicKepler = tonicFreq * octMultiplier;
             const s1 = {val: tonicKepler}, s2 = {val: tonicKepler * modalThirdRatio}, sVel = {val: 1};
@@ -499,7 +1498,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'exo-wasp') {
+        else if (st.currentDataType === 'exo-wasp') {
             let p1 = 0, p2 = 0;
             const tonicWasp = tonicFreq * 0.5 * octMultiplier;
             const s1 = {val: tonicWasp}, s2 = {val: tonicWasp * modalFifthRatio}, sVel = {val: 1};
@@ -527,7 +1526,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'cmb-planck') {
+        else if (st.currentDataType === 'cmb-planck') {
             let p1 = 0, p2 = 0, p3 = 0;
             const tonicCMB = tonicFreq * 0.5 * octMultiplier;
             const s1 = {val: tonicCMB}, s2 = {val: tonicCMB * 2.5}, s3 = {val: tonicCMB * 3.6}, sVel = {val: 0};
@@ -553,7 +1552,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'voyager-plasma') {
+        else if (st.currentDataType === 'voyager-plasma') {
             let p1 = 0, p2 = 0;
             const tonicPlasma = tonicFreq * octMultiplier;
             const s1 = {val: tonicPlasma}, s2 = {val: tonicPlasma * 1.5}, sVel = {val: 0};
@@ -579,7 +1578,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'smbh-perseus') {
+        else if (st.currentDataType === 'smbh-perseus') {
             let p1 = 0, p2 = 0;
             const subDrone = tonicFreq * 0.0625 * octMultiplier;
             const s1 = {val: subDrone}, s2 = {val: subDrone * 2.0}, sVel = {val: 0};
@@ -604,7 +1603,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'frb-repeater') {
+        else if (st.currentDataType === 'frb-repeater') {
             let p1 = 0;
             const tonicFRB = tonicFreq * octMultiplier;
             const s1 = {val: tonicFRB}, sVel = {val: 0};
@@ -631,7 +1630,7 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (this.currentDataType === 'quasar-3c273') {
+        else if (st.currentDataType === 'quasar-3c273') {
             let p1 = 0, p2 = 0;
             const tonicQuasar = tonicFreq * 0.5 * octMultiplier;
             const s1 = {val: tonicQuasar}, s2 = {val: tonicQuasar * modalFifthRatio}, sVel = {val: 0};
@@ -667,39 +1666,40 @@ export class SynthEngine {
 
         applyOverdrive(audioData, audioDataSize, config);
 
-        this.applyStereoPan(config);
+        this.applyStereoPan(st, config);
 
         // Render Reverb Engine (Dual Mode: Freeverb or OpenAIR IR Convolution)
-        if (this.reverbState.enable && this.reverbState.wetRatio > 0.001) {
-            if (this.reverbState.mode === 'ir' && this.reverbState.irEngine && this.reverbState.irEngine.isLoaded) {
-                await this.reverbState.irEngine.renderConvolution(
-                    this.audioDataL,
-                    this.audioDataR,
-                    this.audioDataSize,
-                    this.reverbState.irPreDelay,
-                    this.reverbState.wetRatio
+        if (st.reverbState.enable && st.reverbState.wetRatio > 0.001) {
+            if ((st.reverbState.mode === 'ir' || st.reverbState.mode === 'conv') && st.reverbState.irEngine && st.reverbState.irEngine.isLoaded) {
+                await st.reverbState.irEngine.renderConvolution(
+                    st.audioDataL,
+                    st.audioDataR,
+                    st.audioDataSize,
+                    st.reverbState.irPreDelay,
+                    st.reverbState.wetRatio
                 );
             } else {
                 applyReverb(
-                    this.audioDataL, this.audioDataR, this.audioDataSize,
-                    this.reverbState.enable, this.reverbState.decaySec,
-                    this.reverbState.dampHz, this.reverbState.wetRatio
+                    st.audioDataL, st.audioDataR, st.audioDataSize,
+                    st.reverbState.enable, st.reverbState.decaySec,
+                    st.reverbState.dampHz, st.reverbState.wetRatio,
+                    st.reverbState.preset
                 );
             }
         }
 
         // Phrase Tail Wrapping for Seamless Loop
-        const M = Math.min(1024, Math.floor(this.audioDataSize / 4));
+        const M = Math.min(1024, Math.floor(st.audioDataSize / 4));
         const headL = new Float32Array(M);
         const headR = new Float32Array(M);
         const tailL = new Float32Array(M);
         const tailR = new Float32Array(M);
 
         for (let i = 0; i < M; i++) {
-            headL[i] = this.audioDataL[i];
-            headR[i] = this.audioDataR[i];
-            tailL[i] = this.audioDataL[this.audioDataSize - M + i];
-            tailR[i] = this.audioDataR[this.audioDataSize - M + i];
+            headL[i] = st.audioDataL[i];
+            headR[i] = st.audioDataR[i];
+            tailL[i] = st.audioDataL[st.audioDataSize - M + i];
+            tailR[i] = st.audioDataR[st.audioDataSize - M + i];
         }
 
         for (let i = 0; i < M; i++) {
@@ -707,29 +1707,29 @@ export class SynthEngine {
             const wIn = Math.sin(0.5 * Math.PI * a);
             const wOut = Math.cos(0.5 * Math.PI * a);
 
-            this.audioDataL[i] = headL[i] * wIn + tailL[i] * wOut;
-            this.audioDataR[i] = headR[i] * wIn + tailR[i] * wOut;
+            st.audioDataL[i] = headL[i] * wIn + tailL[i] * wOut;
+            st.audioDataR[i] = headR[i] * wIn + tailR[i] * wOut;
         }
 
-        const startValL = this.audioDataL[0];
-        const startValR = this.audioDataR[0];
+        const startValL = st.audioDataL[0];
+        const startValR = st.audioDataR[0];
 
         for (let i = 0; i < M; i++) {
             const a = i / M;
             const wIn = Math.sin(0.5 * Math.PI * a);
             const wOut = Math.cos(0.5 * Math.PI * a);
 
-            const tailIdx = this.audioDataSize - M + i;
-            this.audioDataL[tailIdx] = tailL[i] * wOut + startValL * wIn;
-            this.audioDataR[tailIdx] = tailR[i] * wOut + startValR * wIn;
+            const tailIdx = st.audioDataSize - M + i;
+            st.audioDataL[tailIdx] = tailL[i] * wOut + startValL * wIn;
+            st.audioDataR[tailIdx] = tailR[i] * wOut + startValR * wIn;
         }
     }
 
-    applyStereoPan(config) {
-        if (this.audioDataL.length !== this.audioDataSize) {
-            this.audioDataL = new Float32Array(this.audioDataSize);
-            this.audioDataR = new Float32Array(this.audioDataSize);
-        this.telemetryData = new Float32Array(this.audioDataSize);
+    applyStereoPan(st, config) {
+        if (st.audioDataL.length !== st.audioDataSize) {
+            st.audioDataL = new Float32Array(st.audioDataSize);
+            st.audioDataR = new Float32Array(st.audioDataSize);
+        st.telemetryData = new Float32Array(st.audioDataSize);
         }
 
         const isPanMapped = config ? config.mapPan : true;
@@ -741,36 +1741,36 @@ export class SynthEngine {
         const targetCrossoverHz = config ? config.monoBass : 140;
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
-        for (let i = 0; i < this.audioDataSize; i++) {
-            this.dspState.panDepth += (targetPanDepth - this.dspState.panDepth) * paramSlewAlpha;
-            this.dspState.panOffset += (targetPanOffset - this.dspState.panOffset) * paramSlewAlpha;
+        for (let i = 0; i < st.audioDataSize; i++) {
+            st.dspState.panDepth += (targetPanDepth - st.dspState.panDepth) * paramSlewAlpha;
+            st.dspState.panOffset += (targetPanOffset - st.dspState.panOffset) * paramSlewAlpha;
 
-            const monoSample = this.audioData[i];
+            const monoSample = st.audioData[i];
             let mod = 0;
 
             if (isPanMapped) {
-                const t = i / this.audioDataSize;
+                const t = i / st.audioDataSize;
                 if (mode === 'transit') mod = (t * 2) - 1;
-                else if (mode === 'orbit') mod = Math.sin(2 * Math.PI * t * this.totalBars);
+                else if (mode === 'orbit') mod = Math.sin(2 * Math.PI * t * st.totalBars);
                 else if (mode === 'data') mod = (Math.abs(monoSample) * 2) - 1;
             }
 
-            const panPos = Math.max(-1.0, Math.min(1.0, this.dspState.panOffset + (mod * this.dspState.panDepth)));
+            const panPos = Math.max(-1.0, Math.min(1.0, st.dspState.panOffset + (mod * st.dspState.panDepth)));
             const angle = (panPos + 1.0) * (Math.PI / 4);
-            this.audioDataL[i] = monoSample * Math.cos(angle);
-            this.audioDataR[i] = monoSample * Math.sin(angle);
+            st.audioDataL[i] = monoSample * Math.cos(angle);
+            st.audioDataR[i] = monoSample * Math.sin(angle);
         }
 
         let lowL = 0, lowR = 0;
-        for (let i = 0; i < this.audioDataSize; i++) {
-            this.dspState.stereoWidth += (targetWidthRatio - this.dspState.stereoWidth) * paramSlewAlpha;
-            this.dspState.monoBass += (targetCrossoverHz - this.dspState.monoBass) * paramSlewAlpha;
+        for (let i = 0; i < st.audioDataSize; i++) {
+            st.dspState.stereoWidth += (targetWidthRatio - st.dspState.stereoWidth) * paramSlewAlpha;
+            st.dspState.monoBass += (targetCrossoverHz - st.dspState.monoBass) * paramSlewAlpha;
 
-            let l = this.audioDataL[i];
-            let r = this.audioDataR[i];
+            let l = st.audioDataL[i];
+            let r = st.audioDataR[i];
 
-            if (this.dspState.monoBass > 0) {
-                const alpha = (1 - Math.exp(-2 * Math.PI * this.dspState.monoBass / 44100));
+            if (st.dspState.monoBass > 0) {
+                const alpha = (1 - Math.exp(-2 * Math.PI * st.dspState.monoBass / 44100));
                 lowL += alpha * (l - lowL);
                 lowR += alpha * (r - lowR);
 
@@ -781,10 +1781,10 @@ export class SynthEngine {
 
             const mid = 0.5 * (l + r);
             const side = 0.5 * (l - r);
-            const expandedSide = side * this.dspState.stereoWidth;
+            const expandedSide = side * st.dspState.stereoWidth;
 
-            this.audioDataL[i] = mid + expandedSide;
-            this.audioDataR[i] = mid - expandedSide;
+            st.audioDataL[i] = mid + expandedSide;
+            st.audioDataR[i] = mid - expandedSide;
         }
 
         // Global Anti-Alias & Highpass Filtering
@@ -803,9 +1803,9 @@ export class SynthEngine {
         const a2L = gL * a1L;
         const a3L = gL * a2L;
 
-        for (let i = 0; i < this.audioDataSize; i++) {
-            let l = this.audioDataL[i];
-            let r = this.audioDataR[i];
+        for (let i = 0; i < st.audioDataSize; i++) {
+            let l = st.audioDataL[i];
+            let r = st.audioDataR[i];
 
             const v3HL = l - hpfS2L;
             const v1HL = a1H * hpfS1L + a2H * v3HL;
@@ -835,8 +1835,8 @@ export class SynthEngine {
             lpfS2R = 2.0 * v2LR - lpfS2R;
             r = v2LR;
 
-            this.audioDataL[i] = Math.max(-1.0, Math.min(1.0, l));
-            this.audioDataR[i] = Math.max(-1.0, Math.min(1.0, r));
+            st.audioDataL[i] = Math.max(-1.0, Math.min(1.0, l));
+            st.audioDataR[i] = Math.max(-1.0, Math.min(1.0, r));
         }
     }
 
@@ -847,46 +1847,76 @@ export class SynthEngine {
         }
     }
 
-    start() {
+    /* === [MODULE: MULTI-VOICE SYNCHRONIZED PLAYBACK] START === */
+
+    /** Mute / solo aware list of tracks that should currently sound. */
+    _getPlayableTracks(tracks) {
+        const hasSolo = tracks.some((t) => this._isTrackSolo(t));
+        return tracks.filter((t) => !this._isTrackMuted(t) && (!hasSolo || this._isTrackSolo(t)));
+    }
+
+    /**
+     * Starts every playable track on its own looping AudioBufferSourceNode, all scheduled at one
+     * shared AudioContext time so the voices stay sample-aligned.
+     * @param {Array|Object} [tracks] defaults to the track list of the last generateCosmicData() call.
+     */
+    start(tracks) {
         this.initAudioContext();
-        if (this.isPlaying && this.sourceNode && this.activeAudioBuffer && this.activeAudioBuffer.length === this.audioDataSize) {
-            this.activeAudioBuffer.getChannelData(0).set(this.audioDataL);
-            this.activeAudioBuffer.getChannelData(1).set(this.audioDataR);
-            return;
+        this._compositeDirty = true;
+
+        let list = Array.isArray(tracks) ? tracks : (tracks ? [tracks] : this.activeTracks);
+        if (!list || list.length === 0) {
+            // Nothing registered yet: fall back to whichever strips already hold a buffer
+            list = [...this.trackVoices.values()].map((v) => ({
+                id: v.trackId,
+                mixer: { volume: v.mixer.volume * 100, mute: v.mixer.mute, solo: v.mixer.solo }
+            }));
         }
+        this.activeTracks = list;
+        this.syncMixer(list);
 
-        if (this.sourceNode) {
-            try { this.sourceNode.stop(); } catch(e) {}
-            this.sourceNode = null;
+        const playable = this._getPlayableTracks(list)
+            .map((t) => this.trackVoices.get(t.id))
+            .filter((v) => v && v.buffer);
+
+        // Already playing exactly this voice set with the current buffers: gains were refreshed above
+        // and same-length buffers were rewritten in place, so the loop hot-swaps without a restart.
+        if (this.isPlaying) {
+            const running = [...this.trackVoices.values()].filter((v) => v.sourceNode);
+            const sameSet = running.length === playable.length
+                && playable.every((v) => v.sourceNode && v.sourceNode.buffer === v.buffer);
+            if (sameSet) return;
         }
-
-        this.activeAudioBuffer = this.audioCtx.createBuffer(2, this.audioDataSize, 44100);
-        this.activeAudioBuffer.getChannelData(0).set(this.audioDataL);
-        this.activeAudioBuffer.getChannelData(1).set(this.audioDataR);
-
-        this.sourceNode = this.audioCtx.createBufferSource();
-        this.sourceNode.buffer = this.activeAudioBuffer;
-        this.sourceNode.loop = true;
 
         this.masterGainNode.gain.setValueAtTime(0.2 * this.masterVolVal, this.audioCtx.currentTime);
 
-        if (this.enableEQ && this.eqNodes.length > 0) {
-            this.sourceNode.connect(this.eqNodes[0]);
-        } else {
-            this.sourceNode.connect(this.masterGainNode);
-        }
+        // Tear down any running sources before re-triggering
+        for (const voice of this.trackVoices.values()) this._stopVoiceSource(voice);
 
-        this.playStartTime = this.audioCtx.currentTime;
-        this.sourceNode.start();
+        // One shared start time keeps all voices phase-locked
+        const startTime = this.audioCtx.currentTime + 0.05;
+
+        playable.forEach((voice) => {
+            const sourceNode = this.audioCtx.createBufferSource();
+            sourceNode.buffer = voice.buffer;
+            sourceNode.loop = true;
+            sourceNode.connect(voice.inputNode);
+            sourceNode.start(startTime);
+            voice.sourceNode = sourceNode;
+        });
+
+        this.activeAudioBuffer = playable.length > 0 ? playable[0].buffer : null;
+        this.playStartTime = startTime;
+        // Transport flag stays true even if every track is muted/empty, so unmuting re-triggers voices
         this.isPlaying = true;
     }
 
     stop() {
-        this.isPlaying = false;
-        if (this.sourceNode) {
-            try { this.sourceNode.stop(); } catch(e) {}
-            this.sourceNode = null;
-        }
+        for (const voice of this.trackVoices.values()) this._stopVoiceSource(voice);
+        this.sourceNode = null;
         this.activeAudioBuffer = null;
+        this.isPlaying = false;
     }
+
+    /* === [MODULE: MULTI-VOICE SYNCHRONIZED PLAYBACK] END === */
 }

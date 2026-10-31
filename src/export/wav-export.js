@@ -1,3 +1,32 @@
+/**
+ * WYSIWYG master bus summing. Sums the already-rendered PCM of every audible track (solo-aware,
+ * mute-aware) with fader gain + balance pan, applies master gain and a hard ceiling clamp.
+ * `entries`: [{ left, right, gain, pan }] where pan is -1..1. Returns { left, right }.
+ */
+export function mixMasterBus(entries, size, masterGain = 1) {
+    const left = new Float32Array(size);
+    const right = new Float32Array(size);
+    for (const { left: l, right: r, gain, pan } of entries) {
+        const src = l || r;
+        if (!src) continue;
+        const sl = l || r;
+        const sr = r || l;
+        const p = Math.max(-1, Math.min(1, pan || 0));
+        const gL = gain * (p > 0 ? Math.cos(p * Math.PI / 2) : 1);
+        const gR = gain * (p < 0 ? Math.cos(-p * Math.PI / 2) : 1);
+        const n = Math.min(size, sl.length, sr.length);
+        for (let i = 0; i < n; i++) {
+            left[i] += sl[i] * gL;
+            right[i] += sr[i] * gR;
+        }
+    }
+    for (let i = 0; i < size; i++) {
+        left[i] = Math.max(-1.0, Math.min(1.0, left[i] * masterGain));
+        right[i] = Math.max(-1.0, Math.min(1.0, right[i] * masterGain));
+    }
+    return { left, right };
+}
+
 export function generateStandaloneWavBlob(audioDataL, audioDataR, audioDataSize) {
     const numChannels = 2;
     const sampleRate = 44100;

@@ -56,10 +56,16 @@ body[data-theme="orbital"] .settings-link:hover { color: #fff; }
     border-radius: 6px;
     width: 100%;
     box-sizing: border-box;
-    margin-bottom: 15px;
+    margin-bottom: 0;
     font-size: 0.9rem;
+    transition: border-color 0.2s, background-color 0.2s;
 }
 .search-bar::placeholder { color: var(--text-muted); }
+.search-bar:focus { 
+    outline: none;
+    border-color: var(--accent);
+    background: rgba(128,128,128,0.15);
+}
 
 details.dataset-group { margin-bottom: 14px; }
 summary.dataset-category { 
@@ -189,9 +195,15 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 
 /* Parameter Cards & Drawers */
 .param-card {
-    display: flex; flex-direction: column; align-items: stretch; gap: 8px; 
-    background: rgba(128,128,128,0.1); padding: 14px 16px; border-radius: 6px; 
-    border: 1px solid var(--border); transition: 0.2s;
+    display: flex; 
+    flex-direction: column; 
+    align-items: stretch; 
+    gap: 8px; 
+    background: rgba(128,128,128,0.08); 
+    padding: 14px 16px; 
+    border-radius: 6px; 
+    border: 1px solid var(--border); 
+    transition: border-color 0.2s, background-color 0.3s;
 }
 .param-card:hover { border-color: var(--accent); }
 .param-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; }

@@ -1,13 +1,102 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
 
-export const useAppStore = create((set, get) => ({
+export const TRACK_PALETTE = [
+  '#d48b94', // 1. Dusty Rose
+  '#d99b77', // 2. Soft Apricot
+  '#d6b270', // 3. Muted Amber
+  '#98b68d', // 4. Pale Sage
+  '#78b8a7', // 5. Soft Seafoam
+  '#7baec9', // 6. Muted Sky
+  '#8f9fd1', // 7. Faded Periwinkle
+  '#b093c4', // 8. Slate Lavender
+  '#c88ba8', // 9. Dusty Orchid
+  '#b8a48b', // 10. Warm Sand
+];
+
+export const TRACK_PALETTE_NAMES = [
+  'Dusty Rose',
+  'Soft Apricot',
+  'Muted Amber',
+  'Pale Sage',
+  'Soft Seafoam',
+  'Muted Sky',
+  'Faded Periwinkle',
+  'Slate Lavender',
+  'Dusty Orchid',
+  'Warm Sand',
+];
+
+// Order in which new tracks are assigned datasets (first unused wins, then cycles)
+export const TRACK_DATASET_ORDER = [
+  'pulsar-vela',
+  'exo-kepler',
+  'magnetar-sgr',
+  'sdo-quiet',
+  'ligo-chirp',
+  'cmb-planck',
+  'frb-repeater',
+  'sdo-flare'
+];
+
+// --- METRIC BAR MATH (single source of truth for duration + buffer size) ---
+export const BUFFER_SAMPLE_RATE = 44100;
+
+export const computeMetricBar = (bpm, totalBars) => {
+  const safeBpm = Number(bpm) > 0 ? Number(bpm) : 120;
+  const safeBars = Number(totalBars) > 0 ? Number(totalBars) : 1;
+  const singleBarSeconds = (60 / safeBpm) * 4;
+  const phraseSeconds = singleBarSeconds * safeBars;
+  return {
+    singleBarSeconds,
+    phraseSeconds,
+    bufferSamples: Math.round(BUFFER_SAMPLE_RATE * phraseSeconds)
+  };
+};
+
+// Derived selectors. Primitive-returning selectors are safe for useAppStore(selector).
+export const selectMetricBar = (s) => computeMetricBar(s.bpm, s.totalBars);
+export const selectPhraseSeconds = (s) => computeMetricBar(s.bpm, s.totalBars).phraseSeconds;
+export const selectPhraseSecondsLabel = (s) => selectPhraseSeconds(s).toFixed(2);
+export const selectBufferSamples = (s) => computeMetricBar(s.bpm, s.totalBars).bufferSamples;
+
+const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
+  id,
+  name: `Track ${id}`,
+  toneIndex,
+  toneName: TRACK_PALETTE_NAMES[(toneIndex - 1) % TRACK_PALETTE.length],
+  color: TRACK_PALETTE[(toneIndex - 1) % TRACK_PALETTE.length],
+  dataType,
+  mixer: { volume: 80, pan: 0, mute: false, solo: false },
+  mappingModules: {
+    pitch: { enabled: true, coarse: 0, fine: 0 },
+    velocity: { enabled: true, sensitivity: 80 },
+    filter: { enabled: true, cutoff: 2500, resonance: 1.5 },
+    overdrive: { enabled: false, drive: 0 },
+    eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
+    pan: { enabled: true, spread: 50 },
+    density: { enabled: true, rate: 4 },
+    reverb: { enabled: true, decay: 2.5, damping: 6000, mix: 35, mode: 'freeverb', preDelay: 0 }
+  },
+  dataSculpting: {
+    slew: { enabled: true, amount: 20 },
+    invert: { enabled: false },
+    timeStretch: { enabled: false, factor: 1.0 }
+  }
+});
+
+export const useAppStore = create(persist((set, get) => ({
+  // --- MULTI-TRACK STATE ---
+  selectedTrackId: 1,
+  tracks: [createTrack(1, 1)],
+
   // --- GLOBAL TRANSPORT STATE ---
   isPlaying: false,
   bpm: 120,
   totalBars: 1,
   scale: 'gMinorPent',
   masterVolume: 80,
-  currentDataType: 'sdo-quiet',
+  currentDataType: 'pulsar-vela', // mirrors the selected track's dataType
 
   // --- PARAMETER MAPPING ENGINE (COLUMN 2) ---
   pitch: {
@@ -47,6 +136,7 @@ export const useAppStore = create((set, get) => ({
   },
   overdrive: {
     enabled: false,
+    mode: 'silicon',
     drive: 50,
     tone: 800,
     warmth: 5,
@@ -82,8 +172,12 @@ export const useAppStore = create((set, get) => ({
   },
 
   // --- UI / PRESENTATION STATE ---
+  activeModal: null, // e.g. 'OBSERVATORY' | null
+  openModal: (modalType) => set({ activeModal: modalType }),
+  closeModal: () => set({ activeModal: null }),
   theme: 'default',
   visMode: 'timeline', // 'timeline' | 'spectrum' | 'spectrogram'
+  visSource: 'mix', // 'mix' | 'track'
   searchQuery: '',
   infoBlurbOpen: false,
   drawersOpen: {
@@ -99,13 +193,93 @@ export const useAppStore = create((set, get) => ({
   },
 
   // --- ACTIONS ---
+  setSelectedTrackId: (id) => set((s) => {
+    const target = (s.tracks || []).find((t) => t.id === id);
+    return {
+      selectedTrackId: id,
+      currentDataType: target?.dataType || s.currentDataType
+    };
+  }),
+  addTrack: () => set((state) => {
+    const tracks = state.tracks || [];
+    const nextId = tracks.length > 0 ? Math.max(...tracks.map((t) => t.id)) + 1 : 1;
+
+    // Look at the immediate predecessor to guarantee non-adjacent colors
+    const lastTrack = tracks.length > 0 ? tracks[tracks.length - 1] : null;
+    const lastTone = lastTrack?.toneIndex || 0;
+    const nextTone = (lastTone % TRACK_PALETTE.length) + 1; // 1 -> 2 -> ... -> 10 -> 1...
+
+    // Default dataset: first one in the rotation not already used by another track
+    const usedTypes = new Set(tracks.map((t) => t.dataType));
+    const nextDataType =
+      TRACK_DATASET_ORDER.find((d) => !usedTypes.has(d)) ||
+      TRACK_DATASET_ORDER[(nextId - 1) % TRACK_DATASET_ORDER.length];
+
+    return {
+      tracks: [...tracks, createTrack(nextId, nextTone, nextDataType)],
+      selectedTrackId: nextId,
+      currentDataType: nextDataType
+    };
+  }),
+  removeTrack: (id) => set((s) => {
+    if (s.tracks.length <= 1) return {};
+    const tracks = s.tracks.filter((t) => t.id !== id);
+    if (tracks.length === s.tracks.length) return {};
+    const removedSelected = s.selectedTrackId === id;
+    return {
+      tracks,
+      selectedTrackId: removedSelected ? tracks[0].id : s.selectedTrackId,
+      currentDataType: removedSelected ? (tracks[0].dataType || s.currentDataType) : s.currentDataType
+    };
+  }),
+  updateTrackMixer: (id, key, val) => set((s) => ({
+    tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: val } } : t)
+  })),
+  updateTrackModule: (trackId, moduleName, paramKey, val) => set((s) => ({
+    tracks: s.tracks.map((t) => (t.id === trackId && t.mappingModules[moduleName])
+      ? { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], [paramKey]: val } } }
+      : t)
+  })),
+  toggleTrackModulePower: (trackId, moduleName) => set((s) => ({
+    tracks: s.tracks.map((t) => {
+      if (t.id !== trackId) return t;
+      const currentMod = t.mappingModules?.[moduleName] || { enabled: false };
+      return {
+        ...t,
+        mappingModules: {
+          ...t.mappingModules,
+          [moduleName]: {
+            ...currentMod,
+            enabled: !currentMod.enabled,
+          },
+        },
+      };
+    }),
+  })),
+  updateDataSculpt: (trackId, paramKey, val) => set((s) => ({
+    tracks: s.tracks.map((t) => t.id === trackId
+      ? { ...t, dataSculpting: { ...t.dataSculpting, [paramKey]: val } }
+      : t)
+  })),
+
   setPlaying: (isPlaying) => set({ isPlaying }),
   togglePlay: () => set((state) => ({ isPlaying: !state.isPlaying })),
   setBpm: (bpm) => set({ bpm: Math.max(40, Math.min(240, Number(bpm) || 120)) }),
   setTotalBars: (totalBars) => set({ totalBars: Number(totalBars) || 1 }),
   setScale: (scale) => set({ scale }),
   setMasterVolume: (masterVolume) => set({ masterVolume: Math.max(0, Math.min(100, Number(masterVolume) || 0)) }),
-  setDataType: (currentDataType) => set({ currentDataType }),
+  setDataType: (currentDataType) => set((s) => ({
+    currentDataType,
+    tracks: s.tracks.map((t) =>
+      t.id === s.selectedTrackId ? { ...t, dataType: currentDataType } : t
+    ),
+  })),
+  setTrackDataType: (trackId, dataType) => set((s) => ({
+    currentDataType: s.selectedTrackId === trackId ? dataType : s.currentDataType,
+    tracks: s.tracks.map((t) =>
+      t.id === trackId ? { ...t, dataType } : t
+    ),
+  })),
 
   updatePitch: (updates) => set((s) => ({ pitch: { ...s.pitch, ...updates } })),
   updateVelocity: (updates) => set((s) => ({ velocity: { ...s.velocity, ...updates } })),
@@ -135,6 +309,7 @@ export const useAppStore = create((set, get) => ({
     }
   },
   setVisMode: (visMode) => set({ visMode }),
+  setVisSource: (source) => set({ visSource: source }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   toggleInfoBlurb: () => set((s) => ({ infoBlurbOpen: !s.infoBlurbOpen })),
   toggleDrawer: (drawerId) => set((s) => ({
@@ -144,6 +319,8 @@ export const useAppStore = create((set, get) => ({
   // Consolidated Config Snapshot helper for Audio DSP & Exporters
   getConfigSnapshot: () => {
     const s = get();
+    const activeTrack = (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0];
+    const trackRev = activeTrack?.mappingModules?.reverb || s.reverb || {};
     return {
       scale: s.scale,
       tempo: s.bpm,
@@ -169,6 +346,7 @@ export const useAppStore = create((set, get) => ({
       filtType: s.filter.mode,
 
       enableOverdrive: s.overdrive.enabled,
+      overdriveMode: activeTrack?.mappingModules?.overdrive?.mode || s.overdrive.mode || 'silicon',
       overdriveDrive: s.overdrive.drive,
       overdriveTone: s.overdrive.tone,
       overdriveWarmth: s.overdrive.warmth / 100,
@@ -178,12 +356,13 @@ export const useAppStore = create((set, get) => ({
       eqTopology: s.eq.topology,
       eqBands: s.eq.bands,
 
-      enableReverb: s.reverb.enabled,
-      reverbMode: s.reverb.mode,
-      reverbDecay: s.reverb.decay,
-      reverbDamp: s.reverb.damp,
-      reverbWet: s.reverb.wet / 100,
-      irPreDelay: s.reverb.irPreDelay,
+      enableReverb: Boolean(trackRev.enabled),
+      reverbMode: trackRev.mode || 'freeverb',
+      reverbPreset: trackRev.preset || 'station',
+      reverbDecay: Number(trackRev.decay) || 2.0,
+      reverbDamp: Number(trackRev.damping || trackRev.damp) || 6000,
+      reverbWet: Math.max(0, Math.min(100, Number(trackRev.mix ?? 30))) / 100,
+      irPreDelay: Number(trackRev.preDelay) || 0,
 
       mapPan: s.pan.enabled,
       panDepth: s.pan.depth,
@@ -204,6 +383,20 @@ export const useAppStore = create((set, get) => ({
       slewDecay: s.sculpt.slewDecay,
       sculptInvert: s.sculpt.invert
     };
+  }
+}), {
+  name: 'astrosonic-session',
+  storage: createJSONStorage(() => sessionStorage),
+  // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
+  partialize: (state) => {
+    const { isPlaying, activeModal, ...persistedSlice } = state;
+    return persistedSlice;
+  },
+  // Restore theme attribute to DOM on rehydration
+  onRehydrateStorage: () => (state) => {
+    if (state?.theme) {
+      document.body.setAttribute('data-theme', state.theme);
+    }
   }
 }));
 
