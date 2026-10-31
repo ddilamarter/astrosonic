@@ -143,17 +143,18 @@ export class SpectralVisualizer {
 
     ctx.beginPath();
     ctx.strokeStyle = this.accentColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.shadowColor = this.accentColor;
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 2;
 
     const gain = 1.5;
     const cols = Math.min(w, this._peakWidth);
     for (let i = 0; i < cols; i++) {
       const sMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
       const sMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
-      ctx.moveTo(i, (1 - (sMin + 1) / 2) * h);
-      ctx.lineTo(i, (1 - (sMax + 1) / 2) * h);
+      const x = Math.floor(i) + 0.5;
+      ctx.moveTo(x, (1 - (sMin + 1) / 2) * h);
+      ctx.lineTo(x, (1 - (sMax + 1) / 2) * h);
     }
     ctx.stroke();
     ctx.shadowBlur = 0;

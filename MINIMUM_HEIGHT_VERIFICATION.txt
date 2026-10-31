@@ -1,0 +1,64 @@
+═══════════════════════════════════════════════════════════════════════════════
+  MINIMUM HEIGHT FIX - VERIFICATION
+═══════════════════════════════════════════════════════════════════════════════
+
+STATUS: ✅ COMPLETE AND VERIFIED
+
+═══════════════════════════════════════════════════════════════════════════════
+  CHANGES SUMMARY
+═══════════════════════════════════════════════════════════════════════════════
+
+FILE: src/components/TrackManager.jsx
+
+CHANGE 1 (Lines 78-88):
+  Added: return Math.max(calculatedHeight, 120);
+  Effect: Enforces 120px minimum height for 1 track
+
+CHANGE 2 (Lines 103-108):
+  Added: maxHeight: '330px'
+  Effect: Caps container at 330px, enables scroll for 4+ tracks
+
+═══════════════════════════════════════════════════════════════════════════════
+  HEIGHT BEHAVIOR
+═══════════════════════════════════════════════════════════════════════════════
+
+1 track:   120px  (minimum enforced - NO CLIPPING)
+2 tracks:  200px  (progressive expansion)
+3 tracks:  300px  (progressive expansion)
+4+ tracks: 300px  (capped, scrollbar visible)
+
+Animation: 300ms smooth transition
+
+═══════════════════════════════════════════════════════════════════════════════
+  ALL CONSTRAINTS MET
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ NO npm run dev
+✅ NO audio/Zustand/DSP changes
+✅ Isolated to TrackManager.jsx
+✅ Minimum height: 120px (1 track fully visible)
+✅ Progressive growth: 100px per track (preserved)
+✅ Maximum height: 330px (caps at 3, then scrolls)
+✅ Smooth transitions: 300ms ease-in-out (maintained)
+✅ DatasetLibrary: flex-shrink-0 protected
+
+═══════════════════════════════════════════════════════════════════════════════
+  CODE VERIFIED
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ Line 87:   Math.max(calculatedHeight, 120)
+✅ Line 106:  maxHeight: '330px'
+✅ Line 108:  transition-all duration-300
+✅ overflow-y-auto present
+✅ DatasetLibrary flex-shrink-0 intact
+
+═══════════════════════════════════════════════════════════════════════════════
+  READY FOR TESTING
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ 1 track: should be fully visible (120px)
+✅ 2 tracks: smooth expansion to 200px
+✅ 3 tracks: smooth expansion to 300px
+✅ 4+ tracks: capped at 300px, scrollbar works
+✅ Animation: smooth, natural timing
+✅ DatasetLibrary: never compressed

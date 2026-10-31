@@ -195,7 +195,7 @@ export function MappingDeck() {
       }}
     >
       {/* 1. MAPPING ENGINE */}
-      <div className="section-box">
+      <div className="cyber-panel col-inspector section-box">
         <h2>1. Mapping Engine</h2>
         <p className="section-desc">
           Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
@@ -627,6 +627,7 @@ export function MappingDeck() {
                           step="0.1"
                           value={eqState[bandKey]}
                           onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', bandKey, Number(e.target.value))}
+                          onDoubleClick={() => updateTrackModule(activeTrack?.id, 'eq', bandKey, 0)}
                           style={{
                             writingMode: 'vertical-lr',
                             direction: 'rtl',
@@ -660,7 +661,7 @@ export function MappingDeck() {
             utility="Steers audio movement across stereo speakers in real time."
             enabled={panState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'pan', 'enabled', !panState.enabled)}
-            badge="06"
+            badge={String(panState.mode || 'DATA').toUpperCase()}
             readouts={[
               ['Mode', String(panState.mode).toUpperCase()],
               ['Mod', `${panState.depth}%`],
@@ -710,7 +711,7 @@ export function MappingDeck() {
             utility="Converts data spikes into rapid note rolls and arpeggios."
             enabled={densityState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
-            badge="07"
+            badge={`1/${densityState.grid || 16}`}
             readouts={[
               ['Grid', `1/${densityState.grid}`],
               ['Gate', `${densityState.gate}%`],
@@ -774,7 +775,7 @@ export function MappingDeck() {
       </div>
 
       {/* 2. DATA SCULPTING */}
-      <div className="section-box">
+      <div className="cyber-panel col-inspector section-box">
         <h2>2. Data Sculpting</h2>
         <p className="section-desc">
           Refine raw forces to fit your production. Smooth harsh data spikes into sweeping ambient curves, invert values for rhythmic ducking, and time-stretch celestial events.

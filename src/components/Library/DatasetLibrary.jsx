@@ -71,7 +71,7 @@ export function DatasetLibrary() {
   const totalSets = DATASET_GROUPS.reduce((sum, g) => sum + g.items.length, 0);
 
   return (
-    <div className="section-box w-full min-w-0 flex flex-col overflow-hidden flex-shrink-0 p-4">
+    <div className="cyber-panel col-sources w-full min-w-0 flex flex-col overflow-hidden flex-shrink-0 p-4">
       {/* Header */}
       <div className="w-full min-w-0 flex items-center justify-between mb-3 pb-3 border-b border-space-border">
         <h3 className="text-sm font-semibold text-space-text truncate">Telemetry &amp; Observatory</h3>

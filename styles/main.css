@@ -13,6 +13,34 @@
     color-scheme: dark;
 }
 
+/* TIER 1: GLOBAL CHASSIS DESIGN TOKENS
+   (also bound on body[data-theme] so var(--border) re-resolves per theme) */
+:root,
+body[data-theme] {
+    --panel-border: var(--border);
+    /* Values extracted from Column 2 .tactile-chassis (milled aluminum) */
+    --panel-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.25) 100%);
+    --panel-radius: 8px;
+    --panel-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.7);
+    --panel-glow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    --panel-padding: 16px;
+}
+
+/* TIER 2: ATOMIC CHASSIS PRIMITIVE */
+.cyber-panel {
+    background: var(--panel-sheen), var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-bevel), var(--panel-glow);
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+/* TIER 2 SCOPED COLUMN HOOKS (Optional Per-Zone Overrides) */
+.col-conductor { /* Scoped overrides if needed */ }
+.col-sources   { /* Inherits Tier 1 */ }
+.col-inspector { /* Inherits Tier 1 - The Gold Standard */ }
+.col-master    { /* Inherits Tier 1 */ }
+
 body[data-theme="martian"] {
     --bg-color: #120908;
     --panel-bg: #241412;
@@ -221,7 +249,7 @@ body[data-theme="orbital"] .settings-link:hover { color: #fff; }
     box-sizing: border-box;
     background-color: var(--panel-bg);
     border-right: 1px solid var(--border);
-    padding: 16px;
+    padding: var(--panel-padding);
     gap: 12px;
     display: flex;
     flex-direction: column;
@@ -284,15 +312,15 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 /* Pinned Visualizer Deck */
 .visualizer-deck {
     flex-shrink: 0;
-    background: var(--panel-bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    background: var(--panel-sheen), var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
     padding: 14px 18px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.25);
-    transition: border-color 0.3s, background-color 0.3s;
+    box-shadow: var(--panel-glow);
+    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .deck-top-row {
@@ -422,18 +450,20 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 /* Column 3: Output & Global */
 .col-right {
     width: 385px; background-color: var(--panel-bg);
-    border-left: 1px solid var(--border); padding: 30px 20px;
-    display: flex; flex-direction: column; gap: 20px; overflow-y: auto; overflow-x: hidden;
+    box-sizing: border-box;
+    border-left: 1px solid var(--border); padding: var(--panel-padding);
+    display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overflow-x: hidden;
     transition: background-color 0.3s, border-color 0.3s;
 }
 
 /* Shared UI Elements */
 .section-box {
-    background: var(--panel-bg); 
-    border: 1px solid var(--border);
-    border-radius: 8px; 
-    padding: 22px;
-    transition: border-color 0.3s, background-color 0.3s;
+    background: var(--panel-sheen), var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-bevel), var(--panel-glow);
+    padding: var(--panel-padding);
+    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--text-main);}
 .section-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; margin-top: -5px; margin-bottom: 15px;}
@@ -493,6 +523,81 @@ input[type="range"] {
     border-radius: 2px;
     cursor: pointer;
     margin: 4px 0;
+}
+
+/* Shared Mixer Fader Primitive (Column 1 track VOL/PAN + Column 3 Master Spatial).
+   Subdued track, tactile thumb. Column 2 module faders keep the bright gold standard. */
+.mixer-fader,
+.mixer-fader-group input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px; /* 4px trough + 1px border each side (drawn on the track pseudo-element) */
+    margin: 4px 0;
+    background: transparent;
+    border: 0;
+    box-sizing: content-box;
+    cursor: pointer;
+}
+/* Shared trough (identical in Column 1 and Column 3) */
+.mixer-fader::-webkit-slider-runnable-track,
+.mixer-fader-group input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 8px;
+    background: var(--bg-color);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+    box-sizing: content-box;
+}
+.mixer-fader::-moz-range-track,
+.mixer-fader-group input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: 8px;
+    background: var(--bg-color);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+    box-sizing: content-box;
+}
+.mixer-fader::-webkit-slider-thumb,
+.mixer-fader-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px; /* center 12px thumb (incl. 1px border) on the 6px trough */
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(0, 0, 0, 0.25) 100%), var(--fader-accent, var(--text-muted));
+    border: 1px solid rgba(0, 0, 0, 0.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.mixer-fader::-moz-range-thumb,
+.mixer-fader-group input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--fader-accent, var(--text-muted));
+    border: 1px solid rgba(0, 0, 0, 0.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+/* 3D Machined Track Card (Column 1 individual track rows) */
+.track-card {
+    /* Specular highlight anchored to the top 28px so tall cards keep a crisp bevel */
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0px, rgba(255, 255, 255, 0.02) 28px, rgba(0, 0, 0, 0.25) 100%), var(--bg-color);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* Universal tactile hover (benchmark: Column 3 export buttons).
+   Inline selected-state border/background on .track-card still wins over these rules. */
+.track-card:hover,
+.tactile-chassis:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+}
+.track-card:hover {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0px, rgba(255, 255, 255, 0.05) 28px, rgba(0, 0, 0, 0.25) 100%), var(--bg-color);
+}
+.tactile-chassis:hover {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(0, 0, 0, 0.2) 100%), var(--panel-bg);
 }
 
 .eq-container { display: flex; justify-content: space-between; margin-top: 10px; padding: 0 10px;}

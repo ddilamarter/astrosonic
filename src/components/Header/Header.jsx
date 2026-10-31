@@ -113,7 +113,7 @@ export function Header() {
             }
           }}
           className="tempo-input w-14 text-center font-mono text-xs bg-black/40 border border-white/10 rounded px-1 text-white"
-          title="Tempo (BPM)"
+          title="Tempo (BPM): Min 40 / Max 240"
         />
         <button
           id="tapTempoBtn"
@@ -177,6 +177,7 @@ export function Header() {
           max="100"
           value={masterVolume}
           onChange={(e) => setMasterVolume(e.target.value)}
+          onDoubleClick={() => setMasterVolume(80)}
           style={{ width: '90px', margin: 0, cursor: 'pointer' }}
           title="Master Volume"
         />

@@ -1,0 +1,12 @@
+﻿
+# --- ASTROSONIC EXECUTION RULES ---
+1. SURGICAL EDITS ONLY: Never rewrite an entire file or component from scratch unless the prompt explicitly provides a full-file replacement payload. Make targeted, minimal diffs.
+2. PRESERVE DESIGN TOKENS: Never remove or modify CSS variable bindings (var(--panel-bg), var(--border), var(--accent), var(--text-main)) or existing height/overflow constraints unless explicitly instructed.
+3. DEV SERVER CONSTRAINT: Never run 
+pm run dev, ite, or background server processes. The development server is managed externally by the user.
+
+## TERMINAL COMMAND RESTRICTIONS
+1. NEVER execute persistent servers or daemons (e.g., `npm run dev`, `vite`, `npx serve`). The user runs the dev server in a separate terminal.
+2. NEVER run destructive git commands: `git reset --hard`, `git clean -fd`, `git checkout -- .`, or `git push --force`.
+3. NEVER run recursive deletion commands (`rm -rf`, `rmdir /s`) on any directory other than `node_modules/.vite` or `dist/`.
+4. NEVER install new npm packages (`npm i`, `npm install`, `npx`) without first stating the exact package name, reason, and asking the user explicitly in your plan.

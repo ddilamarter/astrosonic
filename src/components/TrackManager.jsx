@@ -1,0 +1,373 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES } from '../store/useAppStore';
+import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
+
+// Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
+const getDatasetLabel = (id) => {
+  if (!id) return '';
+  const parts = String(id).split('-');
+  return (parts[0] === 'exo' && parts[1] ? parts[1] : parts[0]).toUpperCase();
+};
+
+const getDatasetTitle = (id) => {
+  for (const group of DATASET_GROUPS) {
+    const found = group.items.find((i) => i.id === id);
+    if (found) return found.title;
+  }
+  return id;
+};
+
+const getToneFallback = (toneIndex) => ({
+  name: TRACK_PALETTE_NAMES[((toneIndex || 1) - 1) % TRACK_PALETTE.length],
+  color: TRACK_PALETTE[((toneIndex || 1) - 1) % TRACK_PALETTE.length],
+});
+
+function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
+  const popoverWidth = 280;
+  const popoverHeight = 360;
+  const top = Math.max(
+    12,
+    Math.min(window.innerHeight - popoverHeight - 12, pickerState.rect.bottom + 6)
+  );
+  const left = Math.min(
+    window.innerWidth - popoverWidth - 12,
+    Math.max(12, pickerState.rect.left)
+  );
+
+  return (
+    <div
+      ref={popoverRef}
+      style={{ top, left }}
+      className="fixed z-[9999] w-[280px] max-h-[360px] overflow-y-auto rounded-lg border border-space-border/80 bg-[#0b0e14]/95 p-2 shadow-2xl backdrop-blur-md"
+    >
+      <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-space-border/40">
+        <span className="text-[10px] font-mono font-bold tracking-widest uppercase text-space-accent">
+          {'ASSIGN DATASET // TRACK ' + pickerState.trackId}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[12px] leading-none px-1 text-space-muted hover:text-white transition-colors"
+          title="Close"
+        >
+          ×
+        </button>
+      </div>
+
+      {DATASET_GROUPS.map((group) => (
+        <div key={group.category}>
+          <div className="text-[9px] font-mono uppercase tracking-widest text-space-muted/80 px-1 py-1 font-semibold border-b border-space-border/20 mt-1 mb-1">
+            {group.category}
+          </div>
+          <div className="grid grid-cols-1 gap-1 mb-1.5">
+            {group.items.map((item) => {
+              const isSelected = item.id === pickerState.dataType;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onPick(item.id)}
+                  title={item.desc}
+                  className={`text-left px-2 py-1 rounded text-[11px] font-sans flex items-center justify-between transition-colors ${
+                    isSelected
+                      ? 'bg-space-accent/20 text-space-accent font-semibold border border-space-accent/40'
+                      : 'hover:bg-space-darkest/80 hover:text-white text-space-muted/90'
+                  }`}
+                >
+                  <span className="truncate">{item.title}</span>
+                  {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-space-accent"></span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function TrackManager() {
+  const tracks = useAppStore((state) => state.tracks) || [];
+  const selectedTrackId = useAppStore((state) => state.selectedTrackId);
+  const setSelectedTrackId = useAppStore((state) => state.setSelectedTrackId);
+  const addTrack = useAppStore((state) => state.addTrack);
+  const removeTrack = useAppStore((state) => state.removeTrack);
+  const updateTrackMixer = useAppStore((state) => state.updateTrackMixer);
+  const setTrackDataType = useAppStore((state) => state.setTrackDataType);
+
+  // Dataset picker popover state. Rendered in a portal so the track list's
+  // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
+  const [pickerState, setPickerState] = useState(null); // { trackId, rect, dataType }
+  const popoverRef = useRef(null);
+
+  useEffect(() => {
+    if (!pickerState) return undefined;
+    const close = () => setPickerState(null);
+    const onMouseDown = (e) => {
+      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
+      // Let the trigger button handle its own toggle
+      if (e.target.closest && e.target.closest('[data-dataset-trigger]')) return;
+      close();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    const onScroll = (e) => {
+      // Scrolling inside the popover itself must not dismiss it
+      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
+      close();
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [pickerState]);
+
+  const formatPan = (val) => {
+    if (val === 0) return 'C';
+    return val < 0 ? `L${Math.abs(val)}` : `R${val}`;
+  };
+
+  return (
+    <div className="cyber-panel col-sources flex flex-col flex-1 min-h-0 p-4">
+      {/* Module Header */}
+      <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10 !border-b-white/10">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-[var(--text-main,#e2e8f0)] !border-b-0 !pb-0">
+            Track Manager
+          </h2>
+          <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-[var(--border,#2d3748)]">
+            {tracks.length}
+          </span>
+        </div>
+        <button
+          onClick={addTrack}
+          className="text-xs font-medium px-2 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] hover:bg-[var(--accent,#00e5ff)]/20 text-[var(--accent,#00e5ff)] border border-[var(--border,#2d3748)] hover:border-[var(--accent,#00e5ff)]/50 transition-all flex items-center gap-1"
+          title="Add Track"
+        >
+          <span>+</span> Add Track
+        </button>
+      </div>
+
+      {/* Dynamic Scrollable Track List */}
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+        {tracks.map((track) => {
+          const isSelected = track.id === selectedTrackId;
+          const toneIndex = track.toneIndex || 1;
+          const fallback = getToneFallback(toneIndex);
+          const trackColor = track.color || fallback.color;
+          const mixer = track.mixer || {
+            volume: track.volume ?? 75,
+            pan: track.pan ?? 0,
+            mute: track.mute ?? false,
+            solo: track.solo ?? false,
+          };
+
+          return (
+            <div
+              key={track.id}
+              onClick={() => setSelectedTrackId(track.id)}
+              style={
+                isSelected
+                  ? {
+                      borderLeftColor: trackColor,
+                      borderLeftWidth: '4px',
+                      borderColor: trackColor,
+                      backgroundColor: `${trackColor}35`,
+                      boxShadow: `inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.6), 0 0 16px ${trackColor}40`,
+                    }
+                  : undefined
+              }
+              className={`track-card p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-2 ${
+                isSelected
+                  ? ''
+                  : 'border-[var(--border,#2d3748)] hover:brightness-125'
+              }`}
+            >
+              {/* Top handle bar: safe target for cursor selection */}
+              <div
+                onClick={() => setSelectedTrackId(track.id)}
+                className="-mx-2.5 -mt-2.5 h-3 flex items-center justify-center cursor-pointer group"
+                title="Select track"
+              >
+                <span className="w-8 h-0.5 rounded-full bg-[var(--border,#2d3748)] opacity-60 group-hover:opacity-100 transition-opacity" />
+              </div>
+
+              {/* Row 1: Track Label, Tone Chip, and Delete Action */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2 h-2 rounded-full flex-shrink-0"
+                    style={{
+                      backgroundColor: trackColor,
+                      boxShadow: isSelected ? `0 0 8px ${trackColor}` : 'none',
+                    }}
+                  />
+                  <span
+                    className={`text-xs font-semibold truncate ${
+                      isSelected
+                        ? 'text-[var(--text-main,#e2e8f0)]'
+                        : 'text-[var(--text-muted,#94a3b8)]'
+                    }`}
+                  >
+                    {track.name || `Track ${track.id}`}
+                  </span>
+                  <button
+                    type="button"
+                    data-dataset-trigger
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setPickerState((prev) =>
+                        prev?.trackId === track.id
+                          ? null
+                          : { trackId: track.id, rect, dataType: track.dataType }
+                      );
+                    }}
+                    className="px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 border border-[var(--border,#2d3748)] bg-[var(--bg-color,#0d0f12)] hover:border-[var(--accent,#00e5ff)]/50 text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
+                    title={`Current: ${getDatasetTitle(track.dataType)} — Click to assign dataset`}
+                  >
+                    <span>{getDatasetLabel(track.dataType)}</span>
+                    <span className="text-[8px] opacity-70">▾</span>
+                  </button>
+                </div>
+
+                {tracks.length > 1 && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeTrack(track.id);
+                    }}
+                    className="text-[12px] text-[var(--text-muted,#94a3b8)] hover:text-red-400 px-1 transition-colors leading-none"
+                    title="Remove Track"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+
+              {/* Row 2: Mixer Controls (M/S Buttons + VOL & PAN Sliders) */}
+              <div className="grid grid-cols-[auto_1fr] gap-2.5 items-center pt-1.5 border-t border-white/10">
+                <div className="flex flex-col gap-1">
+                  <button
+                    onClick={(e) => {
+                      setSelectedTrackId(track.id);
+                      updateTrackMixer(track.id, 'mute', !mixer.mute);
+                    }}
+                    className={`w-6 h-5 text-[9px] font-bold rounded flex items-center justify-center transition-colors ${
+                      mixer.mute
+                        ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
+                        : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
+                    }`}
+                    title="Mute"
+                  >
+                    M
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      setSelectedTrackId(track.id);
+                      updateTrackMixer(track.id, 'solo', !mixer.solo);
+                    }}
+                    style={
+                      mixer.solo
+                        ? {
+                            backgroundColor: `${trackColor}30`,
+                            color: trackColor,
+                            borderColor: `${trackColor}80`,
+                          }
+                        : undefined
+                    }
+                    className={`w-6 h-5 text-[9px] font-bold rounded flex items-center justify-center transition-colors ${
+                      mixer.solo
+                        ? 'border'
+                        : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
+                    }`}
+                    title="Solo"
+                  >
+                    S
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                      VOL
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={mixer.volume}
+                      style={{ accentColor: trackColor, '--fader-accent': trackColor }}
+                      onDoubleClick={() => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'volume', 80);
+                      }}
+                      onChange={(e) => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'volume', Number(e.target.value));
+                      }}
+                      className="mixer-fader w-full"
+                    />
+                    <span className="text-xs text-[var(--text-muted,#94a3b8)] font-mono w-8 text-right shrink-0">
+                      {mixer.volume}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                      PAN
+                    </span>
+                    <input
+                      type="range"
+                      min="-50"
+                      max="50"
+                      value={mixer.pan}
+                      style={{ accentColor: trackColor, '--fader-accent': trackColor }}
+                      onDoubleClick={() => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'pan', 0);
+                      }}
+                      onChange={(e) => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'pan', Number(e.target.value));
+                      }}
+                      className="mixer-fader w-full"
+                    />
+                    <span className="text-xs text-[var(--text-muted,#94a3b8)] font-mono w-8 text-right shrink-0">
+                      {formatPan(mixer.pan)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {pickerState &&
+        createPortal(
+          <TrackDatasetPopover
+            pickerState={pickerState}
+            popoverRef={popoverRef}
+            onClose={() => setPickerState(null)}
+            onPick={(itemId) => {
+              setTrackDataType(pickerState.trackId, itemId);
+              setSelectedTrackId(pickerState.trackId);
+              setPickerState(null);
+            }}
+          />,
+          document.body
+        )}
+    </div>
+  );
+}
+

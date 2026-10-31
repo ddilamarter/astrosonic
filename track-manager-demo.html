@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TrackManager Component Demo - AstroSonic</title>
+  <script type="module">
+    import { createRoot } from 'https://esm.sh/react-dom@18.3.1/client';
+    import React from 'https://esm.sh/react@18.3.1';
+    import TrackManager from './src/components/TrackManager.jsx';
+    
+    const Demo = () => {
+      return React.createElement('div', {
+        className: 'h-screen flex items-center justify-center bg-space-darkest',
+        style: { 
+          backgroundImage: 'radial-gradient(circle at 50% 50%, rgba(0,229,255,0.05) 0%, transparent 50%)',
+          fontFamily: 'system-ui, -apple-system, sans-serif'
+        }
+      }, 
+        React.createElement('div', { 
+          className: 'shadow-2xl',
+          style: { maxHeight: '90vh' }
+        },
+          React.createElement(TrackManager, null)
+        )
+      );
+    };
+    
+    const root = createRoot(document.getElementById('root'));
+    root.render(React.createElement(Demo, null));
+  </script>
+  <style>
+    :root {
+      --bg-color: #0d0f12;
+      --panel-bg: #1a1d24;
+      --accent: #00e5ff;
+      --text-main: #e2e8f0;
+      --text-muted: #94a3b8;
+      --border: #2d3748;
+    }
+    
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      margin: 0;
+      background: var(--bg-color);
+      color: var(--text-main);
+    }
+    
+    .bg-space-darkest { background-color: var(--bg-color); }
+    .bg-space-dark { background-color: var(--panel-bg); }
+    .border-space-border { border-color: var(--border); }
+    .text-space-accent { color: var(--accent); }
+    .text-space-text { color: var(--text-main); }
+    .text-space-muted { color: var(--text-muted); }
+    /* Add more Tailwind-like utilities as needed */
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+</body>
+</html>

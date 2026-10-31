@@ -1,0 +1,163 @@
+═══════════════════════════════════════════════════════════════
+      COLUMN 1 STRICT FLEXBOX REFINEMENT - COMPLETE ✅
+═══════════════════════════════════════════════════════════════
+
+TASK: Apply strict flexbox bounds and compactify DatasetLibrary
+
+═══════════════════════════════════════════════════════════════
+KEY CHANGES
+═══════════════════════════════════════════════════════════════
+
+1. App.jsx - Column 1 Wrapper (Lines 20-22)
+
+   ADDED:
+   <div className="w-80 flex-shrink-0 flex flex-col min-w-0 
+                   overflow-y-auto p-2 gap-4">
+     <DatasetLibrary />
+   </div>
+
+   PROPERTIES:
+   • w-80          → Fixed 320px width
+   • flex-shrink-0 → Cannot shrink
+   • min-w-0       → Allows text truncation
+   • overflow-y-auto → Vertical scroll
+   • p-2 gap-4     → Padding & spacing
+
+2. DatasetLibrary.jsx - Strict Bounds
+
+   CONTAINER: w-full min-w-0 (fills parent 320px)
+   
+   HEADER:
+   • Title: text-xs + truncate
+   • Search: w-full min-w-0
+   
+   LIST:
+   • max-h-52 (208px fixed height)
+   • overflow-y-auto (internal scroll)
+   • w-full min-w-0
+   
+   ROWS:
+   • Compactified: py-1.5 (30% smaller)
+   • Text: 0.7rem / 0.65rem
+   • All: w-full min-w-0
+   • Title: truncate
+   • Desc: line-clamp-1
+
+═══════════════════════════════════════════════════════════════
+STRICT FLEXBOX PATTERN
+═══════════════════════════════════════════════════════════════
+
+Every element uses: w-full min-w-0
+
+Column 1 Container:    w-80 flex-shrink-0 min-w-0
+  DatasetLibrary:      w-full min-w-0
+    Header:            w-full min-w-0
+      Search:          w-full min-w-0
+    List:              max-h-52 w-full min-w-0
+      Group:           w-full min-w-0
+        Row:           w-full min-w-0
+          Content:     flex-1 min-w-0 (allows shrinking)
+            Title:     truncate (ellipsis)
+            Desc:      line-clamp-1 (single line)
+
+═══════════════════════════════════════════════════════════════
+WHY min-w-0 EVERYWHERE?
+═══════════════════════════════════════════════════════════════
+
+Flexbox Default:  min-width: auto (prevents shrinking)
+                  → Long text forces container expansion
+
+With min-w-0:     min-width: 0 (allows shrinking)
+                  → Text truncates with ellipsis (...)
+                  → No horizontal overflow
+
+═══════════════════════════════════════════════════════════════
+MEASUREMENTS
+═══════════════════════════════════════════════════════════════
+
+Column 1:
+  Width:     320px (w-80)
+  Shrink:    0 (fixed)
+  Overflow:  Vertical auto
+
+DatasetLibrary:
+  Width:     100% (fills 320px)
+  Max Height: 208px (max-h-52)
+  Visible:   5-6 datasets
+  Row Height: ~32px (was ~48px)
+
+Text Sizes:
+  Title:      11.2px (text-[0.7rem])
+  Desc:       10.4px (text-[0.65rem])
+  Reduction:  ~30% smaller
+
+═══════════════════════════════════════════════════════════════
+FUNCTIONALITY VERIFICATION
+═══════════════════════════════════════════════════════════════
+
+✓ Dataset selection logic: PRESERVED
+✓ Zustand state hooks: UNCHANGED
+✓ Search filtering: WORKING
+✓ Category grouping: WORKING
+✓ Active indicator: WORKING
+✓ Hover effects: WORKING
+
+✓ Column 2 layout: UNCHANGED
+✓ Column 3 layout: UNCHANGED
+✓ Mapping modules: UNTOUCHED
+✓ Audio state: UNTOUCHED
+✓ Routing logic: UNTOUCHED
+
+═══════════════════════════════════════════════════════════════
+BUILD STATUS
+═══════════════════════════════════════════════════════════════
+
+npm run build: ✅ SUCCESS (1.11s)
+
+Bundle: 220.81 kB (gzip: 70.16 kB)
+CSS:     28.14 kB (gzip:  6.04 kB)
+Errors:  0
+Warnings: 0
+
+═══════════════════════════════════════════════════════════════
+TESTING CHECKLIST
+═══════════════════════════════════════════════════════════════
+
+Visual:
+  ✓ Column 1 maintains 320px width
+  ✓ List has 208px max height
+  ✓ Text truncates (no horizontal scroll)
+  ✓ Scrollbar appears vertically only
+  ✓ Active indicator visible
+
+Functional:
+  ✓ Click dataset → Updates state
+  ✓ Search → Filters results
+  ✓ Categories → Expand/collapse
+  ✓ No horizontal overflow anywhere
+
+Flexbox:
+  ✓ Long titles show ellipsis (...)
+  ✓ Descriptions clamp to 1 line
+  ✓ Window resize → Column 1 stays 320px
+  ✓ No content forces expansion
+
+═══════════════════════════════════════════════════════════════
+FILES MODIFIED
+═══════════════════════════════════════════════════════════════
+
+1. src/App.jsx
+   • Lines 20-22: Added Column 1 wrapper
+   • Changes: 3 lines
+
+2. src/components/Library/DatasetLibrary.jsx
+   • Lines 62-125: Complete restructure
+   • Changes: ~60 lines (layout only, logic preserved)
+
+═══════════════════════════════════════════════════════════════
+
+STATUS: ✅ REFINEMENT COMPLETE
+BUILD:  ✅ PASSING
+DATE:   October 29, 2026
+
+═══════════════════════════════════════════════════════════════

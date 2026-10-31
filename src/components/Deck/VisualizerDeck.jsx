@@ -88,7 +88,7 @@ export function VisualizerDeck({ synth }) {
   }, [accentColor]);
 
   return (
-    <div className="visualizer-deck flex-shrink-0">
+    <div className="cyber-panel col-inspector visualizer-deck flex-shrink-0">
       <div className="deck-top-row">
         <div className="deck-title-group">
           <div className="visualizer-label">
