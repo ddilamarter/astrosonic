@@ -56,12 +56,14 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
             tabIndex={0}
             onClick={(e) => {
               e.stopPropagation();
+              if (!enabled) setActivePopover(id); // Asymmetric auto-open: ON opens drawer (closes others)
               onToggle();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 e.stopPropagation();
+                if (!enabled) setActivePopover(id);
                 onToggle();
               }
             }}
@@ -420,6 +422,7 @@ export function MappingDeck() {
             activeTrack={activeTrack}
             isOpen={activePopover === 'reverb'}
             onToggle={() => setActivePopover(activePopover === 'reverb' ? null : 'reverb')}
+            onOpen={() => setActivePopover('reverb')}
           />
 
           {/* FILTER STRIP (Module 04) */}
@@ -599,12 +602,14 @@ export function MappingDeck() {
                 tabIndex={0}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (!eqState.enabled) setActivePopover('eq');
                   updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (!eqState.enabled) setActivePopover('eq');
                     updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                   }
                 }}

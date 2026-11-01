@@ -34,14 +34,21 @@ export function VisualizerDeck({ synth }) {
   const bpm = useAppStore((s) => s.bpm);
   const totalBars = useAppStore((s) => s.totalBars);
 
-  // Find dataset title
+  // Find dataset title (static catalog, then inducted custom datasets, then legacy default)
+  const customDatasets = useAppStore((s) => s.customDatasets);
   let currentTitle = 'Quiet Sun Convection';
+  let titleFound = false;
   for (const group of DATASET_GROUPS) {
     const found = group.items.find((i) => i.id === currentDataType);
     if (found) {
       currentTitle = found.title;
+      titleFound = true;
       break;
     }
+  }
+  if (!titleFound) {
+    const custom = (customDatasets || []).find((d) => d.id === currentDataType);
+    if (custom) currentTitle = custom.title;
   }
 
   const warningReason = SUB_AUDIBLE_DATASETS[currentDataType];

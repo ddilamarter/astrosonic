@@ -8,7 +8,7 @@ import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 import { resolveConvPresetKey } from '../../dsp/ir-engine.js';
 import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 
-export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle }) {
+export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle, onOpen }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
 
   const reverbState = activeTrack?.mappingModules?.reverb || {
@@ -101,6 +101,10 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   }, [activeColor, decay, preDelay, mode, convPreset, irFileName, isOpen, reverbState.irRev]);
 
   const togglePower = () => {
+    // Asymmetric auto-open: LED ON opens the drawer; LED OFF leaves it open for A/B bypass
+    if (!isEnabled) {
+      onOpen?.();
+    }
     updateTrackModule(activeTrack.id, 'reverb', 'enabled', !isEnabled);
   };
 
@@ -244,10 +248,12 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         style={{
           position: 'absolute',
           top: 'calc(100% + 4px)',
-          // Dynamic Double-Wide: module 03 sits in the left grid column, so anchor left and grow right
-          left: 0,
-          right: mode === 'conv' ? 'auto' : 0,
-          width: mode === 'conv' ? 'calc(200% + 14px)' : undefined,
+          // Reverb sits in Column 2 (right cell of .mapping-grid): CONV anchors right and grows LEFT
+          left: mode === 'conv' ? 'auto' : 0,
+          right: 0,
+          width: mode === 'conv' ? 'calc(200% + 15px)' : '100%',
+          maxWidth: 'calc(200% + 15px)',
+          boxSizing: 'border-box',
           zIndex: 50,
           padding: '12px',
           borderRadius: '6px',
@@ -335,28 +341,40 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Preset</span>
-              <select value={convPreset} onChange={(e) => handleConvPresetChange(e.target.value)}>
-              {CONV_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-              <option value="custom">Custom WAV Upload...</option>
-              </select>
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            {/* Left column: preset + IR loader */}
+            <div className="space-y-2 min-w-0">
+              <div className="mode-dropdown-bar">
+                <span className="mode-dropdown-label">Preset</span>
+                <select value={convPreset} onChange={(e) => handleConvPresetChange(e.target.value)}>
+                {CONV_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+                <option value="custom">Custom WAV Upload...</option>
+                </select>
+              </div>
+
+              <ConvolutionLoader
+                activeColor={activeColor}
+                irFileName={irFileName}
+                fileInputRef={fileInputRef}
+                onLoaded={(cleanName) => {
+                  setIrFileName(cleanName);
+                  setConvPreset('custom');
+                  updateTrackModule?.(activeTrack.id, 'reverb', 'irName', cleanName);
+                  bumpIrRev();
+                }}
+              />
             </div>
 
-            <ConvolutionLoader
-              activeColor={activeColor}
-              irFileName={irFileName}
-              fileInputRef={fileInputRef}
-              onLoaded={(cleanName) => {
-                setIrFileName(cleanName);
-                setConvPreset('custom');
-                updateTrackModule?.(activeTrack.id, 'reverb', 'irName', cleanName);
-                bumpIrRev();
-              }}
-            />
+            {/* Right column: IR waveform, pre-delay, mix */}
+            <div className="space-y-2 min-w-0">
+              <canvas
+                ref={canvasRef}
+                width={220}
+                height={64}
+                className="w-full h-14 rounded border border-[var(--border,#2d3748)]/50 bg-[var(--bg-color,#0d0f12)]/80"
+              />
 
             <div className="flex items-center gap-2">
               <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-11">PRE-DEL</span>
@@ -382,10 +400,36 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
                 {preDelay}ms
               </span>
             </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[9px] font-mono font-bold text-[var(--text-muted,#94a3b8)] w-11">MIX</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={mix}
+                style={{ accentColor: activeColor }}
+                onDoubleClick={() => {
+                  setMix(30);
+                  updateTrackModule(activeTrack.id, 'reverb', 'mix', 30);
+                }}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setMix(val);
+                  updateTrackModule(activeTrack.id, 'reverb', 'mix', val);
+                }}
+                className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
+              />
+              <span className="text-[9px] font-mono font-bold text-[var(--text-main,#e2e8f0)] w-8 text-right">
+                {mix}%
+              </span>
+            </div>
+            </div>
           </div>
         )}
       </div>
 
+      {mode === 'alg' && (<>
       {/* Waveform Display */}
       <div className="my-1">
         <canvas
@@ -420,6 +464,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           {mix}%
         </span>
       </div>
+      </>)}
       </div>
       </div>
       )}

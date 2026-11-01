@@ -10,6 +10,11 @@ export function applyOverdrive(audioData, audioDataSize, config) {
 
     if (wetRatio <= 0.001) return;
 
+    // Equal-power crossfade gains: theta = mix * PI/2, g_dry = cos(theta), g_wet = sin(theta)
+    const mixTheta = Math.min(1, wetRatio) * (Math.PI / 2);
+    const gDry = Math.cos(mixTheta);
+    const gWet = Math.sin(mixTheta);
+
     // Circuit topology (Silicon reproduces the legacy sound exactly)
     const mode = resolveOverdriveMode(config.overdriveMode);
     const inputTrim = OVERDRIVE_INPUT_TRIM[mode.id] || 1.0;
@@ -18,8 +23,11 @@ export function applyOverdrive(audioData, audioDataSize, config) {
     // Expanded Gain Factor: 1.0 (clean) to 25.0 (heavy saturating growl)
     const gainFactor = (1.0 + (driveNorm * 24.0)) * inputTrim;
 
-    // Automatic Makeup Gain Compensation (prevents simple volume jumps)
-    const makeupGain = 1.0 / Math.pow(gainFactor, 0.42);
+    // No empirical attenuator: loudness is calibrated by Wet-to-Dry RMS matching after the loop
+    const makeupGain = 1.0;
+
+    const dryCopy = new Float32Array(audioDataSize);
+    const wetBuf = new Float32Array(audioDataSize);
 
     // Pre-Emphasis High-Pass (sub-mud removal)
     const preHpfAlpha = 1 - Math.exp(-2 * Math.PI * 250 / 44100);
@@ -89,7 +97,21 @@ export function applyOverdrive(audioData, audioDataSize, config) {
         // 4. Post-Emphasis Smoothing
         postLpfState += postLpfAlpha * (saturated - postLpfState);
 
-        // 5. Parallel Dry/Wet Blend
-        audioData[i] = (inputSample * (1.0 - wetRatio)) + (postLpfState * wetRatio);
+        // 5. Separate dry capture from wet processing (blended after RMS calibration)
+        dryCopy[i] = inputSample;
+        wetBuf[i] = postLpfState;
+    }
+
+    // Wet-to-Dry RMS calibration: wet power is matched to dry power before summing
+    let pDry = 0, pWet = 0;
+    for (let i = 0; i < audioDataSize; i++) {
+        pDry += dryCopy[i] * dryCopy[i];
+        pWet += wetBuf[i] * wetBuf[i];
+    }
+    const wetMatch = pWet > 1e-12 ? Math.sqrt(pDry / pWet) : 1.0;
+
+    // Parallel Dry/Wet Blend (Quarter-Sine Equal-Power Law: constant power across the mix sweep)
+    for (let i = 0; i < audioDataSize; i++) {
+        audioData[i] = (dryCopy[i] * gDry) + (wetBuf[i] * wetMatch * gWet);
     }
 }

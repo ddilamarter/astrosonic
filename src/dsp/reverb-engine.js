@@ -100,11 +100,26 @@ export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb,
     // Stereo width: cross-feed between wet channels (1 = fully decorrelated, 0 = mono)
     const w1 = 0.5 * (1 + alg.width);
     const w2 = 0.5 * (1 - alg.width);
-    const dryAmt = 1.0 - reverbWetRatio;
+    // Quarter-Sine Equal-Power Law: theta = mix * PI/2, g_dry = cos(theta), g_wet = sin(theta)
+    const mixTheta = Math.max(0, Math.min(1, reverbWetRatio)) * (Math.PI / 2);
+    const gDry = Math.cos(mixTheta);
+    const gWet = Math.sin(mixTheta);
+    // Stereo width cross-feed + algorithm gain applied in place, accumulating dry/wet stereo power
+    let pDry = 0, pWet = 0;
     for (let i = 0; i < N; i++) {
+        const l = audioDataL[i];
+        const r = audioDataR[i];
+        pDry += l * l + r * r;
         const wl = (outL[i] * w1 + outR[i] * w2) * alg.gain;
         const wr = (outR[i] * w1 + outL[i] * w2) * alg.gain;
-        audioDataL[i] = (audioDataL[i] * dryAmt) + (wl * reverbWetRatio);
-        audioDataR[i] = (audioDataR[i] * dryAmt) + (wr * reverbWetRatio);
+        outL[i] = wl;
+        outR[i] = wr;
+        pWet += wl * wl + wr * wr;
+    }
+    // Wet-to-Dry RMS calibration before equal-power summing
+    const wetMatch = pWet > 1e-12 ? Math.sqrt(pDry / pWet) : 0.0;
+    for (let i = 0; i < N; i++) {
+        audioDataL[i] = (audioDataL[i] * gDry) + (outL[i] * wetMatch * gWet);
+        audioDataR[i] = (audioDataR[i] * gDry) + (outR[i] * wetMatch * gWet);
     }
 }

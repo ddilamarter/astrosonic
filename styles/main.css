@@ -847,15 +847,16 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
   border-radius: 6px;
   padding: 2px;
   gap: 2px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   box-sizing: border-box;
 }
 
 .engine-toggle-btn {
   flex: 1;
-  padding: 6px 12px;
+  padding: 4px 8px;
+  height: 24px;
   font-family: monospace;
-  font-size: 0.72rem;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-align: center;

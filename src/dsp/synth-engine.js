@@ -2,6 +2,7 @@ import { scaleRootMidi, getNearestScaleFreq } from './data-generators.js';
 import { applyReverb } from './reverb-engine.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
+import { getCustomDataset } from '../store/customDatasetDb.js';
 
 export class SynthEngine {
     constructor() {
@@ -338,6 +339,16 @@ export class SynthEngine {
             mute: this._isTrackMuted(track),
             solo: this._isTrackSolo(track)
         };
+        // EQ config: mirror the track state onto the strip so boot is never silent / out of sync
+        const eqm = track.mappingModules?.eq;
+        if (eqm && voice.eqNodes) {
+            voice.eqGains = {
+                low: Number(eqm.low) || 0, lowMid: Number(eqm.lowMid) || 0, mid: Number(eqm.mid) || 0,
+                highMid: Number(eqm.highMid) || 0, high: Number(eqm.high) || 0
+            };
+            voice.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
+            this._applyVoiceEq(voice);
+        }
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
@@ -562,7 +573,11 @@ export class SynthEngine {
         return false;
     }
 
-    /** Applies band gains + topology-dependent Q (mirrors eq-engine.updateEQTopology) to one strip's 5 biquads. */
+    /**
+     * Keeps topology-dependent Q on the strip's 5 biquads (mirrors eq-engine.updateEQTopology) but holds
+     * every band at 0 dB: the EQ curve is rendered into the per-track PCM (_applyPCMEq), so processing it
+     * live as well would apply it twice.
+     */
     _applyVoiceEq(voice) {
         const gains = voice.eqGains || {};
         ['low', 'lowMid', 'mid', 'highMid', 'high'].forEach((band) => {
@@ -574,7 +589,7 @@ export class SynthEngine {
                 case 'pultec': q = g >= 0 ? 0.75 : 2.2; break;
                 default: q = Math.max(0.55, 0.55 + Math.abs(g) * 0.12); // api
             }
-            this._setParam(node.gain, g);
+            this._setParam(node.gain, 0); // PCM EQ is active: strip stays flat (no double processing)
             this._setParam(node.Q, q);
         });
     }
@@ -619,6 +634,121 @@ export class SynthEngine {
      * Every other key (velocity, filter, overdrive, eq, pan, sculpt, spatial) passes through
      * untouched so the existing DSP math is not altered.
      */
+    /**
+     * Pre/Post RMS energy anchor. Measures power before `processFn`, runs it in place, then scales the
+     * result so its RMS matches the input (clamped to +/- maxDb). bufR may be null (mono).
+     * If processFn is async the anchor is applied after it resolves and a Promise is returned.
+     */
+    _applyRMSAnchor(bufL, bufR, processFn, maxDb = 6) {
+        const N = bufL.length;
+        const calcPower = (a, b) => {
+            let s = 0;
+            for (let i = 0; i < N; i++) s += a[i] * a[i] + (b ? b[i] * b[i] : 0);
+            return s / (b ? 2 * N : N);
+        };
+        const pre = calcPower(bufL, bufR);
+        const finish = () => {
+            const post = calcPower(bufL, bufR);
+            let g = 1;
+            if (pre > 1e-10 && post > 1e-10) {
+                g = Math.sqrt(pre / post);
+                const lim = Math.pow(10, maxDb / 20); // +/-6 dB clamp
+                g = Math.max(1 / lim, Math.min(lim, g));
+            }
+            if (g !== 1) {
+                for (let i = 0; i < N; i++) {
+                    bufL[i] *= g;
+                    if (bufR) bufR[i] *= g;
+                }
+            }
+        };
+        const result = processFn(bufL, bufR);
+        if (result && typeof result.then === 'function') return result.then(finish);
+        finish();
+        return undefined;
+    }
+
+    /**
+     * Offline 5-band EQ (RBJ Audio EQ Cookbook, Float64 math) rendered into the stereo PCM so live
+     * playback and WAV export share the exact same curve. Band gains are applied 1:1 in dB.
+     * Two passes over the loop: the first settles the IIR state at the loop boundary, the second writes.
+     */
+    _applyPCMEq(bufL, bufR, N, config) {
+        if (!config || !config.enableEQ || !config.eqBands) return;
+        const bands = [
+            { type: 'lowshelf', f: 60, g: Number(config.eqBands.low) || 0 },
+            { type: 'peaking', f: 250, g: Number(config.eqBands.lowMid) || 0 },
+            { type: 'peaking', f: 1000, g: Number(config.eqBands.mid) || 0 },
+            { type: 'peaking', f: 4000, g: Number(config.eqBands.highMid) || 0 },
+            { type: 'highshelf', f: 12000, g: Number(config.eqBands.high) || 0 }
+        ].filter((b) => Math.abs(b.g) > 0.01);
+        if (bands.length === 0 || N < 2) return;
+
+        const fs = 44100;
+        const topology = config.eqTopology;
+        const coeffs = bands.map((b) => {
+            const gain = Math.max(-24, Math.min(24, b.g));
+            let q;
+            switch (topology) {
+                case 'baxandall': q = 0.45; break;
+                case 'pultec': q = gain >= 0 ? 0.75 : 2.2; break;
+                default: q = Math.max(0.55, 0.55 + Math.abs(gain) * 0.12); // api
+            }
+            const A = Math.pow(10, gain / 40);
+            const w0 = 2 * Math.PI * b.f / fs;
+            const cosw = Math.cos(w0);
+            const sinw = Math.sin(w0);
+            let b0, b1, b2, a0, a1, a2;
+            if (b.type === 'peaking') {
+                const alpha = sinw / (2 * q);
+                b0 = 1 + alpha * A; b1 = -2 * cosw; b2 = 1 - alpha * A;
+                a0 = 1 + alpha / A; a1 = -2 * cosw; a2 = 1 - alpha / A;
+            } else {
+                // Shelf slope S = 1 (matches the Web Audio shelf, which ignores Q)
+                const alpha = (sinw / 2) * Math.SQRT2;
+                const tsa = 2 * Math.sqrt(A) * alpha;
+                if (b.type === 'lowshelf') {
+                    b0 = A * ((A + 1) - (A - 1) * cosw + tsa);
+                    b1 = 2 * A * ((A - 1) - (A + 1) * cosw);
+                    b2 = A * ((A + 1) - (A - 1) * cosw - tsa);
+                    a0 = (A + 1) + (A - 1) * cosw + tsa;
+                    a1 = -2 * ((A - 1) + (A + 1) * cosw);
+                    a2 = (A + 1) + (A - 1) * cosw - tsa;
+                } else {
+                    b0 = A * ((A + 1) + (A - 1) * cosw + tsa);
+                    b1 = -2 * A * ((A - 1) + (A + 1) * cosw);
+                    b2 = A * ((A + 1) + (A - 1) * cosw - tsa);
+                    a0 = (A + 1) - (A - 1) * cosw + tsa;
+                    a1 = 2 * ((A - 1) - (A + 1) * cosw);
+                    a2 = (A + 1) - (A - 1) * cosw - tsa;
+                }
+            }
+            return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
+        });
+
+        const runChannel = (buf) => {
+            const nb = coeffs.length;
+            const z1 = new Float64Array(nb);
+            const z2 = new Float64Array(nb);
+            for (let pass = 0; pass < 2; pass++) {
+                const write = pass === 1;
+                for (let i = 0; i < N; i++) {
+                    let x = buf[i];
+                    for (let k = 0; k < nb; k++) {
+                        const c = coeffs[k];
+                        const y = c.b0 * x + z1[k];
+                        z1[k] = c.b1 * x - c.a1 * y + z2[k];
+                        z2[k] = c.b2 * x - c.a2 * y;
+                        x = y;
+                    }
+                    if (write) buf[i] = x;
+                }
+            }
+        };
+        runChannel(bufL);
+        runChannel(bufR);
+    }
+
     _buildTrackConfig(track, globalConfig) {
         const cfg = { ...(globalConfig || {}) };
         const mm = track.mappingModules || {};
@@ -679,6 +809,23 @@ export class SynthEngine {
             cfg.overdriveMix = Number(om.mix ?? 50);
         }
 
+        // EQ: per-track 5-band state rendered into the PCM (WYSIWYG with WAV export)
+        const eqm = mm.eq;
+        if (eqm) {
+            cfg.enableEQ = Boolean(eqm.enabled);
+            cfg.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
+            cfg.eqBands = {
+                low: Number(eqm.low) || 0,
+                lowMid: Number(eqm.lowMid) || 0,
+                mid: Number(eqm.mid) || 0,
+                highMid: Number(eqm.highMid) || 0,
+                high: Number(eqm.high) || 0
+            };
+        } else {
+            cfg.enableEQ = false;
+            cfg.eqBands = null;
+        }
+
         // Delay: metric-synced time (beats at the current tempo), feedback and mix rendered into the PCM
         const dlm = mm.delay;
         const delayBeatMap = { '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 };
@@ -722,6 +869,18 @@ export class SynthEngine {
         const cfg = this._buildTrackConfig(track, globalConfig);
         const st = this._getRenderState(track.id);
         st.currentDataType = track.dataType || this.currentDataType;
+
+        // Custom ingests: hydrate the normalized samples from the IndexedDB vault before rendering.
+        // Failure (missing record / vault unavailable) leaves customSamples null -> safe drone fallback.
+        st.customSamples = null;
+        if (st.currentDataType.startsWith('custom_')) {
+            try {
+                const rec = await getCustomDataset(st.currentDataType);
+                st.customSamples = rec && rec.samples && rec.samples.length ? rec.samples : null;
+            } catch (err) {
+                console.warn('[SynthEngine] custom dataset hydrate failed:', err);
+            }
+        }
 
         await this._renderTrackPCM(st, cfg);
 
@@ -1663,6 +1822,47 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
+        else if (st.currentDataType.startsWith('custom_') && st.customSamples && st.customSamples.length > 0) {
+            // Custom ingest: normalized [0,1] samples are stretched across the whole metric loop.
+            const samples = st.customSamples;
+            const last = samples.length - 1;
+            let phase = 0;
+            const sFreq = {val: tonicFreq * octMultiplier}, sVel = {val: 0};
+
+            for (let i = 0; i < audioDataSize; i++) {
+                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
+                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
+                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
+                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
+                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                // Linear read across the sample vector: i in [0, audioDataSize-1] -> [0, last]
+                const pos = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
+                const i0 = Math.floor(pos);
+                const i1 = Math.min(last, i0 + 1);
+                const raw = samples[i0] + (samples[i1] - samples[i0]) * (pos - i0);
+                const s = (telemetryData[i] = processSlew(processInvert(Math.max(0, Math.min(1, raw)))));
+
+                const bendFactor = dspState.pitchDepth;
+                const freq = tonicFreq * octMultiplier * Math.pow(2, (s - 0.5) * bendFactor * 2);
+                phase += (processFreq(freq, sFreq) / 44100) * Math.PI * 2;
+
+                const env = processVelocity(s, sVel);
+                const gate = processDensity(i, env);
+                audioData[i] = applySVF(Math.sin(phase), getCutoffHz(env)) * gate;
+            }
+        }
+        else {
+            // Terminal fallback (unknown dataType, or a custom_ id with no vault payload):
+            // soft 55 Hz sub-sine drone so the engine never goes silent or replays stale audio.
+            let phase = 0;
+            const droneInc = (2 * Math.PI * 55) / 44100;
+            for (let i = 0; i < audioDataSize; i++) {
+                phase += droneInc;
+                telemetryData[i] = 0.5;
+                audioData[i] = Math.sin(phase) * 0.5;
+            }
+        }
 
         let max = 0.001;
         for (let i = 0; i < audioDataSize; i++) {
@@ -1672,12 +1872,17 @@ export class SynthEngine {
             audioData[i] = (audioData[i] / max) * 0.8;
         }
 
-        applyOverdrive(audioData, audioDataSize, config);
+        // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness
+        if (config && config.enableOverdrive) {
+            this._applyRMSAnchor(audioData, null, (buf) => applyOverdrive(buf, audioDataSize, config));
+        }
 
         // Delay insert (post-Overdrive, pre-Pan): cyclic feedback delay rendered into the mono PCM.
         // The delay line wraps modulo the loop length, so echoes cross the metric loop boundary
         // seamlessly. Playback and WAV export both read this buffer, so they are identical.
+        // The whole block (including its internal peak re-normalisation) sits inside the RMS anchor.
         if (config && config.enableDelay && config.delayMix > 0.001) {
+          this._applyRMSAnchor(audioData, null, (audioData) => {
             const N = audioDataSize;
             const bpmNow = Number(config.tempo) || this.currentBpm || 120;
             const D = Math.round((60 / bpmNow) * (config.delayBeats || 0.5) * 44100);
@@ -1697,10 +1902,13 @@ export class SynthEngine {
                         echo[i] += gain * dry[j];
                     }
                 }
+                // Equal-power crossfade (Quarter-Sine): the wet path carries ONLY the echo signal
+                const mixTheta = mix * (Math.PI / 2);
+                const gDry = Math.cos(mixTheta);
+                const gWet = Math.sin(mixTheta);
                 let wetPeak = 0.001;
                 for (let i = 0; i < N; i++) {
-                    const wet = dry[i] + echo[i];
-                    const out = dry[i] * (1 - mix) + wet * mix;
+                    const out = dry[i] * gDry + echo[i] * gWet;
                     audioData[i] = out;
                     if (Math.abs(out) > wetPeak) wetPeak = Math.abs(out);
                 }
@@ -1708,29 +1916,52 @@ export class SynthEngine {
                     audioData[i] = (audioData[i] / wetPeak) * 0.8;
                 }
             }
+          });
         }
 
         this.applyStereoPan(st, config);
 
-        // Render Reverb Engine (Dual Mode: Freeverb or OpenAIR IR Convolution)
+        // Render Reverb Engine (Dual Mode: Freeverb or OpenAIR IR Convolution), wrapped in the stereo RMS anchor
         if (st.reverbState.enable && st.reverbState.wetRatio > 0.001) {
-            if ((st.reverbState.mode === 'ir' || st.reverbState.mode === 'conv') && st.reverbState.irEngine && st.reverbState.irEngine.isLoaded) {
-                await st.reverbState.irEngine.renderConvolution(
-                    st.audioDataL,
-                    st.audioDataR,
-                    st.audioDataSize,
-                    st.reverbState.irPreDelay,
-                    st.reverbState.wetRatio
-                );
-            } else {
-                applyReverb(
-                    st.audioDataL, st.audioDataR, st.audioDataSize,
-                    st.reverbState.enable, st.reverbState.decaySec,
-                    st.reverbState.dampHz, st.reverbState.wetRatio,
-                    st.reverbState.preset
-                );
-            }
+            await this._applyRMSAnchor(st.audioDataL, st.audioDataR, async (bufL, bufR) => {
+                if ((st.reverbState.mode === 'ir' || st.reverbState.mode === 'conv') && st.reverbState.irEngine && st.reverbState.irEngine.isLoaded) {
+                    // Render pure wet (wetRatio = 1 on copies), RMS-match to dry, then equal-power sum
+                    const n = st.audioDataSize;
+                    const wetL = new Float32Array(bufL.subarray(0, n));
+                    const wetR = new Float32Array(bufR.subarray(0, n));
+                    await st.reverbState.irEngine.renderConvolution(
+                        wetL,
+                        wetR,
+                        n,
+                        st.reverbState.irPreDelay,
+                        1.0
+                    );
+                    let pDry = 0, pWet = 0;
+                    for (let i = 0; i < n; i++) {
+                        pDry += bufL[i] * bufL[i] + bufR[i] * bufR[i];
+                        pWet += wetL[i] * wetL[i] + wetR[i] * wetR[i];
+                    }
+                    const wetMatch = pWet > 1e-12 ? Math.sqrt(pDry / pWet) : 0.0;
+                    const irTheta = Math.max(0, Math.min(1, st.reverbState.wetRatio)) * (Math.PI / 2);
+                    const irDry = Math.cos(irTheta);
+                    const irWet = Math.sin(irTheta);
+                    for (let i = 0; i < n; i++) {
+                        bufL[i] = bufL[i] * irDry + wetL[i] * wetMatch * irWet;
+                        bufR[i] = bufR[i] * irDry + wetR[i] * wetMatch * irWet;
+                    }
+                } else {
+                    applyReverb(
+                        bufL, bufR, st.audioDataSize,
+                        st.reverbState.enable, st.reverbState.decaySec,
+                        st.reverbState.dampHz, st.reverbState.wetRatio,
+                        st.reverbState.preset
+                    );
+                }
+            });
         }
+
+        // WYSIWYG 5-band EQ (post-Reverb, pre tail-wrap): same curve for live playback and WAV export
+        this._applyPCMEq(st.audioDataL, st.audioDataR, st.audioDataSize, config);
 
         // Phrase Tail Wrapping for Seamless Loop
         const M = Math.min(1024, Math.floor(st.audioDataSize / 4));

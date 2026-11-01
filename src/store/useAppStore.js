@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { deleteCustomDataset, listCustomDatasets } from './customDatasetDb.js';
+
+// Safe dataset for tracks whose custom_ vault record no longer exists
+const CUSTOM_FALLBACK_DATA_TYPE = 'pulsar-vela';
+const isCustomId = (id) => typeof id === 'string' && id.startsWith('custom_');
 
 export const TRACK_PALETTE = [
   '#d48b94', // 1. Dusty Rose
@@ -108,6 +113,10 @@ export const useAppStore = create(persist((set, get) => ({
   scale: INITIAL_BOOT_STATE.scale,
   masterVolume: INITIAL_BOOT_STATE.masterVolume,
   currentDataType: 'pulsar-vela', // mirrors the selected track's dataType
+
+  // --- CUSTOM INGESTS (metadata only; Float32Array payloads live in IndexedDB 'AstroSonicVault') ---
+  // Item shape: { id, title, desc, category: 'Custom Ingests', points, format, dateAdded }
+  customDatasets: [],
 
   // --- PARAMETER MAPPING ENGINE (COLUMN 2) ---
   pitch: {
@@ -287,6 +296,33 @@ export const useAppStore = create(persist((set, get) => ({
     ),
   })),
 
+  registerCustomDataset: (metadata) => set((s) => {
+    if (!metadata || !isCustomId(metadata.id)) return {};
+    const entry = {
+      id: metadata.id,
+      title: metadata.title || metadata.id,
+      desc: metadata.desc || '',
+      category: 'Custom Ingests',
+      points: Number(metadata.points) || 0,
+      format: metadata.format || 'unknown',
+      dateAdded: metadata.dateAdded || new Date().toISOString()
+    };
+    const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
+    return { customDatasets: [...rest, entry] };
+  }),
+  removeCustomDataset: (id) => {
+    set((s) => {
+      const customDatasets = (s.customDatasets || []).filter((d) => d.id !== id);
+      const tracks = (s.tracks || []).map((t) => (t.dataType === id ? { ...t, dataType: CUSTOM_FALLBACK_DATA_TYPE } : t));
+      return {
+        customDatasets,
+        tracks,
+        currentDataType: s.currentDataType === id ? CUSTOM_FALLBACK_DATA_TYPE : s.currentDataType
+      };
+    });
+    deleteCustomDataset(id).catch((err) => console.warn('[AstroSonicVault] delete failed', err));
+  },
+
   updatePitch: (updates) => set((s) => ({ pitch: { ...s.pitch, ...updates } })),
   updateVelocity: (updates) => set((s) => ({ velocity: { ...s.velocity, ...updates } })),
   updateFilter: (updates) => set((s) => ({ filter: { ...s.filter, ...updates } })),
@@ -395,6 +431,7 @@ export const useAppStore = create(persist((set, get) => ({
   storage: createJSONStorage(() => sessionStorage),
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
+    // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
     const { isPlaying, activeModal, ...persistedSlice } = state;
     return persistedSlice;
   },
@@ -402,6 +439,22 @@ export const useAppStore = create(persist((set, get) => ({
   onRehydrateStorage: () => (state) => {
     if (state?.theme) {
       document.body.setAttribute('data-theme', state.theme);
+    }
+    // Reconcile persisted custom metadata against the vault (records may have been cleared).
+    if (state?.customDatasets?.length) {
+      listCustomDatasets().then((records) => {
+        const live = new Set(records.map((r) => r.id));
+        const cur = useAppStore.getState();
+        const kept = (cur.customDatasets || []).filter((d) => live.has(d.id));
+        if (kept.length === (cur.customDatasets || []).length) return;
+        const keptIds = new Set(kept.map((d) => d.id));
+        const fix = (dt) => (isCustomId(dt) && !keptIds.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);
+        useAppStore.setState({
+          customDatasets: kept,
+          tracks: cur.tracks.map((t) => ({ ...t, dataType: fix(t.dataType) })),
+          currentDataType: fix(cur.currentDataType)
+        });
+      }).catch(() => { /* vault unavailable: keep metadata as-is */ });
     }
   },
   // Rehydration migration: sessions persisted before the Delay module lack mappingModules.delay.
@@ -419,6 +472,14 @@ export const useAppStore = create(persist((set, get) => ({
             }
           }));
     }
+    // Guard dangling custom_ dataTypes whose metadata / vault record no longer exists.
+    merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
+    const knownCustom = new Set(merged.customDatasets.map((d) => d?.id));
+    const guardType = (dt) => (isCustomId(dt) && !knownCustom.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (isCustomId(t?.dataType) ? { ...t, dataType: guardType(t.dataType) } : t));
+    }
+    merged.currentDataType = guardType(merged.currentDataType);
     return merged;
   }
 }));
