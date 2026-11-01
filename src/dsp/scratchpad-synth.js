@@ -1,0 +1,185 @@
+/**
+ * ScratchpadSynth: isolated audition player for the Ingest Lab sandbox.
+ *
+ * Owns its own lazily-created AudioContext and a dedicated `previewGainNode` wired straight to
+ * that context's destination. It never touches SynthEngine's masterSumNode / masterGainNode /
+ * analyser / EQ chain, so previews cannot interfere with the main transport or the master bus.
+ * (synth-engine.js keeps its context private per instance, so a separate context is the only
+ * way to guarantee zero coupling.)
+ */
+
+export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
+
+const LOOP_SECONDS = 4;
+const PEAK_GAIN = 0.25;
+const RAMP_SECONDS = 0.015;
+const EDGE_FADE_SECONDS = 0.004;
+const TWO_PI = Math.PI * 2;
+
+// Linear read of a normalised curve at fractional position t in [0, 1).
+function sampleCurve(data, t) {
+  const n = data.length;
+  const pos = t * (n - 1);
+  const i = Math.floor(pos);
+  const f = pos - i;
+  const a = data[i];
+  const b = data[Math.min(n - 1, i + 1)];
+  return a + (b - a) * f;
+}
+
+/** Renders one loop of preview audio from normalised [0, 1] data. Pure; returns Float32Array. */
+export function renderPreviewLoop(data, timbre, sampleRate) {
+  const len = Math.floor(LOOP_SECONDS * sampleRate);
+  const out = new Float32Array(len);
+  if (!data || data.length < 2) return out;
+
+  if (timbre === 'click') {
+    // Pulsar Click: 64 evenly spaced pings; each one's pitch follows the data under it.
+    const clicks = 64;
+    const spacing = Math.floor(len / clicks);
+    const decay = Math.floor(0.045 * sampleRate);
+    for (let c = 0; c < clicks; c++) {
+      const start = c * spacing;
+      const v = sampleCurve(data, c / clicks);
+      const freq = 400 * Math.pow(2, v * 3); // 400 Hz .. 3.2 kHz
+      const amp = 0.35 + 0.65 * v;
+      for (let k = 0; k < decay && start + k < len; k++) {
+        const env = Math.exp(-6 * (k / decay));
+        out[start + k] += Math.sin(TWO_PI * freq * (k / sampleRate)) * env * amp;
+      }
+    }
+  } else if (timbre === 'bell') {
+    // Harmonic Bell: inharmonic partials over a data-driven fundamental (110 .. 440 Hz).
+    const ratios = [1, 2.76, 5.4];
+    const weights = [1, 0.5, 0.25];
+    const phases = [0, 0, 0];
+    for (let i = 0; i < len; i++) {
+      const v = sampleCurve(data, i / len);
+      const f0 = 110 * Math.pow(2, v * 2);
+      let s = 0;
+      for (let h = 0; h < ratios.length; h++) {
+        phases[h] += (TWO_PI * f0 * ratios[h]) / sampleRate;
+        s += Math.sin(phases[h]) * weights[h];
+      }
+      out[i] = (s / 1.75) * (0.4 + 0.6 * v);
+    }
+  } else {
+    // Pure Sub-Sine: single oscillator, 40 .. 160 Hz.
+    let phase = 0;
+    for (let i = 0; i < len; i++) {
+      const v = sampleCurve(data, i / len);
+      const f = 40 * Math.pow(2, v * 2);
+      phase += (TWO_PI * f) / sampleRate;
+      out[i] = Math.sin(phase);
+    }
+  }
+
+  // Short fades at the loop seam keep the wrap click-free.
+  const edge = Math.min(Math.floor(EDGE_FADE_SECONDS * sampleRate), len >> 1);
+  for (let i = 0; i < edge; i++) {
+    const g = i / edge;
+    out[i] *= g;
+    out[len - 1 - i] *= g;
+  }
+
+  // Normalise to unit peak so timbres audition at comparable loudness.
+  let peak = 0;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
+  if (peak > 0) for (let i = 0; i < len; i++) out[i] /= peak;
+  return out;
+}
+
+export class ScratchpadSynthPlayer {
+  constructor() {
+    this.audioCtx = null;
+    this.previewGainNode = null;
+    this.source = null;
+    this.startTime = 0;
+    this.playing = false;
+  }
+
+  _ensureContext() {
+    if (!this.audioCtx) {
+      const Ctx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+      if (!Ctx) return false;
+      this.audioCtx = new Ctx();
+      this.previewGainNode = this.audioCtx.createGain();
+      this.previewGainNode.gain.value = 0;
+      // Direct to the hardware destination: bypasses every master-bus node by construction.
+      this.previewGainNode.connect(this.audioCtx.destination);
+    }
+    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    return true;
+  }
+
+  get isPlaying() {
+    return this.playing;
+  }
+
+  playPreview(float32Array, timbre = 'sine') {
+    if (!float32Array || float32Array.length < 2) return;
+    if (!this._ensureContext()) return;
+    this._teardownSource();
+
+    const ctx = this.audioCtx;
+    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate);
+    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    buffer.getChannelData(0).set(samples);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(this.previewGainNode);
+
+    const now = ctx.currentTime;
+    const g = this.previewGainNode.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(0, now);
+    g.linearRampToValueAtTime(PEAK_GAIN, now + RAMP_SECONDS);
+
+    src.start(now);
+    this.source = src;
+    this.startTime = now;
+    this.playing = true;
+  }
+
+  stopPreview() {
+    if (!this.playing || !this.audioCtx) return;
+    this.playing = false;
+    const ctx = this.audioCtx;
+    const now = ctx.currentTime;
+    const g = this.previewGainNode.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + RAMP_SECONDS);
+
+    const src = this.source;
+    this.source = null;
+    if (src) {
+      try { src.stop(now + RAMP_SECONDS + 0.005); } catch { /* already stopped */ }
+      src.onended = () => { try { src.disconnect(); } catch { /* noop */ } };
+    }
+  }
+
+  /** Normalised loop phase 0..1 (0 when idle) for locking canvas playhead animation. */
+  getCurrentPhase() {
+    if (!this.playing || !this.audioCtx) return 0;
+    const elapsed = this.audioCtx.currentTime - this.startTime;
+    const phase = (elapsed % LOOP_SECONDS) / LOOP_SECONDS;
+    return phase < 0 ? 0 : phase;
+  }
+
+  // Hard-cut a previous source when restarting (gain is reset to 0 by the new ramp-in).
+  _teardownSource() {
+    if (this.source) {
+      try { this.source.stop(); } catch { /* noop */ }
+      try { this.source.disconnect(); } catch { /* noop */ }
+      this.source = null;
+    }
+    this.playing = false;
+  }
+}
+
+export const ScratchpadSynth = new ScratchpadSynthPlayer();
+export default ScratchpadSynth;
+

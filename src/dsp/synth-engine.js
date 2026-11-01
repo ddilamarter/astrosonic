@@ -855,6 +855,21 @@ export class SynthEngine {
             cfg.irPreDelay = Number(rm.preDelay) || 0;
         }
 
+        // Global Rack Bypass (RAW / FX): overlay forces every processing flag off. Per-module state in
+        // the store is untouched, so toggling back restores the rack exactly.
+        if (cfg.rackBypassed) {
+            cfg.mapPitch = false;
+            cfg.mapFilter = false;
+            cfg.mapDensity = false;
+            cfg.enableOverdrive = false;
+            cfg.enableEQ = false;
+            cfg.enableDelay = false;
+            cfg.enableReverb = false;
+            cfg.mapPan = false;
+            cfg.sculptSlew = false;
+            cfg.sculptInvert = false;
+        }
+
         return cfg;
     }
 
@@ -1010,6 +1025,7 @@ export class SynthEngine {
         const audioDataSize = st.audioDataSize;
         const totalBars = st.totalBars;
         const dspState = st.dspState;
+        let rawCustomBypass = false; // set by the custom_ branch when RAW sub-sine is rendered
 
         if (config) {
             st.reverbState.enable = config.enableReverb;
@@ -1828,6 +1844,8 @@ export class SynthEngine {
             const last = samples.length - 1;
             let phase = 0;
             const sFreq = {val: tonicFreq * octMultiplier}, sVel = {val: 0};
+            const rawBypass = Boolean(config && config.rackBypassed);
+            rawCustomBypass = rawBypass;
 
             for (let i = 0; i < audioDataSize; i++) {
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
@@ -1835,6 +1853,20 @@ export class SynthEngine {
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
                 dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
                 dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
+
+                if (rawBypass) {
+                    // RAW parity with the Ingest Lab Pure Sub-Sine audition (scratchpad-synth.js):
+                    // continuous 40..160 Hz sweep, no quantization / density gate / SVF / slew / invert.
+                    const posR = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
+                    const r0 = Math.floor(posR);
+                    const r1 = Math.min(last, r0 + 1);
+                    const rawV = samples[r0] + (samples[r1] - samples[r0]) * (posR - r0);
+                    const s = (telemetryData[i] = Math.max(0, Math.min(1, rawV)));
+                    const freqRaw = 40 * Math.pow(2, 2 * s);
+                    phase += (freqRaw / 44100) * Math.PI * 2;
+                    audioData[i] = Math.sin(phase);
+                    continue;
+                }
 
                 // Linear read across the sample vector: i in [0, audioDataSize-1] -> [0, last]
                 const pos = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
@@ -1870,6 +1902,11 @@ export class SynthEngine {
         }
         for (let i = 0; i < audioDataSize; i++) {
             audioData[i] = (audioData[i] / max) * 0.8;
+        }
+        if (rawCustomBypass) {
+            // Audition level parity: 0.8 peak * (0.25 / 0.8) = 0.25 (ScratchpadSynth PEAK_GAIN)
+            const rawScale = 0.25 / 0.8;
+            for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;
         }
 
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness

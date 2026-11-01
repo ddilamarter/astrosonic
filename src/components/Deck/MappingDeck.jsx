@@ -155,6 +155,8 @@ export function MappingDeck() {
   const sculpt = useAppStore((s) => s.sculpt);
   const updateSculpt = useAppStore((s) => s.updateSculpt);
   const bpm = useAppStore((s) => s.bpm);
+  const rackBypassed = useAppStore((s) => s.rackBypassed);
+  const toggleRackBypass = useAppStore((s) => s.toggleRackBypass);
 
   const drawersOpen = useAppStore((s) => s.drawersOpen);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
@@ -201,7 +203,19 @@ export function MappingDeck() {
     >
       {/* 1. MAPPING ENGINE */}
       <div className="cyber-panel col-inspector section-box">
-        <h2>Rule The Cosmos</h2>
+        <div className="sticky top-0 z-20 flex items-center justify-between pb-2 mb-2 border-b border-[var(--border)] bg-[var(--panel-bg)]">
+          <h2>Rule The Cosmos</h2>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!rackBypassed}
+            aria-label="Toggle Master FX Bypass"
+            onClick={toggleRackBypass}
+            className={`rack-bypass-btn cyber-badge ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
+          >
+            {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
+          </button>
+        </div>
         <div className="signal-flow-ribbon" role="img" aria-label="Signal flow: input to output">
           <span className="sfr-node sfr-io">IN</span>
           {SIGNAL_FLOW_NODES.map((node) => (
@@ -216,7 +230,7 @@ export function MappingDeck() {
         <p className="section-desc">
           Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
         </p>
-        <div className="mapping-grid">
+        <div className={`mapping-grid${rackBypassed ? ' opacity-50 pointer-events-none' : ''}`} aria-disabled={rackBypassed}>
           {/* SCULPTING STRIP (Module 01: Slew Limiting + Invert Curve, consolidated) */}
           <ModuleStrip
             id="sculpt"

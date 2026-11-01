@@ -108,6 +108,9 @@ export const useAppStore = create(persist((set, get) => ({
 
   // --- GLOBAL TRANSPORT STATE ---
   isPlaying: false,
+  // Global Rack Bypass (RAW / FX): volatile, never persisted (resets on reload)
+  rackBypassed: false,
+  toggleRackBypass: () => set((s) => ({ rackBypassed: !s.rackBypassed })),
   bpm: INITIAL_BOOT_STATE.bpm,
   totalBars: INITIAL_BOOT_STATE.totalBars,
   scale: INITIAL_BOOT_STATE.scale,
@@ -310,6 +313,27 @@ export const useAppStore = create(persist((set, get) => ({
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
     return { customDatasets: [...rest, entry] };
   }),
+  // Loads every record's metadata from the IndexedDB vault into Zustand (vault is source of truth).
+  hydrateCustomDatasets: async () => {
+    try {
+      const records = await listCustomDatasets();
+      const entries = (records || [])
+        .filter((m) => m && isCustomId(m.id))
+        .map((m) => ({
+          id: m.id,
+          title: m.title || m.id,
+          desc: m.desc || '',
+          category: 'Custom Ingests',
+          points: Number(m.points) || 0,
+          format: m.format || 'unknown',
+          dateAdded: m.dateAdded || new Date().toISOString()
+        }))
+        .sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)));
+      set({ customDatasets: entries });
+    } catch (err) {
+      console.warn('[AstroSonicVault] hydrate failed', err);
+    }
+  },
   removeCustomDataset: (id) => {
     set((s) => {
       const customDatasets = (s.customDatasets || []).filter((d) => d.id !== id);
@@ -364,6 +388,7 @@ export const useAppStore = create(persist((set, get) => ({
     const activeTrack = (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0];
     const trackRev = activeTrack?.mappingModules?.reverb || s.reverb || {};
     return {
+      rackBypassed: s.rackBypassed,
       scale: s.scale,
       tempo: s.bpm,
       timeStretch: s.totalBars,
@@ -432,7 +457,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration
@@ -483,4 +508,7 @@ export const useAppStore = create(persist((set, get) => ({
     return merged;
   }
 }));
+
+// Populate the catalog from the IndexedDB vault on boot (survives reloads).
+if (typeof indexedDB !== 'undefined') useAppStore.getState().hydrateCustomDatasets();
 

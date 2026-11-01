@@ -1,7 +1,9 @@
 import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
+import { combineDatasetGroups, useDatasetCatalog } from '../../constants/datasetCatalog.js';
 
-export const DATASET_GROUPS = [
+// Immutable built-in catalog. Always combine with customDatasets via combineDatasetGroups().
+export const STATIC_DATASET_GROUPS = [
   {
     category: 'Solar Dynamics (SDO)',
     items: [
@@ -58,7 +60,23 @@ export const DATASET_GROUPS = [
   }
 ];
 
+// Live catalog (static + 'Custom Ingests'), kept in sync in place with the store so legacy
+// consumers that map DATASET_GROUPS at render time (the Track Manager dataset popover) see
+// inducted datasets without modification. New code should prefer useDatasetCatalog(STATIC_DATASET_GROUPS).
+export const DATASET_GROUPS = [...STATIC_DATASET_GROUPS];
+
+const syncLiveCatalog = (customDatasets) => {
+  const next = combineDatasetGroups(STATIC_DATASET_GROUPS, customDatasets);
+  DATASET_GROUPS.length = 0;
+  DATASET_GROUPS.push(...next);
+};
+syncLiveCatalog(useAppStore.getState().customDatasets);
+useAppStore.subscribe((state, prev) => {
+  if (state.customDatasets !== prev.customDatasets) syncLiveCatalog(state.customDatasets);
+});
+
 export function DatasetLibrary() {
+  const catalog = useDatasetCatalog(STATIC_DATASET_GROUPS);
   const currentDataType = useAppStore((s) => s.currentDataType);
   const setTrackDataType = useAppStore((s) => s.setTrackDataType);
   const activeTrack = useAppStore(
@@ -67,8 +85,8 @@ export function DatasetLibrary() {
   const activeDataType = activeTrack?.dataType || currentDataType;
   const openModal = useAppStore((s) => s.openModal);
 
-  const activeItem = DATASET_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeDataType);
-  const totalSets = DATASET_GROUPS.reduce((sum, g) => sum + g.items.length, 0);
+  const activeItem = catalog.flatMap((g) => g.items).find((i) => i.id === activeDataType);
+  const totalSets = catalog.reduce((sum, g) => sum + g.items.length, 0);
 
   return (
     <div className="cyber-panel col-sources w-full min-w-0 flex flex-col overflow-hidden flex-shrink-0 p-4">

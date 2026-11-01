@@ -26,6 +26,7 @@ export function useSynthEngine() {
   const eq = useAppStore((s) => s.eq);
   const getConfigSnapshot = useAppStore((s) => s.getConfigSnapshot);
   const tracks = useAppStore((s) => s.tracks);
+  const rackBypassed = useAppStore((s) => s.rackBypassed);
 
   // Full-regeneration key: the SET of track ids only (add / remove). Every per-track edit (dataset,
   // sculpting, reverb and the pitch / velocity / filter / overdrive / density / pan PCM modules)
@@ -66,7 +67,7 @@ export function useSynthEngine() {
     if (!synthRef.current) return;
     const r = trackReverb || {};
     synthRef.current.updateLiveReverb({
-      enabled: r.enabled ?? false,
+      enabled: rackBypassed ? false : (r.enabled ?? false),
       mix: Number(r.mix ?? 30),
       decay: Number(r.decay ?? 2.0),
       damping: Number(r.damping ?? 6000),
@@ -74,7 +75,17 @@ export function useSynthEngine() {
       mode: r.mode || 'freeverb',
       preset: r.preset || 'station',
     });
-  }, [trackReverb]);
+  }, [trackReverb, rackBypassed]);
+
+  // 2c-bis. Global Rack Bypass: live pan offsets are zeroed (or restored from module state), then the
+  // full PCM regeneration below (rackBypassed is a trigger dependency) applies RAW / FX immediately.
+  useEffect(() => {
+    (useAppStore.getState().tracks || []).forEach((t) => {
+      const pm = t.mappingModules?.pan;
+      const restored = pm && pm.enabled !== false ? Number(pm.offset) || 0 : 0;
+      synth.updateLiveParam(t.id, 'pan', 'offset', rackBypassed ? 0 : restored);
+    });
+  }, [synth, rackBypassed]);
 
   // 3. Synthesis Buffer Regeneration (Debounced via requestAnimationFrame)
   const triggerBufferUpdate = useCallback(() => {
@@ -233,6 +244,7 @@ export function useSynthEngine() {
     sculpt,
     spatial,
     reverb,
+    rackBypassed, // Global RAW / FX bypass regenerates every track
     trackRenderKey // Track set changes (add / remove) only
   ]);
 
