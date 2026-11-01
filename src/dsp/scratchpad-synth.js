@@ -8,6 +8,8 @@
  * way to guarantee zero coupling.)
  */
 
+import { conditionedValueToHz } from './conditioning.js';
+
 export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
 const LOOP_SECONDS = 4;
@@ -28,7 +30,7 @@ function sampleCurve(data, t) {
 }
 
 /** Renders one loop of preview audio from normalised [0, 1] data. Pure; returns Float32Array. */
-export function renderPreviewLoop(data, timbre, sampleRate) {
+export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
   const len = Math.floor(LOOP_SECONDS * sampleRate);
   const out = new Float32Array(len);
   if (!data || data.length < 2) return out;
@@ -41,7 +43,7 @@ export function renderPreviewLoop(data, timbre, sampleRate) {
     for (let c = 0; c < clicks; c++) {
       const start = c * spacing;
       const v = sampleCurve(data, c / clicks);
-      const freq = 400 * Math.pow(2, v * 3); // 400 Hz .. 3.2 kHz
+      const freq = conditionedValueToHz(v, recipe);
       const amp = 0.35 + 0.65 * v;
       for (let k = 0; k < decay && start + k < len; k++) {
         const env = Math.exp(-6 * (k / decay));
@@ -55,7 +57,7 @@ export function renderPreviewLoop(data, timbre, sampleRate) {
     const phases = [0, 0, 0];
     for (let i = 0; i < len; i++) {
       const v = sampleCurve(data, i / len);
-      const f0 = 110 * Math.pow(2, v * 2);
+      const f0 = conditionedValueToHz(v, recipe);
       let s = 0;
       for (let h = 0; h < ratios.length; h++) {
         phases[h] += (TWO_PI * f0 * ratios[h]) / sampleRate;
@@ -68,7 +70,7 @@ export function renderPreviewLoop(data, timbre, sampleRate) {
     let phase = 0;
     for (let i = 0; i < len; i++) {
       const v = sampleCurve(data, i / len);
-      const f = 40 * Math.pow(2, v * 2);
+      const f = conditionedValueToHz(v, recipe);
       phase += (TWO_PI * f) / sampleRate;
       out[i] = Math.sin(phase);
     }
@@ -116,13 +118,17 @@ export class ScratchpadSynthPlayer {
     return this.playing;
   }
 
-  playPreview(float32Array, timbre = 'sine') {
+  /** options: { timbre = 'sine', recipe: { register, quantize } }. A bare string is accepted as the timbre. */
+  playPreview(float32Array, options = {}) {
     if (!float32Array || float32Array.length < 2) return;
     if (!this._ensureContext()) return;
     this._teardownSource();
 
+    const opts = typeof options === 'string' ? { timbre: options } : (options || {});
+    const timbre = opts.timbre || 'sine';
+
     const ctx = this.audioCtx;
-    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate);
+    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate, opts.recipe);
     const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
 

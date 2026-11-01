@@ -241,13 +241,28 @@ export const useAppStore = create(persist((set, get) => ({
   }),
   removeTrack: (id) => set((s) => {
     if (s.tracks.length <= 1) return {};
-    const tracks = s.tracks.filter((t) => t.id !== id);
-    if (tracks.length === s.tracks.length) return {};
+    const removedIndex = s.tracks.findIndex((t) => t.id === id);
+    if (removedIndex < 0) return {};
+    const removedTrack = s.tracks[removedIndex];
+    const wasSoloed = Boolean(removedTrack.solo ?? removedTrack.mixer?.solo);
+    // Surviving tracks keep their object identity (no audio mutation) unless a solo state must be cleared
+    let tracks = s.tracks.filter((t) => t.id !== id);
+    if (wasSoloed) {
+      // The solo owner is gone: clear any residual solo flag so no remaining track is muted or gain-jumped
+      tracks = tracks.map((t) => (
+        (t.solo || t.mixer?.solo)
+          ? { ...t, solo: false, mixer: { ...t.mixer, solo: false } }
+          : t
+      ));
+    }
     const removedSelected = s.selectedTrackId === id;
+    // Nearest valid neighbour: the track that slides into the removed slot, else the new last track
+    const neighbour = removedSelected ? tracks[Math.min(removedIndex, tracks.length - 1)] : null;
     return {
       tracks,
-      selectedTrackId: removedSelected ? tracks[0].id : s.selectedTrackId,
-      currentDataType: removedSelected ? (tracks[0].dataType || s.currentDataType) : s.currentDataType
+      selectedTrackId: removedSelected ? neighbour.id : s.selectedTrackId,
+      currentDataType: removedSelected ? (neighbour.dataType || s.currentDataType) : s.currentDataType,
+      ...(wasSoloed ? { soloTrackId: null } : {})
     };
   }),
   updateTrackMixer: (id, key, val) => set((s) => ({

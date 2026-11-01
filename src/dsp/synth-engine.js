@@ -3,6 +3,54 @@ import { applyReverb } from './reverb-engine.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
+import { conditionedValueToHz } from './conditioning.js';
+
+// Pristine per-render DSP state. Every track render deep-clones this so no smoothed parameter
+// (20 ms slews, filter / pan / width state) can leak between tracks or between regenerations.
+const DSP_STATE_TEMPLATE = Object.freeze({
+    pitchDepth: 0.5,
+    filtCutoff: 200,
+    filtDepth: 1.0,
+    panDepth: 1.0,
+    panOffset: 0.0,
+    stereoWidth: 1.0,
+    monoBass: 140,
+    slewAttack: 100,
+    slewDecay: 500
+});
+
+const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'sculpt'];
+
+/**
+ * Unified Track Module Flag Resolver. Single source of truth for every on/off decision so that
+ * Master Bypass (RAW) and manually switching every module off resolve to the same flags (B == C).
+ * effective flag = !isBypassed && Boolean(track.mappingModules[mod].enabled)
+ */
+export function resolveTrackFlags(track, globalConfig) {
+    const isBypassed = !!globalConfig && globalConfig.rackBypassed === true;
+    const mm = (track && track.mappingModules) || {};
+    const flags = { isBypassed };
+    for (const mod of TRACK_FLAG_MODULES) {
+        flags[mod] = !isBypassed && Boolean(mm[mod] && mm[mod].enabled);
+    }
+
+    // Sculpt: slew / invert come from the track's sculpt module when it exists; otherwise from the
+    // global sculpt slice (the current UI). Forced off while bypassed.
+    const sc = mm.sculpt;
+    if (isBypassed) {
+        flags.sculptSlew = false;
+        flags.sculptInvert = false;
+    } else if (sc && typeof sc === 'object') {
+        flags.sculptSlew = Boolean(sc.enabled) && (sc.slewEnabled ?? sc.slew ?? true) !== false;
+        flags.sculptInvert = Boolean(sc.enabled) && Boolean(sc.invert);
+    } else {
+        flags.sculptSlew = Boolean(globalConfig && globalConfig.sculptSlew);
+        flags.sculptInvert = Boolean(globalConfig && globalConfig.sculptInvert);
+    }
+    // mapVelocity is part of the bypass set: identity gain 1.0 when off or bypassed
+    flags.mapVelocity = flags.velocity;
+    return flags;
+}
 
 export class SynthEngine {
     constructor() {
@@ -40,17 +88,7 @@ export class SynthEngine {
             irEngine: null
         };
 
-        this.dspState = {
-            pitchDepth: 0.5,
-            filtCutoff: 200,
-            filtDepth: 1.0,
-            panDepth: 1.0,
-            panOffset: 0.0,
-            stereoWidth: 1.0,
-            monoBass: 140,
-            slewAttack: 100,
-            slewDecay: 500
-        };
+        this.dspState = JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE));
 
         /* === [MODULE: POLYPHONIC TRACK VOICES] START === */
         // trackId -> channel strip (insert nodes + per-track buffer + active source)
@@ -604,7 +642,7 @@ export class SynthEngine {
         let st = this._renderStates.get(trackId);
         if (!st) {
             st = {
-                dspState: { ...this.dspState },
+                dspState: JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE)),
                 reverbState: {
                     enable: true, mode: 'freeverb', decaySec: 2.0, dampHz: 6000.0,
                     wetRatio: 0.3, irPreDelay: 0, irEngine: null
@@ -757,7 +795,6 @@ export class SynthEngine {
         if (pm) {
             // The track module is the source of truth for the on/off state (Column 2 no longer
             // writes the legacy global pitch slice)
-            if (pm.enabled !== undefined) cfg.mapPitch = Boolean(pm.enabled);
             if (pm.scale !== undefined) cfg.scale = pm.scale;
             if (pm.depth !== undefined) cfg.pitchDepth = Number(pm.depth);
             if (pm.snap !== undefined) cfg.pitchSnap = Number(pm.snap);
@@ -770,7 +807,6 @@ export class SynthEngine {
 
         const dm = mm.density;
         if (dm) {
-            if (dm.enabled !== undefined) cfg.mapDensity = Boolean(dm.enabled);
             if (dm.depth !== undefined) cfg.denseDepth = Number(dm.depth);
             if (dm.grid !== undefined) cfg.denseGrid = Number(dm.grid);
             if (dm.gate !== undefined) cfg.denseGate = Number(dm.gate);
@@ -780,7 +816,6 @@ export class SynthEngine {
         // Dynamics (velocity): the track module replaces the dead legacy global velocity slice
         const vm = mm.velocity;
         if (vm) {
-            cfg.mapVelocity = vm.enabled !== false;
             cfg.velTopology = ['saturation', 'transient', 'expander'].includes(vm.mode) ? vm.mode : 'expander';
             cfg.velDepth = Number(vm.depth ?? 100);
             cfg.velFloor = Number(vm.floor ?? 0);
@@ -791,7 +826,6 @@ export class SynthEngine {
         // Filter: module cutoff / resonance(Q) / depth / mode drive the in-render SVF
         const fm = mm.filter;
         if (fm) {
-            cfg.mapFilter = fm.enabled !== false;
             cfg.filtType = ['lowpass', 'bandpass', 'highpass'].includes(fm.mode) ? fm.mode : 'lowpass';
             cfg.filtCutoff = Number(fm.cutoff ?? 2500);
             cfg.filtRes = Number(fm.resonance ?? 1.5) * 10; // renderer divides by 10 -> Q
@@ -801,7 +835,6 @@ export class SynthEngine {
         // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
         const om = mm.overdrive;
         if (om) {
-            cfg.enableOverdrive = Boolean(om.enabled);
             cfg.overdriveMode = om.mode || 'silicon';
             cfg.overdriveDrive = Number(om.drive ?? 0);
             cfg.overdriveTone = Number(om.tone ?? 800);
@@ -812,7 +845,6 @@ export class SynthEngine {
         // EQ: per-track 5-band state rendered into the PCM (WYSIWYG with WAV export)
         const eqm = mm.eq;
         if (eqm) {
-            cfg.enableEQ = Boolean(eqm.enabled);
             cfg.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
             cfg.eqBands = {
                 low: Number(eqm.low) || 0,
@@ -822,14 +854,12 @@ export class SynthEngine {
                 high: Number(eqm.high) || 0
             };
         } else {
-            cfg.enableEQ = false;
             cfg.eqBands = null;
         }
 
         // Delay: metric-synced time (beats at the current tempo), feedback and mix rendered into the PCM
         const dlm = mm.delay;
         const delayBeatMap = { '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 };
-        cfg.enableDelay = Boolean(dlm && dlm.enabled);
         cfg.delayBeats = delayBeatMap[dlm?.time] ?? 0.5;
         cfg.delayFeedback = Math.min(0.85, Math.max(0, Number(dlm?.feedback ?? 30) / 100));
         cfg.delayMix = Math.max(0, Math.min(1, Number(dlm?.mix ?? 0) / 100));
@@ -838,7 +868,6 @@ export class SynthEngine {
         // live on the channel strip (and by the export mixer), so it is excluded here to avoid doubling.
         const sm = mm.pan;
         if (sm) {
-            cfg.mapPan = sm.enabled !== false;
             cfg.panDepth = Number(sm.depth ?? 100);
             cfg.panMode = ['data', 'transit', 'orbit'].includes(sm.mode) ? sm.mode : 'data';
             cfg.panOffset = 0;
@@ -846,7 +875,6 @@ export class SynthEngine {
 
         const rm = mm.reverb;
         if (rm) {
-            cfg.enableReverb = Boolean(rm.enabled);
             cfg.reverbMode = rm.mode || 'freeverb';
             cfg.reverbPreset = rm.preset || 'station';
             cfg.reverbDecay = Number(rm.decay) || 2.0;
@@ -855,19 +883,28 @@ export class SynthEngine {
             cfg.irPreDelay = Number(rm.preDelay) || 0;
         }
 
-        // Global Rack Bypass (RAW / FX): overlay forces every processing flag off. Per-module state in
+        // Unified flag resolution (Master Bypass RAW == every module manually OFF). Per-module state in
         // the store is untouched, so toggling back restores the rack exactly.
-        if (cfg.rackBypassed) {
-            cfg.mapPitch = false;
-            cfg.mapFilter = false;
-            cfg.mapDensity = false;
-            cfg.enableOverdrive = false;
-            cfg.enableEQ = false;
-            cfg.enableDelay = false;
-            cfg.enableReverb = false;
-            cfg.mapPan = false;
-            cfg.sculptSlew = false;
-            cfg.sculptInvert = false;
+        const flags = resolveTrackFlags(track, globalConfig);
+        cfg.mapPitch = flags.pitch;
+        cfg.mapVelocity = flags.mapVelocity;
+        cfg.mapFilter = flags.filter;
+        cfg.mapDensity = flags.density;
+        cfg.enableOverdrive = flags.overdrive;
+        cfg.enableEQ = flags.eq;
+        cfg.enableDelay = flags.delay;
+        cfg.enableReverb = flags.reverb;
+        cfg.mapPan = flags.pan;
+        cfg.sculptSlew = flags.sculptSlew;
+        cfg.sculptInvert = flags.sculptInvert;
+
+        // Pitch gate: when disabled / bypassed the native dataset frequency is untouched
+        // (no octave multiplier, snap, glide, coarse / fine detune or depth bend).
+        if (!flags.pitch) {
+            cfg.pitchRegister = 0;
+            cfg.pitchSnap = 0;
+            cfg.pitchGlide = 0;
+            cfg.pitchDepth = 0;
         }
 
         return cfg;
@@ -883,15 +920,21 @@ export class SynthEngine {
         this._compositeDirty = true;
         const cfg = this._buildTrackConfig(track, globalConfig);
         const st = this._getRenderState(track.id);
+        // Hermetic isolation: fresh DSP state per render, so no 20 ms parameter smoothing (or any
+        // other residual) from a previous render / sibling track can influence this track's PCM.
+        const trackDspState = JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE));
+        st.dspState = trackDspState;
         st.currentDataType = track.dataType || this.currentDataType;
 
         // Custom ingests: hydrate the normalized samples from the IndexedDB vault before rendering.
         // Failure (missing record / vault unavailable) leaves customSamples null -> safe drone fallback.
         st.customSamples = null;
+        st.customRecipe = { register: 'sub', quantize: 'continuous' };
         if (st.currentDataType.startsWith('custom_')) {
             try {
                 const rec = await getCustomDataset(st.currentDataType);
                 st.customSamples = rec && rec.samples && rec.samples.length ? rec.samples : null;
+                st.customRecipe = rec?.metadata?.recipe || { register: 'sub', quantize: 'continuous' };
             } catch (err) {
                 console.warn('[SynthEngine] custom dataset hydrate failed:', err);
             }
@@ -1025,7 +1068,7 @@ export class SynthEngine {
         const audioDataSize = st.audioDataSize;
         const totalBars = st.totalBars;
         const dspState = st.dspState;
-        let rawCustomBypass = false; // set by the custom_ branch when RAW sub-sine is rendered
+        let customNeutralGain = false; // set by the custom_ branch when velocity / density / filter are all off
 
         if (config) {
             st.reverbState.enable = config.enableReverb;
@@ -1843,9 +1886,9 @@ export class SynthEngine {
             const samples = st.customSamples;
             const last = samples.length - 1;
             let phase = 0;
-            const sFreq = {val: tonicFreq * octMultiplier}, sVel = {val: 0};
-            const rawBypass = Boolean(config && config.rackBypassed);
-            rawCustomBypass = rawBypass;
+            const sFreq = {val: 40 * octMultiplier}, sVel = {val: 0};
+            // Neutral audition gain whenever no dynamics module is shaping the sine (B == C parity)
+            customNeutralGain = !isVelMapped && !isDensityMapped && !isFiltMapped;
 
             for (let i = 0; i < audioDataSize; i++) {
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
@@ -1854,20 +1897,6 @@ export class SynthEngine {
                 dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
                 dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
 
-                if (rawBypass) {
-                    // RAW parity with the Ingest Lab Pure Sub-Sine audition (scratchpad-synth.js):
-                    // continuous 40..160 Hz sweep, no quantization / density gate / SVF / slew / invert.
-                    const posR = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
-                    const r0 = Math.floor(posR);
-                    const r1 = Math.min(last, r0 + 1);
-                    const rawV = samples[r0] + (samples[r1] - samples[r0]) * (posR - r0);
-                    const s = (telemetryData[i] = Math.max(0, Math.min(1, rawV)));
-                    const freqRaw = 40 * Math.pow(2, 2 * s);
-                    phase += (freqRaw / 44100) * Math.PI * 2;
-                    audioData[i] = Math.sin(phase);
-                    continue;
-                }
-
                 // Linear read across the sample vector: i in [0, audioDataSize-1] -> [0, last]
                 const pos = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
                 const i0 = Math.floor(pos);
@@ -1875,8 +1904,13 @@ export class SynthEngine {
                 const raw = samples[i0] + (samples[i1] - samples[i0]) * (pos - i0);
                 const s = (telemetryData[i] = processSlew(processInvert(Math.max(0, Math.min(1, raw)))));
 
-                const bendFactor = dspState.pitchDepth;
-                const freq = tonicFreq * octMultiplier * Math.pow(2, (s - 0.5) * bendFactor * 2);
+                // Native baseline = the inducted conditioning recipe (register + quantize), identical to the
+                // Ingest Lab audition path; legacy records default to continuous 40-160 Hz.
+                const baseFreq = conditionedValueToHz(s, st.customRecipe);
+                // Pitch mapping (register / detune / depth) modulates around that baseline; when pitch is
+                // off or bypassed octMultiplier == 1 and the bend is 0, leaving baseFreq untouched.
+                const bendFactor = isPitchMapped ? dspState.pitchDepth : 0;
+                const freq = baseFreq * octMultiplier * Math.pow(2, (s - 0.5) * bendFactor * 2);
                 phase += (processFreq(freq, sFreq) / 44100) * Math.PI * 2;
 
                 const env = processVelocity(s, sVel);
@@ -1903,7 +1937,7 @@ export class SynthEngine {
         for (let i = 0; i < audioDataSize; i++) {
             audioData[i] = (audioData[i] / max) * 0.8;
         }
-        if (rawCustomBypass) {
+        if (customNeutralGain) {
             // Audition level parity: 0.8 peak * (0.25 / 0.8) = 0.25 (ScratchpadSynth PEAK_GAIN)
             const rawScale = 0.25 / 0.8;
             for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;

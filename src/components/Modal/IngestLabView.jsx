@@ -3,6 +3,24 @@ import { useAppStore } from '../../store/useAppStore.js';
 import { saveCustomDataset } from '../../store/customDatasetDb.js';
 import { parseDatasetBuffer, createCustomDatasetId } from '../../dsp/dataset-intake.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
+import { applyConditioning } from '../../dsp/conditioning.js';
+
+const SMOOTHING_OPTIONS = [
+  { value: 1, label: 'Off' },
+  { value: 3, label: 'Low' },
+  { value: 7, label: 'Med' },
+  { value: 15, label: 'High' }
+];
+const REGISTER_OPTIONS = [
+  { id: 'sub', label: 'Sub-Bass (40-160Hz)' },
+  { id: 'baritone', label: 'Baritone (110-440Hz)' },
+  { id: 'high', label: 'Shimmer (300-1200Hz)' }
+];
+const QUANTIZE_OPTIONS = [
+  { id: 'continuous', label: 'Continuous' },
+  { id: 'chromatic', label: 'Chromatic 12-TET' },
+  { id: 'pentatonic', label: 'Minor Pentatonic' }
+];
 
 const ACCEPT = '.fits,.fit,.fts,.csv,.tsv,.txt';
 const RESOLUTIONS = [1024, 2048, 4096];
@@ -102,6 +120,12 @@ export function IngestLabView({ onInducted }) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [inducting, setInducting] = useState(false);
+  const [detrend, setDetrend] = useState(false);
+  const [smoothing, setSmoothing] = useState(1);
+  const [contrast, setContrast] = useState(1);
+  const [register, setRegister] = useState('sub');
+  const [quantize, setQuantize] = useState('continuous');
+  const [auditionMode, setAuditionMode] = useState('B'); // 'A' = raw physics, 'B' = mastered
 
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -122,7 +146,18 @@ export function IngestLabView({ onInducted }) {
 
   const result = processed?.result || null;
   const diag = processed?.diag || null;
-  const points = result?.points || null;
+  // rawPoints is cached from intake; conditioning re-runs only on recipe changes (no file re-parse).
+  const rawPoints = result?.points || null;
+  const conditionedPoints = useMemo(
+    () => (rawPoints ? applyConditioning(rawPoints, { detrend, smoothing, contrast }) : null),
+    [rawPoints, detrend, smoothing, contrast]
+  );
+  const points = conditionedPoints; // induction payload
+  const auditionPoints = auditionMode === 'A' ? rawPoints : conditionedPoints;
+  const recipe = useMemo(
+    () => ({ detrend, smoothing, contrast, register, quantize }),
+    [detrend, smoothing, contrast, register, quantize]
+  );
   const outlierRatio = diag && diag.originalCount > 0 ? diag.outlierCount / diag.originalCount : 0;
   const highNoise = outlierRatio > NOISE_THRESHOLD;
 
@@ -160,9 +195,9 @@ export function IngestLabView({ onInducted }) {
 
   // Live re-audition when the data or timbre changes while playing.
   useEffect(() => {
-    if (auditioning && points) ScratchpadSynth.playPreview(points, timbre);
+    if (auditioning && auditionPoints) ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points, timbre]);
+  }, [auditionPoints, timbre, recipe]);
 
   // Never leave preview audio behind.
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
@@ -175,7 +210,20 @@ export function IngestLabView({ onInducted }) {
     const css = getComputedStyle(canvas);
     const accent = css.getPropertyValue('--accent').trim() || '#00e5ff';
     const border = css.getPropertyValue('--border').trim() || '#333';
+    const textMain = css.getPropertyValue('--text-main').trim() || '#888';
     let raf = 0;
+    const cache = { w: 0, h: 0, raw: null, cond: null };
+    const buildPath = (data, w, h) => {
+      const pad = 6;
+      const p = new Path2D();
+      for (let x = 0; x < w; x++) {
+        const idx = Math.min(data.length - 1, Math.floor((x / Math.max(1, w - 1)) * (data.length - 1)));
+        const y = pad + (1 - data[idx]) * (h - pad * 2);
+        if (x === 0) p.moveTo(x, y);
+        else p.lineTo(x, y);
+      }
+      return p;
+    };
 
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -195,18 +243,25 @@ export function IngestLabView({ onInducted }) {
       ctx.lineTo(w, h / 2 + 0.5);
       ctx.stroke();
 
-      if (points && points.length > 1) {
-        const pad = 6;
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = 0; x < w; x++) {
-          const idx = Math.min(points.length - 1, Math.floor((x / Math.max(1, w - 1)) * (points.length - 1)));
-          const y = pad + (1 - points[idx]) * (h - pad * 2);
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+      if (conditionedPoints && conditionedPoints.length > 1) {
+        // Path2D objects are precomputed and only rebuilt when the canvas size changes.
+        if (cache.w !== w || cache.h !== h) {
+          cache.w = w;
+          cache.h = h;
+          cache.raw = rawPoints && rawPoints.length > 1 ? buildPath(rawPoints, w, h) : null;
+          cache.cond = buildPath(conditionedPoints, w, h);
         }
-        ctx.stroke();
+        ctx.lineWidth = 1;
+        if (cache.raw) {
+          ctx.save();
+          ctx.globalAlpha = 0.35;
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = textMain;
+          ctx.stroke(cache.raw);
+          ctx.restore();
+        }
+        ctx.strokeStyle = accent;
+        ctx.stroke(cache.cond);
 
         if (ScratchpadSynth.isPlaying) {
           const px = Math.round(ScratchpadSynth.getCurrentPhase() * w) + 0.5;
@@ -221,14 +276,14 @@ export function IngestLabView({ onInducted }) {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [points]);
+  }, [rawPoints, conditionedPoints]);
 
   const toggleAudition = () => {
-    if (!points) return;
+    if (!auditionPoints) return;
     if (auditioning) {
       stopAudition();
     } else {
-      ScratchpadSynth.playPreview(points, timbre);
+      ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe });
       setAuditioning(true);
     }
   };
@@ -243,7 +298,8 @@ export function IngestLabView({ onInducted }) {
         desc: notes.trim() || `${result.detectedFormat} \u00b7 ${result.originalCount} obs`,
         points: points.length,
         format: result.detectedFormat,
-        dateAdded: new Date().toISOString()
+        dateAdded: new Date().toISOString(),
+        recipe: { detrend, smoothing, contrast, register, quantize }
       };
       await saveCustomDataset(id, metadata, points);
       registerCustomDataset({ id, ...metadata });
@@ -360,10 +416,61 @@ export function IngestLabView({ onInducted }) {
             </select>
           </label>
         </div>
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <Toggle checked={detrend} onChange={setDetrend} label="Auto-Detrend" hint="Subtract least-squares linear drift" />
+          <div className="flex flex-col gap-1 text-xs font-mono">
+            <span style={labelStyle}>Jitter Smoothing</span>
+            <div className="flex gap-1">
+              {SMOOTHING_OPTIONS.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  className="flex-1 px-1 py-1 rounded"
+                  style={{
+                    border: `1px solid ${smoothing === o.value ? 'var(--accent)' : 'var(--border)'}`,
+                    color: smoothing === o.value ? 'var(--accent)' : 'var(--text-main)',
+                    background: smoothing === o.value ? 'rgba(0,229,255,0.08)' : 'transparent'
+                  }}
+                  onClick={() => setSmoothing(o.value)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex flex-col gap-1 text-xs font-mono">
+            <span style={labelStyle}>Dynamic Contrast: {contrast.toFixed(1)}x</span>
+            <input
+              type="range"
+              min="1"
+              max="8"
+              step="0.1"
+              value={contrast}
+              style={{ accentColor: 'var(--accent)' }}
+              onChange={(e) => setContrast(Number(e.target.value))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-mono">
+            <span style={labelStyle}>Register</span>
+            <select className="px-2 py-1 rounded text-xs" style={inputStyle} value={register} onChange={(e) => setRegister(e.target.value)}>
+              {REGISTER_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-mono">
+            <span style={labelStyle}>Pitch Quantize</span>
+            <select className="px-2 py-1 rounded text-xs" style={inputStyle} value={quantize} onChange={(e) => setQuantize(e.target.value)}>
+              {QUANTIZE_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
 
       {/* STAGE 4: AUDITION */}
-      <section className="rounded p-3" style={panelStyle}>
+      <section className="rounded p-3 sticky top-0 z-10 bg-[var(--panel-bg)] pb-2" style={panelStyle}>
         <StageHeader n="4" title="Audition Sandbox" />
         <canvas
           ref={canvasRef}
@@ -395,6 +502,27 @@ export function IngestLabView({ onInducted }) {
               <option key={t.id} value={t.id} style={{ background: '#0b0e14' }}>{t.label}</option>
             ))}
           </select>
+          <div className="flex items-center gap-1 text-[10px] font-mono" title="Instantly audition raw vs. conditioned audio">
+            <span style={labelStyle}>Audition:</span>
+            {[
+              { id: 'A', label: '(A) Raw Physics' },
+              { id: 'B', label: '(B) Mastered' }
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="px-2 py-1 rounded"
+                style={{
+                  border: `1px solid ${auditionMode === m.id ? 'var(--accent)' : 'var(--border)'}`,
+                  color: auditionMode === m.id ? 'var(--accent)' : 'var(--text-main)',
+                  background: auditionMode === m.id ? 'rgba(0,229,255,0.08)' : 'transparent'
+                }}
+                onClick={() => setAuditionMode(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           <span className="text-[10px] font-mono" style={labelStyle}>Isolated preview bus (bypasses master)</span>
         </div>
       </section>

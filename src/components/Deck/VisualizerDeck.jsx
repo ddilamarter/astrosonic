@@ -24,7 +24,14 @@ export function VisualizerDeck({ synth }) {
   const toggleInfoBlurb = useAppStore((s) => s.toggleInfoBlurb);
   const visMode = useAppStore((s) => s.visMode);
   const setVisMode = useAppStore((s) => s.setVisMode);
-  const selectedTrackId = useAppStore((s) => s.selectedTrackId);
+  // Primitive selector: the viewed track id, always one that still exists (falls back to the first track).
+  // The phrase waveform paints strictly from that track's own audioBuffer (voice.buffer) with the
+  // fixed absolute peak scale in SpectralVisualizer (no cross-track / mix normalisation), so adding,
+  // deleting or soloing a sibling track can never change this track's height or shape.
+  const selectedTrackId = useAppStore((s) => {
+    const list = s.tracks || [];
+    return list.some((tr) => tr.id === s.selectedTrackId) ? s.selectedTrackId : (list[0]?.id ?? s.selectedTrackId);
+  });
   // Primitive selector: stable string, so track array churn never re-triggers effects
   const accentColor = useAppStore((s) => {
     const t = (s.tracks || []).find((tr) => tr.id === s.selectedTrackId) || (s.tracks || [])[0];
