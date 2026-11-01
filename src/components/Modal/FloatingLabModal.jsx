@@ -1,13 +1,26 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
+import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { ReverbLabView } from './ReverbLabView.jsx';
+import { IngestLabView } from './IngestLabView.jsx';
+
+function IngestLabFloatingView() {
+  const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
+  useEffect(() => () => ScratchpadSynth.stopPreview(), []);
+  return (
+    <div className="h-full overflow-y-auto">
+      <IngestLabView onInducted={closeFloatingLab} />
+    </div>
+  );
+}
 
 const MIN_W = 740;
 const MIN_H = 500;
 const TITLE_BAR_H = 36;
 
 const LAB_REGISTRY = {
-  REVERB: { title: 'Reverb Lab', icon: 'ðŸ§ª', View: ReverbLabView }
+  REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
+  INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)
@@ -129,8 +142,8 @@ export function FloatingLabModal() {
         >
           <span className="text-[12px] font-mono font-bold tracking-wider">{lab.icon} {lab.title.toUpperCase()}</span>
           <div className="ml-auto flex items-center gap-1.5">
-            <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>[ â›¶ ]</button>
-            <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>[ âœ• ]</button>
+            <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>[ ⛶ ]</button>
+            <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>[ ✕ ]</button>
           </div>
         </div>
 
@@ -151,7 +164,7 @@ export function FloatingLabModal() {
             onPointerCancel={onResizeEnd}
           >
             {h.id === 'se' && (
-              <span className="absolute right-0.5 bottom-0 text-[10px] leading-none text-[var(--text-muted,#94a3b8)] pointer-events-none">â—¢</span>
+              <span className="absolute right-0.5 bottom-0 text-[10px] leading-none text-[var(--text-muted,#94a3b8)] pointer-events-none">◢</span>
             )}
           </div>
         ))}

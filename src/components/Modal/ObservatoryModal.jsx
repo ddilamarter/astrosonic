@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { STATIC_DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import { combineDatasetGroups, CUSTOM_CATEGORY } from '../../constants/datasetCatalog.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
-import { IngestLabView } from './IngestLabView.jsx';
 
 export function ObservatoryModal({ onClose }) {
-  const [tab, setTab] = useState('archive'); // 'archive' | 'ingest'
   const customDatasets = useAppStore((s) => s.customDatasets);
   const hydrateCustomDatasets = useAppStore((s) => s.hydrateCustomDatasets);
   const DATASET_GROUPS = useMemo(
@@ -18,11 +16,10 @@ export function ObservatoryModal({ onClose }) {
   // Re-sync with the IndexedDB vault whenever the Observatory opens.
   useEffect(() => { hydrateCustomDatasets(); }, [hydrateCustomDatasets]);
 
-  // Preview audio must never outlive the modal or the Ingest Lab tab.
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
+
+  // Preview audio must never outlive the modal.
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
-  useEffect(() => {
-    if (tab !== 'ingest') ScratchpadSynth.stopPreview();
-  }, [tab]);
 
   const searchQuery = useAppStore((s) => s.searchQuery);
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
@@ -49,28 +46,16 @@ export function ObservatoryModal({ onClose }) {
           <h2 className="text-sm font-semibold" style={{ color: 'var(--text-main)' }}>
             🔭 Telemetry &amp; Observatory
           </h2>
-          <div className="flex rounded overflow-hidden" style={{ border: '1px solid var(--border)' }} role="tablist">
-            {[
-              { id: 'archive', label: '[ ARCHIVE CATALOG ]' },
-              { id: 'ingest', label: '[ 🧪 INGEST LAB ]' }
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className="text-[10px] font-mono font-bold px-3 py-1 whitespace-nowrap"
-                style={{
-                  color: tab === t.id ? 'var(--accent)' : 'var(--text-main)',
-                  background: tab === t.id ? 'rgba(0,229,255,0.1)' : 'transparent',
-                  opacity: tab === t.id ? 1 : 0.65
-                }}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <button
+            onClick={() => {
+              onClose();
+              openFloatingLab('INGEST');
+            }}
+            className="px-3 py-1.5 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center gap-1"
+          >
+            <span>🧪</span>
+            <span>Launch Ingest Lab ↗</span>
+          </button>
         </div>
         <button
           type="button"
@@ -82,10 +67,6 @@ export function ObservatoryModal({ onClose }) {
         </button>
       </div>
 
-      {tab === 'ingest' ? (
-        <IngestLabView onInducted={() => setTab('archive')} />
-      ) : (
-      <>
       <div className="relative px-4 pt-3 flex-shrink-0">
         <input
           type="text"
@@ -182,8 +163,6 @@ export function ObservatoryModal({ onClose }) {
           </div>
         )}
       </div>
-      </>
-      )}
     </div>
   );
 }

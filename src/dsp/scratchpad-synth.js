@@ -14,6 +14,8 @@ export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
 const LOOP_SECONDS = 4;
 const PEAK_GAIN = 0.25;
+const DEFAULT_PREVIEW_VOLUME = 0.5; // 50% amplitude (-6 dB baseline)
+const VOLUME_RAMP_SECONDS = 0.02;
 const RAMP_SECONDS = 0.015;
 const EDGE_FADE_SECONDS = 0.004;
 const TWO_PI = Math.PI * 2;
@@ -96,8 +98,22 @@ export class ScratchpadSynthPlayer {
     this.audioCtx = null;
     this.previewGainNode = null;
     this.source = null;
+    this.sourceGain = null; // per-source envelope node (enables overlapping 15ms micro-crossfades)
     this.startTime = 0;
     this.playing = false;
+    this.currentVolume = DEFAULT_PREVIEW_VOLUME; // normalised 0..1, persists across loops / re-triggers
+  }
+
+  /** Real-time audition volume (0..1). Ramps the active source gain over 20ms; stored for later previews. */
+  setPreviewVolume(volume) {
+    const v = Number(volume);
+    this.currentVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_PREVIEW_VOLUME;
+    if (!this.playing || !this.audioCtx || !this.sourceGain) return;
+    const now = this.audioCtx.currentTime;
+    const g = this.sourceGain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(PEAK_GAIN * this.currentVolume, now + VOLUME_RAMP_SECONDS);
   }
 
   _ensureContext() {
@@ -106,7 +122,8 @@ export class ScratchpadSynthPlayer {
       if (!Ctx) return false;
       this.audioCtx = new Ctx();
       this.previewGainNode = this.audioCtx.createGain();
-      this.previewGainNode.gain.value = 0;
+      // Static bus gain; the audible envelope lives on each per-source gain node.
+      this.previewGainNode.gain.value = 1;
       // Direct to the hardware destination: bypasses every master-bus node by construction.
       this.previewGainNode.connect(this.audioCtx.destination);
     }
@@ -122,7 +139,6 @@ export class ScratchpadSynthPlayer {
   playPreview(float32Array, options = {}) {
     if (!float32Array || float32Array.length < 2) return;
     if (!this._ensureContext()) return;
-    this._teardownSource();
 
     const opts = typeof options === 'string' ? { timbre: options } : (options || {});
     const timbre = opts.timbre || 'sine';
@@ -135,36 +151,51 @@ export class ScratchpadSynthPlayer {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
-    src.connect(this.previewGainNode);
+    const srcGain = ctx.createGain();
+    srcGain.gain.value = 0;
+    src.connect(srcGain);
+    srcGain.connect(this.previewGainNode);
 
     const now = ctx.currentTime;
-    const g = this.previewGainNode.gain;
-    g.cancelScheduledValues(now);
+
+    // Micro-crossfade: fade the active source out while the new one fades in (same 15ms window).
+    this._fadeOutActive(now);
+
+    const g = srcGain.gain;
     g.setValueAtTime(0, now);
-    g.linearRampToValueAtTime(PEAK_GAIN, now + RAMP_SECONDS);
+    g.linearRampToValueAtTime(PEAK_GAIN * this.currentVolume, now + RAMP_SECONDS);
 
     src.start(now);
     this.source = src;
+    this.sourceGain = srcGain;
     this.startTime = now;
     this.playing = true;
   }
 
   stopPreview() {
-    if (!this.playing || !this.audioCtx) return;
+    if (!this.audioCtx) return;
     this.playing = false;
-    const ctx = this.audioCtx;
-    const now = ctx.currentTime;
-    const g = this.previewGainNode.gain;
-    g.cancelScheduledValues(now);
-    g.setValueAtTime(g.value, now);
-    g.linearRampToValueAtTime(0, now + RAMP_SECONDS);
+    this._fadeOutActive(this.audioCtx.currentTime);
+  }
 
+  // 15ms linear ramp-down on the active source, then stop + disconnect once the ramp has completed.
+  _fadeOutActive(now) {
     const src = this.source;
+    const srcGain = this.sourceGain;
     this.source = null;
-    if (src) {
-      try { src.stop(now + RAMP_SECONDS + 0.005); } catch { /* already stopped */ }
-      src.onended = () => { try { src.disconnect(); } catch { /* noop */ } };
+    this.sourceGain = null;
+    if (!src) return;
+    if (srcGain) {
+      const g = srcGain.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(0.0001, now + RAMP_SECONDS);
     }
+    try { src.stop(now + RAMP_SECONDS + 0.005); } catch { /* already stopped */ }
+    src.onended = () => {
+      try { src.disconnect(); } catch { /* noop */ }
+      if (srcGain) { try { srcGain.disconnect(); } catch { /* noop */ } }
+    };
   }
 
   /** Normalised loop phase 0..1 (0 when idle) for locking canvas playhead animation. */
@@ -175,15 +206,6 @@ export class ScratchpadSynthPlayer {
     return phase < 0 ? 0 : phase;
   }
 
-  // Hard-cut a previous source when restarting (gain is reset to 0 by the new ramp-in).
-  _teardownSource() {
-    if (this.source) {
-      try { this.source.stop(); } catch { /* noop */ }
-      try { this.source.disconnect(); } catch { /* noop */ }
-      this.source = null;
-    }
-    this.playing = false;
-  }
 }
 
 export const ScratchpadSynth = new ScratchpadSynthPlayer();

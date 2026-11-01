@@ -4,7 +4,8 @@
  * Imported by the Ingest Lab UI (conditioned trace + induction), ScratchpadSynth (audition) and
  * SynthEngine (Track 1 playback) so all three derive pitch from the exact same math (audio parity).
  *
- * recipe = { detrend: boolean, smoothing: 1|3|7|15, contrast: 1..8, register: 'sub'|'baritone'|'high',
+ * recipe = { detrend: boolean, smoothing: 1|3|7|15, contrast: 1..8, register: 'sub'|'bass'|'mid'|'treble'|'shimmer'
+ *            (legacy 'baritone' -> 'mid', 'high' -> 'shimmer'),
  *            quantize: 'continuous'|'chromatic'|'pentatonic' }
  * `smoothing` is the odd moving-average window size in samples (1 = Off).
  */
@@ -17,7 +18,9 @@ export const DEFAULT_RECIPE = Object.freeze({
   quantize: 'continuous'
 });
 
-const REGISTER_BASE_HZ = { sub: 40, baritone: 110, high: 300 };
+// 5-tier register ladder: each spans two octaves (base .. base * 4). Legacy ids are aliased.
+const REGISTER_BASE_HZ = { sub: 30, bass: 60, mid: 120, treble: 250, shimmer: 500 };
+const REGISTER_ALIASES = { baritone: 'mid', high: 'shimmer' };
 const PENTATONIC_STEPS = [0, 3, 5, 7, 10, 12]; // minor pentatonic + octave wrap
 
 function median(arr) {
@@ -85,10 +88,15 @@ function renormalizeIfOutOfRange(v) {
 }
 
 /** Maps a conditioned value v in [0,1] to Hz via register base + quantization. */
-export function conditionedValueToHz(v, recipe) {
+export function conditionedValueToHz(v, recipe, tonicFreq = null) {
   const register = (recipe && recipe.register) || DEFAULT_RECIPE.register;
   const quantize = (recipe && recipe.quantize) || DEFAULT_RECIPE.quantize;
-  const base = REGISTER_BASE_HZ[register] || REGISTER_BASE_HZ.sub;
+  let base = REGISTER_BASE_HZ[REGISTER_ALIASES[register] || register] || REGISTER_BASE_HZ.sub;
+  // Harmonic key anchoring: root = tonic transposed to the octave nearest the register base.
+  if (typeof tonicFreq === 'number' && tonicFreq > 0 && isFinite(tonicFreq)) {
+    const octShift = Math.round(Math.log2(base / tonicFreq));
+    base = tonicFreq * Math.pow(2, octShift);
+  }
   const f = base * Math.pow(2, 2 * v);
 
   if (quantize === 'chromatic') {

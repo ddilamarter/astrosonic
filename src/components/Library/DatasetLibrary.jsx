@@ -84,6 +84,7 @@ export function DatasetLibrary() {
   );
   const activeDataType = activeTrack?.dataType || currentDataType;
   const openModal = useAppStore((s) => s.openModal);
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
 
   const activeItem = catalog.flatMap((g) => g.items).find((i) => i.id === activeDataType);
   const totalSets = catalog.reduce((sum, g) => sum + g.items.length, 0);
@@ -111,13 +112,22 @@ export function DatasetLibrary() {
         )}
       </div>
 
-      <button
-        type="button"
-        className="w-full px-3 py-2 rounded text-sm font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 focus:outline-none focus-visible:outline-none transition-all"
-        onClick={() => openModal('OBSERVATORY')}
-      >
-        Open Observatory
-      </button>
+      <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-[var(--border)]">
+        <button
+          onClick={() => openModal('OBSERVATORY')}
+          className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
+        >
+          <span>🔭</span>
+          <span className="truncate">Observatory</span>
+        </button>
+        <button
+          onClick={() => openFloatingLab('INGEST')}
+          className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
+        >
+          <span>🧪</span>
+          <span className="truncate">Ingest Lab</span>
+        </button>
+      </div>
     </div>
   );
 }

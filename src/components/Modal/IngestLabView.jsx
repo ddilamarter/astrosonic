@@ -12,9 +12,11 @@ const SMOOTHING_OPTIONS = [
   { value: 15, label: 'High' }
 ];
 const REGISTER_OPTIONS = [
-  { id: 'sub', label: 'Sub-Bass (40-160Hz)' },
-  { id: 'baritone', label: 'Baritone (110-440Hz)' },
-  { id: 'high', label: 'Shimmer (300-1200Hz)' }
+  { id: 'sub', label: 'Sub-Bass (30 - 120 Hz)' },
+  { id: 'bass', label: 'Bass (60 - 240 Hz)' },
+  { id: 'mid', label: 'Mid / Core (120 - 480 Hz)' },
+  { id: 'treble', label: 'Treble / Flare (250 - 1000 Hz)' },
+  { id: 'shimmer', label: 'Shimmer (500 - 2000 Hz)' }
 ];
 const QUANTIZE_OPTIONS = [
   { id: 'continuous', label: 'Continuous' },
@@ -123,9 +125,10 @@ export function IngestLabView({ onInducted }) {
   const [detrend, setDetrend] = useState(false);
   const [smoothing, setSmoothing] = useState(1);
   const [contrast, setContrast] = useState(1);
-  const [register, setRegister] = useState('sub');
+  const [register, setRegister] = useState('mid');
   const [quantize, setQuantize] = useState('continuous');
   const [auditionMode, setAuditionMode] = useState('B'); // 'A' = raw physics, 'B' = mastered
+  const [volume, setVolume] = useState(() => Math.round(ScratchpadSynth.currentVolume * 100)); // audition volume 0..100 (default 50% / -6 dB; synced with the singleton on remount)
 
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -524,6 +527,34 @@ export function IngestLabView({ onInducted }) {
             ))}
           </div>
           <span className="text-[10px] font-mono" style={labelStyle}>Isolated preview bus (bypasses master)</span>
+        </div>
+        <div className="flex items-center gap-2 mt-2" title="Audition volume (double-click to reset to 50%)">
+          <span className="text-[10px] text-[var(--text-dim)] font-mono">VOL</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={volume}
+            aria-label="Audition volume"
+            className="w-32"
+            style={{ accentColor: 'var(--accent)' }}
+            onChange={(e) => {
+              const vol = Number(e.target.value);
+              setVolume(vol);
+              ScratchpadSynth.setPreviewVolume(vol / 100);
+            }}
+            onDoubleClick={() => {
+              setVolume(50);
+              ScratchpadSynth.setPreviewVolume(0.5);
+            }}
+          />
+          <span
+            className="text-[10px] font-mono px-1.5 py-0.5 rounded min-w-[2.75rem] text-center"
+            style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
+          >
+            {volume}%
+          </span>
         </div>
       </section>
 

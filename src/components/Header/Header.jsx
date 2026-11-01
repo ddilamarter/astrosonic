@@ -122,23 +122,26 @@ export function Header() {
       </div>
 
       {/* C0.4 Harmonic Law */}
-      <select
-        id="scaleSelect"
-        className="mode-dropdown-select"
-        value={scale}
-        onChange={(e) => setScale(e.target.value)}
-        title="Key / Scale"
-      >
-        <option value="cMinorPent">C Minor Pentatonic</option>
-        <option value="gMinorPent">G Minor Pentatonic</option>
-        <option value="aMinor">A Natural Minor (Aeolian)</option>
-        <option value="dDorian">D Dorian Mode</option>
-        <option value="cMajorPent">C Major Pentatonic</option>
-        <option value="eMinor">E Natural Minor</option>
-        <option value="fLydian">F Lydian Mode</option>
-        <option value="cosmicPhrygian">D Phrygian Dominant</option>
-        <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
-      </select>
+      <div className="flex items-center gap-1.5">
+        <span className="text-[10px] font-mono tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
+        <select
+          id="scaleSelect"
+          className="mode-dropdown-select"
+          value={scale}
+          onChange={(e) => setScale(e.target.value)}
+          title="Key / Scale"
+        >
+          <option value="cMinorPent">C Minor Pentatonic</option>
+          <option value="gMinorPent">G Minor Pentatonic</option>
+          <option value="aMinor">A Natural Minor (Aeolian)</option>
+          <option value="dDorian">D Dorian Mode</option>
+          <option value="cMajorPent">C Major Pentatonic</option>
+          <option value="eMinor">E Natural Minor</option>
+          <option value="fLydian">F Lydian Mode</option>
+          <option value="cosmicPhrygian">D Phrygian Dominant</option>
+          <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+        </select>
+      </div>
 
       {/* C0.5 Metric Loop Selector */}
       <div className="flex items-center gap-1.5">

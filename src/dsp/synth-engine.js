@@ -1912,8 +1912,9 @@ export class SynthEngine {
                 const s = (telemetryData[i] = processSlew(processInvert(Math.max(0, Math.min(1, raw)))));
 
                 // Native baseline = the inducted conditioning recipe (register + quantize), identical to the
-                // Ingest Lab audition path; legacy records default to continuous 40-160 Hz.
-                const baseFreq = conditionedValueToHz(s, st.customRecipe);
+                // Ingest Lab audition path; legacy records default to continuous 'sub' (30-120 Hz); the
+                // 5-tier ladder (sub/bass/mid/treble/shimmer, legacy baritone/high aliased) is resolved in conditioning.js.
+                const baseFreq = conditionedValueToHz(s, st.customRecipe, tonicFreq);
                 // Pitch mapping (register / detune / depth) modulates around that baseline; when pitch is
                 // off or bypassed octMultiplier == 1 and the bend is 0, leaving baseFreq untouched.
                 const bendFactor = isPitchMapped ? dspState.pitchDepth : 0;
