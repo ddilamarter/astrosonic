@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { Tooltip } from '../Common/Tooltip.jsx';
+import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
 import { getSharedIREngine, describeIr } from '../../dsp/ir-engine.js';
 import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
@@ -10,6 +11,9 @@ import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle, onOpen }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
   const openFloatingLab = useAppStore((state) => state.openFloatingLab);
+  const customDatasets = useAppStore((state) => state.customDatasets || []);
+  const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
+  const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
 
   const reverbState = activeTrack?.mappingModules?.reverb || {
     enabled: false,
@@ -110,9 +114,9 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   };
 
   const readouts = [
-    ['Mode', mode === 'alg' ? 'ALG' : 'CONV'],
-    ['Decay', mode === 'alg' ? `${Number(decay).toFixed(1)}s` : `${preDelay}ms`],
-    ['Mix', `${mix}%`],
+    ['DECAY', `${Number(decay).toFixed(1)}s`],
+    ['DAMP', `${Math.round(damping / 100) / 10}k`],
+    ['MIX', `${mix}%`],
   ];
 
   const handleFileUpload = (file) => {
@@ -212,16 +216,16 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           />
           <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{MODULE_REGISTRY.reverb.title}</span>
           <Tooltip
-            physics="Algorithmic Freeverb tank or convolution against a sampled impulse response."
-            utility="Places the track inside a simulated orbital, lunar, or cavernous space."
+            physics={`[${reverbNarrative.targetName}] ${reverbNarrative.physics}`}
+            utility={reverbNarrative.utility}
           />
           <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
             {mode === 'conv' ? 'CONV' : 'ALG'}
           </span>
           <span
-            className="cyber-badge post-fx-badge"
+            className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default"
             title="Post-insert aux send: sits after Pan at the end of the chain"
-            style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap' }}
+            style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
           >
             [ POST-FX ]
           </span>
@@ -231,7 +235,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             aria-expanded={isOpen}
             style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
           >
-            {isOpen ? 'CLOSE Ã¢â€“Â²' : 'EDIT Ã¢â€“Â¼'}
+            {isOpen ? 'CLOSE \u25B2' : 'EDIT \u25BC'}
           </button>
         </div>
 
@@ -239,8 +243,8 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', opacity: isEnabled ? 1 : 0.5 }}>
           {readouts.map(([label, value]) => (
             <div key={label} style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
+              <span data-slot="c2-readout-value" className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -298,7 +302,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-11">DECAY</span>
+              <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">DECAY</span>
               <input
                 type="range"
                 min="0.5"
@@ -317,13 +321,13 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
                 }}
                 className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
               />
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-8 text-right">
+              <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-10 text-right">
                 {decay.toFixed(1)}s
               </span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-11">DAMP</span>
+              <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">DAMP</span>
               <input
                 type="range"
                 min="1000"
@@ -342,7 +346,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
                 }}
                 className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
               />
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-8 text-right">
+              <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-10 text-right">
                 {Math.round(damping / 100) / 10}k
               </span>
             </div>
@@ -350,7 +354,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         ) : (
           <div className="flex items-center justify-between gap-2 pt-1">
             <span
-              className="text-[11px] font-mono font-bold truncate rounded border border-[var(--border,#2d3748)] px-2 py-1"
+              className="text-xs font-mono font-semibold truncate rounded border border-[var(--border,#2d3748)] px-2 py-1"
               style={{ color: activeColor }}
               title={spaceInfo.name}
             >
@@ -359,7 +363,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             <button
               type="button"
               onClick={() => openFloatingLab('REVERB')}
-              className="shrink-0 px-2 h-7 rounded border text-[11px] font-mono font-bold cursor-pointer hover:bg-white/10"
+              className="shrink-0 px-2 h-7 rounded border text-xs font-mono font-semibold cursor-pointer hover:bg-white/10"
               style={{ borderColor: activeColor, color: activeColor }}
             >
               [ 🧪 Open Lab ]
@@ -381,7 +385,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
 
       {/* Mix Slider */}
       <div className="flex items-center gap-2 pt-2 border-t border-[var(--border,#2d3748)]/40">
-        <span className="text-[9px] font-mono font-bold text-[var(--text-muted,#94a3b8)] w-11">MIX</span>
+        <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">MIX</span>
         <input
           type="range"
           min="0"
@@ -399,7 +403,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           }}
           className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
         />
-        <span className="text-[9px] font-mono font-bold text-[var(--text-main,#e2e8f0)] w-8 text-right">
+        <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-10 text-right">
           {mix}%
         </span>
       </div>

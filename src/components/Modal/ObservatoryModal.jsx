@@ -43,7 +43,7 @@ export function ObservatoryModal({ onClose }) {
         style={{ borderBottom: '1px solid var(--border)' }}
       >
         <div className="flex items-center gap-4 min-w-0">
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-main)' }}>
+          <h2 className="text-base font-semibold" style={{ color: 'var(--text-main)' }}>
             🔭 Telemetry &amp; Observatory
           </h2>
           <button
@@ -51,7 +51,7 @@ export function ObservatoryModal({ onClose }) {
               onClose();
               openFloatingLab('INGEST');
             }}
-            className="px-3 py-1.5 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center gap-1"
+            className="px-3 py-1.5 rounded text-sm font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center gap-1"
           >
             <span>🧪</span>
             <span>Launch Ingest Lab ↗</span>
@@ -59,7 +59,7 @@ export function ObservatoryModal({ onClose }) {
         </div>
         <button
           type="button"
-          className="text-xs px-2 py-1 rounded"
+          className="text-sm px-2 py-1 rounded"
           style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
           onClick={() => { ScratchpadSynth.stopPreview(); onClose(); }}
         >
@@ -95,7 +95,7 @@ export function ObservatoryModal({ onClose }) {
           if (items.length === 0) return null;
           return (
             <div key={group.category}>
-              <div className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--text-main)', opacity: 0.7 }}>
+              <div className="text-sm font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--text-main)', opacity: 0.7 }}>
                 {group.category}
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -112,13 +112,13 @@ export function ObservatoryModal({ onClose }) {
                       onClick={() => activeTrack && setTrackDataType(activeTrack.id, item.id)}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-main)' }}>
+                        <div className="text-base font-semibold truncate" style={{ color: 'var(--text-main)' }}>
                           {item.title}
                         </div>
                         {group.category === CUSTOM_CATEGORY && (
                           <div className="flex items-center gap-1 flex-shrink-0">
                             <span
-                              className="text-[9px] font-mono font-bold px-1 rounded"
+                              className="text-[11px] font-mono font-bold px-1 rounded"
                               style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
                             >
                               {(customDatasets || []).find((d) => d.id === item.id)?.points ?? 0} PTS
@@ -127,7 +127,7 @@ export function ObservatoryModal({ onClose }) {
                               type="button"
                               aria-label={`Delete ${item.title}`}
                               title="Delete custom dataset"
-                              className="text-[10px] font-mono px-1 rounded"
+                              className="text-xs font-mono px-1 rounded"
                               style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -139,7 +139,7 @@ export function ObservatoryModal({ onClose }) {
                           </div>
                         )}
                       </div>
-                      <div className="text-xs leading-tight mt-0.5 line-clamp-2" style={{ color: 'var(--text-main)', opacity: 0.6 }}>
+                      <div className="text-sm leading-tight mt-0.5 line-clamp-2" style={{ color: 'var(--text-main)', opacity: 0.6 }}>
                         {item.desc}
                       </div>
                     </div>
@@ -156,8 +156,8 @@ export function ObservatoryModal({ onClose }) {
             style={{ color: 'var(--text-main)' }}
           >
             <div className="text-3xl" style={{ opacity: 0.5 }}>🛰️</div>
-            <div className="text-sm font-semibold">Zero Results</div>
-            <div className="text-xs" style={{ opacity: 0.6 }}>
+            <div className="text-base font-semibold">Zero Results</div>
+            <div className="text-sm" style={{ opacity: 0.6 }}>
               No datasets match &quot;{searchQuery}&quot;.
             </div>
           </div>

@@ -74,7 +74,7 @@ export function App() {
       <Header triggerBufferUpdate={triggerBufferUpdate} />
 
       {/* 2. Three-Column Workspace */}
-      <div className="main-container flex-1 flex overflow-hidden min-h-0">
+      <div className="main-container w-full flex-1 flex overflow-hidden min-h-0">
         {/* Column 1: Celestial Library + Track Manager */}
         <div className="col-left flex flex-col h-full min-h-0 bg-space-dark border-r border-space-border overflow-hidden">
           <DatasetLibrary />

@@ -105,7 +105,7 @@ export function FloatingLabModal() {
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
-  const chromeBtn = 'px-2 h-6 rounded border border-[var(--border)] text-[11px] font-mono text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
+  const chromeBtn = 'px-2 h-6 rounded border border-[var(--border)] text-[13px] font-mono text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
 
   const panelStyle = isMaximized
     ? { left: 8, top: 8, width: 'calc(100vw - 16px)', height: 'calc(100vh - 16px)' }
@@ -142,7 +142,7 @@ export function FloatingLabModal() {
           onPointerCancel={onDragEnd}
           onDoubleClick={(e) => { if (!e.target.closest('button')) toggleMaximize(); }}
         >
-          <span className="text-[12px] font-mono font-bold tracking-wider">{lab.icon} {lab.title.toUpperCase()}</span>
+          <span className="text-sm font-mono font-bold tracking-wider">{lab.icon} {lab.title.toUpperCase()}</span>
           <div className="ml-auto flex items-center gap-1.5">
             <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>[ ⛶ ]</button>
             <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>[ ✕ ]</button>
@@ -166,7 +166,7 @@ export function FloatingLabModal() {
             onPointerCancel={onResizeEnd}
           >
             {h.id === 'se' && (
-              <span className="absolute right-0.5 bottom-0 text-[10px] leading-none text-[var(--text-muted,#94a3b8)] pointer-events-none">◢</span>
+              <span className="absolute right-0.5 bottom-0 text-xs leading-none text-[var(--text-muted,#94a3b8)] pointer-events-none">◢</span>
             )}
           </div>
         ))}

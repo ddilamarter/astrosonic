@@ -4,6 +4,7 @@ import { Tooltip } from '../Common/Tooltip.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
 import { MODULE_REGISTRY, EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY, SIGNAL_FLOW_NODES } from '../../constants/moduleRegistry.js';
+import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 
 // Unified 74px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
@@ -71,16 +72,16 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
               }
             }}
           />
-          <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{title}</span>
+          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.0rem' }}>{title}</span>
           <Tooltip physics={physics} utility={utility} />
-          <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
+          <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.85rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
             {badge}
           </span>
           <button
             type="button"
-            className="cyber-badge"
+            className="cyber-badge font-semibold"
             aria-expanded={open}
-            style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
+            style={{ cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-main)' }}
           >
             {open ? 'CLOSE ▲' : 'EDIT ▼'}
           </button>
@@ -109,8 +110,8 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
                 whiteSpace: 'nowrap'
               }}
             >
-              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
+              <span data-slot="c2-readout-value" className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -168,6 +169,12 @@ export function MappingDeck() {
     (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
   );
   const activeColor = activeTrack?.color || TRACK_PALETTE[0];
+  const customDatasets = useAppStore((s) => s.customDatasets || []);
+  const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
+  const narrativeFor = (moduleId) => {
+    const narrative = getModulePhysicsNarrative(moduleId, activeDatasetId, customDatasets);
+    return { physics: `[${narrative.targetName}] ${narrative.physics}`, utility: narrative.utility };
+  };
   const updateTrackModule = useAppStore((s) => s.updateTrackModule);
   const toggleTrackModulePower = useAppStore((s) => s.toggleTrackModulePower);
 
@@ -215,7 +222,7 @@ export function MappingDeck() {
             data-slot="c2-master-bypass"
             aria-label="Toggle Master FX Bypass"
             onClick={toggleRackBypass}
-            className={`rack-bypass-btn cyber-badge ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
+            className={`rack-bypass-btn cyber-badge text-[0.75rem] font-mono font-bold tracking-wider px-2.5 py-1 ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
           >
             {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
           </button>
@@ -240,17 +247,15 @@ export function MappingDeck() {
             id="sculpt"
             title={MODULE_REGISTRY.sculpt.title}
             ariaLabel="Toggle Sculpting"
-            physics="Exponential slew smoothing plus polarity inversion (1.0 - x) of the normalized stream."
-            utility="Rounds jagged data spikes into ambient swells and flips light-curve transits into ducking."
+            {...narrativeFor('sculpt')}
             enabled={sculptActive}
             onToggle={() => (sculptActive
               ? updateSculpt({ slewEnabled: false, invert: false })
               : updateSculpt({ slewEnabled: true }))}
             badge={sculpt.invert ? 'INV' : (sculpt.slewEnabled ? 'SLEW' : 'OFF')}
             readouts={[
-              ['Atk', `${sculpt.slewAttack}ms`],
-              ['Dec', `${sculpt.slewDecay}ms`],
-              ['Polarity', sculpt.invert ? 'Inverted' : 'Normal']
+              ['SMOOTH', `${sculpt.slewAttack}/${sculpt.slewDecay}ms`],
+              ['INVERT', sculpt.invert ? 'INV' : 'NORM']
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -310,15 +315,15 @@ export function MappingDeck() {
             id="pitch"
             title={MODULE_REGISTRY.pitch.title}
             ariaLabel="Toggle Pitch"
-            physics="Maps scalar amplitude to logarithmic frequency spectrum."
-            utility="Converts energy peaks into lead melodies and basslines."
+            {...narrativeFor('pitch')}
             enabled={pitchState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'pitch', 'enabled', !pitchState.enabled)}
             badge={`${pitchState.register > 0 ? '+' : ''}${pitchState.register} OCT`}
             readouts={[
+              ['OCTAVE', `${pitchState.register > 0 ? '+' : ''}${pitchState.register}`],
+              ['SLEW', `${pitchState.glide}ms`],
               ['DEPTH', `${pitchState.depth}%`],
-              ['SNAP', `${pitchState.snap}%`],
-              ['GLIDE', `${pitchState.glide}ms`]
+              ['SNAP', `${pitchState.snap}%`]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -368,14 +373,13 @@ export function MappingDeck() {
             id="velocity"
             title={MODULE_REGISTRY.velocity.title}
             ariaLabel="Toggle Velocity"
-            physics="Translates kinetic particle flux into strike force & overtones."
-            utility="Multi-mode engine for harmonic saturation, transient punch, or VCA expansion."
+            {...narrativeFor('velocity')}
             enabled={velState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'velocity', 'enabled', !velState.enabled)}
             badge={String(velState.mode).toUpperCase()}
             readouts={[
-              ['DEPTH', `${velState.depth}%`],
               ['FLOOR', `${velState.floor}%`],
+              ['DEPTH', `${velState.depth}%`],
               ['DRIVE', `${velState.curve}%`],
               ['SMOOTH', `${velState.smooth}ms`]
             ]}
@@ -448,15 +452,13 @@ export function MappingDeck() {
             id="filter"
             title={MODULE_REGISTRY.filter.title}
             ariaLabel="Toggle Filter"
-            physics="Spectral cutoff frequency driven by electromagnetic density."
-            utility="Opens up bright harmonics during high-energy space events."
+            {...narrativeFor('filter')}
             enabled={filterState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'filter', 'enabled', !filterState.enabled)}
             badge={String(filterState.mode).toUpperCase()}
             readouts={[
-              ['DEPTH', `${filterState.depth}%`],
               ['CUTOFF', `${filterState.cutoff}Hz`],
-              ['Q', Number(filterState.resonance).toFixed(1)]
+              ['RES', Number(filterState.resonance).toFixed(1)]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -509,16 +511,13 @@ export function MappingDeck() {
             id="overdrive"
             title={MODULE_REGISTRY.overdrive.title}
             ariaLabel="Toggle Analog Overdrive"
-            physics="Asymmetric soft-clipping waveshaper with tone filters."
-            utility="Adds tape warmth, low-mid saturation bloom, and creamy analog drive."
+            {...narrativeFor('overdrive')}
             enabled={driveState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'overdrive', 'enabled', !driveState.enabled)}
             badge={driveBadge}
             readouts={[
               ['DRIVE', `${driveState.drive}%`],
-              ['TONE', `${driveState.tone}Hz`],
-              ['WARMTH', `${driveState.warmth}%`],
-              ['MIX', `${driveState.mix}%`]
+              ['TONE', `${driveState.tone}Hz`]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -635,19 +634,18 @@ export function MappingDeck() {
                   }
                 }}
               />
-              <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{MODULE_REGISTRY.eq.title}</span>
+              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.0rem' }}>{MODULE_REGISTRY.eq.title}</span>
               <Tooltip
-                physics="Cascaded analog topology filter array."
-                utility="Precision tonal shaping placed safely inside global HPF/LPF boundaries."
+                {...narrativeFor('eq')}
               />
-              <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
+              <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.85rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
                 {EQ_TOPOLOGY_LABELS[eqState.topology]?.badge || String(eqState.topology).toUpperCase()}
               </span>
               <button
                 type="button"
-                className="cyber-badge"
+                className="cyber-badge font-semibold"
                 aria-expanded={activePopover === 'eq'}
-                style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
+                style={{ cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-main)' }}
               >
                 {activePopover === 'eq' ? 'CLOSE ▲' : 'EDIT ▼'}
               </button>
@@ -676,8 +674,8 @@ export function MappingDeck() {
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{freq}</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: activeColor }}>
+                    <span data-slot="c2-readout-label" className="font-mono text-[0.72rem] text-[var(--text-dim)]" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{freq}</span>
+                    <span className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>
                       {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)}
                     </span>
                   </div>
@@ -756,10 +754,10 @@ export function MappingDeck() {
                           }}
                         />
                       </div>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '8px' }}>
+                      <span className="font-mono text-[0.72rem] text-[var(--text-dim)]" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
                         {freq}
                       </span>
-                      <span className="cyber-badge" style={{ color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
+                      <span className="cyber-badge font-mono text-[0.78rem] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
                         {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)} dB
                       </span>
                     </div>
@@ -776,15 +774,13 @@ export function MappingDeck() {
             id="delay"
             title={MODULE_REGISTRY.delay.title}
             ariaLabel="Toggle Delay"
-            physics="Tempo-synced feedback delay line with cyclic wrap across the loop boundary."
-            utility="Adds rhythmic echoes that stay locked to BPM and loop seamlessly."
+            {...narrativeFor('delay')}
             enabled={delayState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'delay', 'enabled', !delayState.enabled)}
             badge={delayState.time}
             readouts={[
-              ['Time', delayState.time],
-              ['FB', `${delayState.feedback}%`],
-              ['Mix', `${delayState.mix}%`]
+              ['FEEDBACK', `${delayState.feedback}%`],
+              ['MIX', `${delayState.mix}%`]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -828,15 +824,13 @@ export function MappingDeck() {
             id="pan"
             title={MODULE_REGISTRY.pan.title}
             ariaLabel="Toggle Stereo Panner"
-            physics="Spatial positioning vector based on flux curves."
-            utility="Steers audio movement across stereo speakers in real time."
+            {...narrativeFor('pan')}
             enabled={panState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'pan', 'enabled', !panState.enabled)}
             badge={String(panState.mode || 'DATA').toUpperCase()}
             readouts={[
-              ['Mode', String(panState.mode).toUpperCase()],
-              ['Mod', `${panState.depth}%`],
-              ['Offset', `${panState.offset}%`]
+              ['WIDTH', `${panState.depth}%`],
+              ['OFFSET', `${panState.offset}%`]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
@@ -878,15 +872,14 @@ export function MappingDeck() {
             id="density"
             title={MODULE_REGISTRY.density.title}
             ariaLabel="Toggle Arpeggiator / Density"
-            physics="Time-subdivision ratcheting scaled to plasma turbulence."
-            utility="Converts data spikes into rapid note rolls and arpeggios."
+            {...narrativeFor('density')}
             enabled={densityState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
             badge={`1/${densityState.grid || 16}`}
             readouts={[
-              ['Grid', `1/${densityState.grid}`],
-              ['Gate', `${densityState.gate}%`],
-              ['Thresh', `${densityState.thresh}%`]
+              ['DEPTH', `${densityState.depth}%`],
+              ['GATE', `${densityState.gate}%`],
+              ['THRESH', `${densityState.thresh}%`]
             ]}
             activePopover={activePopover}
             setActivePopover={setActivePopover}

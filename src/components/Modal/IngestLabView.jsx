@@ -71,12 +71,12 @@ function StageHeader({ n, title }) {
   return (
     <div className="flex items-center gap-2 mb-2">
       <span
-        className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded"
+        className="text-xs font-mono font-bold px-1.5 py-0.5 rounded"
         style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
       >
         {n}
       </span>
-      <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-main)' }}>
+      <span className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text-main)' }}>
         {title}
       </span>
     </div>
@@ -91,7 +91,7 @@ function Toggle({ checked, onChange, label, hint }) {
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       title={hint}
-      className="flex items-center gap-2 px-2 py-1.5 rounded text-xs font-mono text-left"
+      className="flex items-center gap-2 px-2 py-1.5 rounded text-sm font-mono text-left"
       style={{
         border: `1px solid ${checked ? 'var(--accent)' : 'var(--border)'}`,
         background: checked ? 'rgba(0,229,255,0.08)' : 'transparent',
@@ -123,7 +123,7 @@ export function IngestLabView({ onInducted }) {
   const [notes, setNotes] = useState('');
   const [sizzle, setSizzle] = useState('');
   const [facility, setFacility] = useState('');
-  const [showStory, setShowStory] = useState(false);
+  const [showStory, setShowStory] = useState(true);
   const [inducting, setInducting] = useState(false);
   const [detrend, setDetrend] = useState(false);
   const [smoothing, setSmoothing] = useState(1);
@@ -347,7 +347,7 @@ export function IngestLabView({ onInducted }) {
             handleFile(e.dataTransfer.files && e.dataTransfer.files[0]);
           }}
         >
-          <div className="text-xs font-mono">
+          <div className="text-sm font-mono">
             {source ? `\u25cf ${source.name}` : 'Drop .fits / .csv / .tsv / .txt here, or click to browse'}
           </div>
           <input
@@ -360,14 +360,14 @@ export function IngestLabView({ onInducted }) {
         </div>
         <button
           type="button"
-          className="mt-2 text-xs font-mono px-2 py-1 rounded"
+          className="mt-2 text-sm font-mono px-2 py-1 rounded"
           style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
           onClick={loadDemo}
         >
           [ {'\u26a1'} Load Demo Kepler Transit Data ] (.csv)
         </button>
         {error && (
-          <div className="mt-2 text-xs font-mono" style={{ color: '#ffb74d' }}>{'\u26a0'} {error}</div>
+          <div className="mt-2 text-sm font-mono" style={{ color: '#ffb74d' }}>{'\u26a0'} {error}</div>
         )}
       </section>
 
@@ -375,7 +375,7 @@ export function IngestLabView({ onInducted }) {
       <section className="rounded p-3" style={panelStyle}>
         <StageHeader n="2" title="Viability Readout" />
         {diag ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm font-mono">
             <div><span style={labelStyle}>Format: </span>{diag.detectedFormat}</div>
             <div><span style={labelStyle}>Observations: </span>{diag.originalCount}</div>
             <div><span style={labelStyle}>Time col: </span>{diag.timeColumn || '\u2014'}</div>
@@ -399,7 +399,7 @@ export function IngestLabView({ onInducted }) {
             </div>
           </div>
         ) : (
-          <div className="text-xs font-mono" style={labelStyle}>Awaiting data...</div>
+          <div className="text-sm font-mono" style={labelStyle}>Awaiting data...</div>
         )}
       </section>
 
@@ -410,10 +410,10 @@ export function IngestLabView({ onInducted }) {
         <div className="flex flex-wrap items-center gap-2">
           <Toggle checked={clip} onChange={setClip} label="3σ Sigma-Clipping" hint="Removes cosmic-ray spikes" />
           <Toggle checked={invert} onChange={setInvert} label="Polar Inversion" hint="Flips transit dips into positive peaks" />
-          <label className="flex items-center gap-2 text-xs font-mono">
+          <label className="flex items-center gap-2 text-sm font-mono">
             <span style={labelStyle}>Resolution</span>
             <select
-              className="px-2 py-1 rounded text-xs"
+              className="px-2 py-1 rounded text-sm"
               style={inputStyle}
               value={resolution}
               onChange={(e) => setResolution(Number(e.target.value))}
@@ -426,7 +426,7 @@ export function IngestLabView({ onInducted }) {
         </div>
         <div className="grid grid-cols-2 gap-2 mt-3">
           <Toggle checked={detrend} onChange={setDetrend} label="Auto-Detrend" hint="Subtract least-squares linear drift" />
-          <div className="flex flex-col gap-1 text-xs font-mono">
+          <div className="flex flex-col gap-1 text-sm font-mono">
             <span style={labelStyle}>Jitter Smoothing</span>
             <div className="flex gap-1">
               {SMOOTHING_OPTIONS.map((o) => (
@@ -446,7 +446,7 @@ export function IngestLabView({ onInducted }) {
               ))}
             </div>
           </div>
-          <label className="flex flex-col gap-1 text-xs font-mono">
+          <label className="flex flex-col gap-1 text-sm font-mono">
             <span style={labelStyle}>Dynamic Contrast: {contrast.toFixed(1)}x</span>
             <input
               type="range"
@@ -458,17 +458,17 @@ export function IngestLabView({ onInducted }) {
               onChange={(e) => setContrast(Number(e.target.value))}
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-mono">
+          <label className="flex flex-col gap-1 text-sm font-mono">
             <span style={labelStyle}>Register</span>
-            <select className="px-2 py-1 rounded text-xs" style={inputStyle} value={register} onChange={(e) => setRegister(e.target.value)}>
+            <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={register} onChange={(e) => setRegister(e.target.value)}>
               {REGISTER_OPTIONS.map((o) => (
                 <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs font-mono">
+          <label className="flex flex-col gap-1 text-sm font-mono">
             <span style={labelStyle}>Pitch Quantize</span>
-            <select className="px-2 py-1 rounded text-xs" style={inputStyle} value={quantize} onChange={(e) => setQuantize(e.target.value)}>
+            <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={quantize} onChange={(e) => setQuantize(e.target.value)}>
               {QUANTIZE_OPTIONS.map((o) => (
                 <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
               ))}
@@ -489,7 +489,7 @@ export function IngestLabView({ onInducted }) {
           <button
             type="button"
             disabled={!points}
-            className="text-xs font-mono font-bold px-3 py-1.5 rounded"
+            className="text-sm font-mono font-bold px-3 py-1.5 rounded"
             style={{
               border: '1px solid var(--accent)',
               color: 'var(--accent)',
@@ -501,7 +501,7 @@ export function IngestLabView({ onInducted }) {
             {auditioning ? '[ \u25a0 STOP ]' : '[ \u25b6 AUDITION ]'}
           </button>
           <select
-            className="px-2 py-1 rounded text-xs font-mono"
+            className="px-2 py-1 rounded text-sm font-mono"
             style={inputStyle}
             value={timbre}
             onChange={(e) => setTimbre(e.target.value)}
@@ -510,7 +510,7 @@ export function IngestLabView({ onInducted }) {
               <option key={t.id} value={t.id} style={{ background: '#0b0e14' }}>{t.label}</option>
             ))}
           </select>
-          <div className="flex items-center gap-1 text-[10px] font-mono" title="Instantly audition raw vs. conditioned audio">
+          <div className="flex items-center gap-1 text-xs font-mono" title="Instantly audition raw vs. conditioned audio">
             <span style={labelStyle}>Audition:</span>
             {[
               { id: 'A', label: '(A) Raw Physics' },
@@ -531,10 +531,10 @@ export function IngestLabView({ onInducted }) {
               </button>
             ))}
           </div>
-          <span className="text-[10px] font-mono" style={labelStyle}>Isolated preview bus (bypasses master)</span>
+          <span className="text-xs font-mono" style={labelStyle}>Isolated preview bus (bypasses master)</span>
         </div>
         <div className="flex items-center gap-2 mt-2" title="Audition volume (double-click to reset to 50%)">
-          <span className="text-[10px] text-[var(--text-dim)] font-mono">VOL</span>
+          <span className="text-xs text-[var(--text-dim)] font-mono">VOL</span>
           <input
             type="range"
             min="0"
@@ -555,7 +555,7 @@ export function IngestLabView({ onInducted }) {
             }}
           />
           <span
-            className="text-[10px] font-mono px-1.5 py-0.5 rounded min-w-[2.75rem] text-center"
+            className="text-xs font-mono px-1.5 py-0.5 rounded min-w-[2.75rem] text-center"
             style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
           >
             {volume}%
@@ -569,7 +569,7 @@ export function IngestLabView({ onInducted }) {
         <div className="flex flex-col gap-2">
           <input
             type="text"
-            className="w-full px-2 py-1 rounded text-xs font-mono"
+            className="w-full px-2 py-1 rounded text-sm font-mono"
             style={inputStyle}
             placeholder="Dataset title"
             value={title}
@@ -577,43 +577,43 @@ export function IngestLabView({ onInducted }) {
           />
           <input
             type="text"
-            className="w-full px-2 py-1 rounded text-xs font-mono"
+            className="w-full px-2 py-1 rounded text-sm font-mono"
             style={inputStyle}
-            placeholder="Optional notes"
+            placeholder="Short summary (e.g. Exoplanet transit in Cygnus)"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
           <button
             type="button"
             data-slot="ingest-story-toggle"
-            className="text-left text-[10px] font-mono"
+            className="text-left text-xs font-mono"
             style={{ color: 'var(--accent)' }}
             aria-expanded={showStory}
             onClick={() => setShowStory((v) => !v)}
           >
-            {showStory ? '[ - ]' : '[ + ]'} Astrophysical Provenance &amp; Story Blurb (Optional)
+            {showStory ? '[ - ]' : '[ + ]'} Optional: Tell the story of this dataset — origin, interesting facts, etc.
           </button>
           {showStory && (
             <div className="flex flex-col gap-2">
               <input
                 type="text"
                 data-slot="ingest-facility"
-                className="w-full px-2 py-1 rounded text-xs font-mono"
+                className="w-full px-2 py-1 rounded text-sm font-mono"
                 style={inputStyle}
                 placeholder="Telescope / observatory (optional)"
                 value={facility}
                 onChange={(e) => setFacility(e.target.value)}
               />
-              <label className="text-[10px] font-mono" style={labelStyle} htmlFor="ingest-sizzle">
-                Astrophysical Provenance &amp; Story Blurb (Optional)
+              <label className="text-xs font-mono" style={labelStyle} htmlFor="ingest-sizzle">
+                Optional: Tell the story of this dataset — origin, interesting facts, etc.
               </label>
               <textarea
                 id="ingest-sizzle"
                 data-slot="ingest-sizzle"
                 rows={5}
-                className="w-full px-2 py-1 rounded text-xs font-mono"
+                className="w-full px-2 py-1 rounded text-sm font-mono"
                 style={inputStyle}
-                placeholder="Describe what this data measures, telescope/observatory name, observation dates, and any striking cosmic facts..."
+                placeholder="e.g. Recorded by Kepler during Campaign 12; measures orbital transit dips of a sub-Neptune candidate. Fun fact: The planet orbits an ultra-cool red dwarf star..."
                 value={sizzle}
                 onChange={(e) => setSizzle(e.target.value)}
               />
@@ -622,7 +622,7 @@ export function IngestLabView({ onInducted }) {
           <button
             type="button"
             disabled={!points || inducting}
-            className="text-xs font-mono font-bold px-3 py-2 rounded"
+            className="text-sm font-mono font-bold px-3 py-2 rounded"
             style={{
               border: '1px solid var(--accent)',
               color: 'var(--accent)',

@@ -74,18 +74,18 @@ export function Header({ triggerBufferUpdate } = {}) {
   ];
 
   return (
-    <div className="app-header h-12 px-4 bg-[#0d1117] border-b border-white/10 gap-4">
+    <div className="app-header h-14 px-4 bg-[#0d1117] border-b border-white/10 gap-3 flex-nowrap">
       {/* C0.1 Brand Hub */}
-      <div className="flex items-center gap-3">
-        <div className="logo">
-          🪐 ASTROSONIC <span style={{ fontSize: '0.6rem', color: 'var(--text-main)', fontWeight: 'normal' }}>V0.50 (React)</span>
+      <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
+        <div className="logo text-base font-bold tracking-widest text-white">
+          🪐 ASTROSONIC <span className="text-[10px] text-[var(--text-dim)] font-mono" style={{ fontWeight: 'normal' }}>V0.50 (React)</span>
         </div>
       </div>
 
       {/* C0.2 Transport Cluster */}
-      <div className="flex items-center gap-2" id="conductorTransport">
+      <div className="flex items-center gap-2 shrink-0" id="conductorTransport">
         <button
-          className={`play-btn ${isPlaying ? 'is-playing' : ''}`}
+          className={`play-btn text-sm font-bold px-2.5 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
           id="playBtn"
           onClick={togglePlayback}
           aria-label="Toggle Transport"
@@ -97,7 +97,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         </button>
         <span
           id="transportStateBadge"
-          className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+          className={`font-mono text-xs px-1.5 py-0.5 rounded ${
             isPlaying ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/10 text-slate-400'
           }`}
         >
@@ -106,8 +106,8 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.3 Conductor Tempo */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-[10px] font-mono tracking-wider text-[var(--text-dim)] uppercase">BPM</span>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase">BPM</span>
         <input
           type="number"
           id="tempoInput"
@@ -122,24 +122,24 @@ export function Header({ triggerBufferUpdate } = {}) {
               e.currentTarget.blur();
             }
           }}
-          className="tempo-input w-14 text-center font-mono text-xs bg-black/40 border border-white/10 rounded px-1 text-white"
+          className="tempo-input w-12 text-center font-mono text-sm font-bold bg-black/40 border border-white/10 rounded px-1 text-white"
           title="Tempo (BPM): Min 40 / Max 240"
         />
         <button
           id="tapTempoBtn"
           onClick={handleTapTempo}
-          className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
+          className="font-mono text-xs font-semibold px-2 py-1 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
         >
           TAP
         </button>
       </div>
 
       {/* C0.4 Harmonic Law */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-[10px] font-mono tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
         <select
           id="scaleSelect"
-          className="mode-dropdown-select"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
           value={scale}
           onChange={(e) => setScale(e.target.value)}
           title="Key / Scale"
@@ -157,10 +157,11 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.5 Metric Loop Selector */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">BARS</span>
         <select
           id="loopLengthSelect"
-          className="mode-dropdown-select"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
           value={totalBars}
           onChange={(e) => setTotalBars(e.target.value)}
           title="Phrase Length"
@@ -174,15 +175,15 @@ export function Header({ triggerBufferUpdate } = {}) {
         </select>
         <span
           id="loopLengthBadge"
-          className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[var(--accent)]"
+          className="font-mono text-xs px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[var(--accent)]"
         >
           {phraseDurationSec}s
         </span>
       </div>
 
       {/* C0.6 Master Output */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs" title="Master Volume">🔊</span>
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-xs font-semibold text-[var(--text-dim)]" title="Master Volume">🔊</span>
         <input
           type="range"
           id="masterVolSlider"
@@ -191,24 +192,24 @@ export function Header({ triggerBufferUpdate } = {}) {
           value={masterVolume}
           onChange={(e) => setMasterVolume(e.target.value)}
           onDoubleClick={() => setMasterVolume(80)}
-          style={{ width: '90px', margin: 0, cursor: 'pointer' }}
+          className="w-20" style={{ width: '80px', margin: 0, cursor: 'pointer' }}
           title="Master Volume"
         />
         <span
           id="masterVolBadge"
-          className="font-mono text-[10px] text-[var(--accent)] min-w-[32px] text-right"
+          className="font-mono text-xs text-[var(--accent)] min-w-[36px] text-right"
         >
           {masterVolume}%
         </span>
       </div>
 
       {/* C0.7 Session */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           id="openSessionBtn"
           type="button"
           onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
-          className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Open .astrosonic session (or drop a file anywhere)"
         >
           Open
@@ -217,7 +218,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="saveSessionBtn"
           type="button"
           onClick={handleSaveSession}
-          className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Save .astrosonic session"
         >
           Save
@@ -232,9 +233,9 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.7 Utilities */}
-      <div className="user-menu relative">
+      <div className="user-menu relative shrink-0 whitespace-nowrap">
         <div
-          className="settings-link cursor-pointer select-none"
+          className="settings-link text-xs font-semibold cursor-pointer select-none"
           onClick={() => setShowSettings(!showSettings)}
         >
           ⚙️ Settings

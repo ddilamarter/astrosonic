@@ -5,8 +5,8 @@ import { Tooltip } from '../Common/Tooltip.jsx';
 import { downloadManifest } from '../../export/manifest-export.js';
 
 const sectionCls = 'rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]/40 p-2.5 flex flex-col gap-1.5 min-w-0';
-const labelCls = 'text-[10px] font-mono font-bold tracking-wider text-[var(--text-muted,#94a3b8)]';
-const btnCls = 'px-3 h-8 rounded border border-[var(--border)] text-[11px] font-mono font-bold text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
+const labelCls = 'text-xs font-mono font-bold tracking-wider text-[var(--text-muted,#94a3b8)]';
+const btnCls = 'px-3 h-8 rounded border border-[var(--border)] text-[13px] font-mono font-bold text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
 
 const FIELDS = [
   ['OBJECT', 'object'],
@@ -55,11 +55,11 @@ export function ProvenanceLabView() {
           <div key={t.id} data-slot="lab-provenance-card" data-track-id={t.id} className={sectionCls}>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
-              <span className="text-xs font-semibold truncate">{t.name || `Track ${t.id}`}</span>
-              <span className="ml-auto text-[10px] font-mono text-[var(--text-muted,#94a3b8)]">{t.dataType}</span>
+              <span className="text-sm font-semibold truncate">{t.name || `Track ${t.id}`}</span>
+              <span className="ml-auto text-xs font-mono text-[var(--text-muted,#94a3b8)]">{t.dataType}</span>
             </div>
             {FIELDS.map(([label, key]) => (
-              <div key={key} className="grid grid-cols-[90px_1fr] gap-2 text-[11px]">
+              <div key={key} className="grid grid-cols-[90px_1fr] gap-2 text-[13px]">
                 <span className={labelCls}>{label}</span>
                 <span className="break-words">{prov[key]}</span>
               </div>
@@ -70,7 +70,7 @@ export function ProvenanceLabView() {
                 <button
                   type="button"
                   data-slot="lab-provenance-edit-story"
-                  className="text-[10px] font-mono font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                  className="text-xs font-mono font-bold text-[var(--accent)] hover:underline cursor-pointer"
                   onClick={() => {
                     setDraftSizzle(lineage.sizzle || '');
                     setEditingId(t.id);
@@ -86,7 +86,7 @@ export function ProvenanceLabView() {
                   rows={6}
                   value={draftSizzle}
                   aria-label="Custom dataset story"
-                  className="w-full px-2 py-1 rounded text-xs font-mono bg-transparent border border-[var(--border)] text-[var(--text-main)]"
+                  className="w-full px-2 py-1 rounded text-sm font-mono bg-transparent border border-[var(--border)] text-[var(--text-main)]"
                   placeholder="Describe what this data measures, telescope/observatory name, observation dates, and any striking cosmic facts..."
                   onChange={(e) => setDraftSizzle(e.target.value)}
                 />
@@ -115,14 +115,14 @@ export function ProvenanceLabView() {
             ) : (
               <div
                 data-slot="lab-provenance-sizzle"
-                className="border-l-2 border-[var(--track-accent)] bg-black/20 p-2.5 rounded text-xs leading-relaxed text-[var(--text-dim)]"
+                className="border-l-2 border-[var(--track-accent)] bg-black/20 p-2.5 rounded text-sm leading-relaxed text-[var(--text-dim)]"
                 style={{ '--track-accent': t.color }}
               >
                 {lineage.sizzle}
               </div>
             )}
             {prov.url && (
-              <div className="grid grid-cols-[90px_1fr] gap-2 text-[11px]">
+              <div className="grid grid-cols-[90px_1fr] gap-2 text-[13px]">
                 <span className={labelCls}>SOURCE</span>
                 <a href={prov.url} target="_blank" rel="noreferrer" className="break-all text-[var(--accent)] underline">
                   {prov.url}

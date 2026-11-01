@@ -2,15 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES } from '../store/useAppStore';
 import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
+import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
+const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
+
 const getDatasetLabel = (id) => {
   if (!id) return '';
+  if (BADGE_OVERRIDES[id]) return BADGE_OVERRIDES[id];
   const parts = String(id).split('-');
   return (parts[0] === 'exo' && parts[1] ? parts[1] : parts[0]).toUpperCase();
 };
 
 const getDatasetTitle = (id) => {
+  if (TARGET_NAMES[id]) return TARGET_NAMES[id];
   for (const group of DATASET_GROUPS) {
     const found = group.items.find((i) => i.id === id);
     if (found) return found.title;
@@ -221,7 +226,7 @@ export default function TrackManager() {
               <div className="group flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="w-2 h-2 rounded-full flex-shrink-0"
+                    className="w-2 h-2 rounded-full flex-shrink-0 shrink-0"
                     style={{
                       backgroundColor: trackColor,
                       boxShadow: isSelected ? `0 0 8px ${trackColor}` : 'none',
@@ -243,7 +248,7 @@ export default function TrackManager() {
                         if (e.key === 'Enter') commitRename(track, e.currentTarget.value);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="text-xs font-semibold min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
+                      className="text-sm font-semibold min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
                     />
                   ) : (
                     <div
@@ -257,9 +262,9 @@ export default function TrackManager() {
                     >
                       <span
                         data-slot="c1-track-name"
-                        className={`text-xs font-semibold truncate ${
+                        className={`text-sm font-semibold truncate ${
                           isSelected
-                            ? 'text-[var(--text-main,#e2e8f0)]'
+                            ? 'text-white'
                             : 'text-[var(--text-muted,#94a3b8)]'
                         }`}
                         title="Double-click to rename"
@@ -272,7 +277,7 @@ export default function TrackManager() {
                           e.stopPropagation();
                           startEditing(track);
                         }}
-                        className="track-rename-btn ml-1 opacity-0 group-hover:opacity-100 hover:text-cyan-400 transition-opacity text-xs text-[var(--text-muted,#94a3b8)]"
+                        className="track-rename-btn ml-1.5 opacity-0 group-hover:opacity-100 hover:text-cyan-400 transition-opacity text-xs text-[var(--text-muted,#94a3b8)]"
                         title="Rename Track"
                       >
                         ✎
@@ -292,11 +297,11 @@ export default function TrackManager() {
                           : { trackId: track.id, rect, dataType: track.dataType }
                       );
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 border border-[var(--border,#2d3748)] bg-[var(--bg-color,#0d0f12)] hover:border-[var(--accent,#00e5ff)]/50 text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
+                    className="px-2 py-0.5 rounded text-xs font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 shrink-0 border border-[var(--border,#2d3748)] bg-[var(--bg-color,#0d0f12)] hover:border-[var(--accent,#00e5ff)]/50 text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
                     title={`Current: ${getDatasetTitle(track.dataType)} — Click to assign dataset`}
                   >
-                    <span>{getDatasetLabel(track.dataType)}</span>
-                    <span className="text-[8px] opacity-70">▾</span>
+                    <span className="truncate max-w-[140px]">{getDatasetLabel(track.dataType)}</span>
+                    <span className="text-[10px] opacity-70">▾</span>
                   </button>
                 </div>
 
@@ -323,7 +328,7 @@ export default function TrackManager() {
                       setSelectedTrackId(track.id);
                       updateTrackMixer(track.id, 'mute', !mixer.mute);
                     }}
-                    className={`w-6 h-5 text-[9px] font-bold rounded flex items-center justify-center transition-colors ${
+                    className={`w-6 h-5 text-xs font-bold rounded flex items-center justify-center transition-colors ${
                       mixer.mute
                         ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -347,7 +352,7 @@ export default function TrackManager() {
                           }
                         : undefined
                     }
-                    className={`w-6 h-5 text-[9px] font-bold rounded flex items-center justify-center transition-colors ${
+                    className={`w-6 h-5 text-xs font-bold rounded flex items-center justify-center transition-colors ${
                       mixer.solo
                         ? 'border'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -361,7 +366,7 @@ export default function TrackManager() {
 
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                    <span className="text-xs font-mono font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
                       VOL
                     </span>
                     <input
@@ -387,7 +392,7 @@ export default function TrackManager() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                    <span className="text-xs font-mono font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
                       PAN
                     </span>
                     <input

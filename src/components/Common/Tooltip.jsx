@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-const TOOLTIP_WIDTH = 220;
+const TOOLTIP_WIDTH = 260;
 const VIEWPORT_MARGIN = 8;
 
 // The bubble is portaled to <body> with position: fixed so ancestor `overflow: hidden`

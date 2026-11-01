@@ -162,7 +162,8 @@ export function VisualizerDeck({ synth }) {
                   border: '1px solid var(--border)',
                   padding: '2px 8px',
                   borderRadius: '4px',
-                  fontSize: '0.68rem',
+                  fontSize: '0.75rem',
+                  fontFamily: 'monospace',
                   fontWeight: visualizerSource === o.id ? 900 : 600,
                   letterSpacing: '0.08em',
                   cursor: 'pointer'
@@ -201,8 +202,8 @@ export function VisualizerDeck({ synth }) {
       >
         <span
           style={{
-            fontSize: '0.68rem',
-            color: 'var(--text-muted)',
+            fontSize: '0.75rem',
+            color: 'var(--text-dim, var(--text-muted))',
             fontWeight: 700,
             letterSpacing: '0.08em',
             fontFamily: 'monospace'
@@ -223,9 +224,9 @@ export function VisualizerDeck({ synth }) {
               background: visMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
               color: visMode === m.id ? '#000000' : 'var(--text-muted)',
               border: 'none',
-              padding: '3px 10px',
+              padding: '4px 12px',
               borderRadius: '4px',
-              fontSize: '0.72rem',
+              fontSize: '0.8rem',
               fontWeight: visMode === m.id ? 900 : 600,
               cursor: 'pointer'
             }}

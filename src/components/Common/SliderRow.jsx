@@ -21,8 +21,8 @@ export function SliderRow({
   return (
     <div className="slider-row" data-slot={dataSlot}>
       <div className="slider-meta">
-        <span>{label}</span>
-        <span className="val-badge">
+        <span className="min-w-[64px] whitespace-nowrap font-semibold" style={{ fontSize: '0.8rem' }}>{label}</span>
+        <span className="val-badge min-w-[48px] whitespace-nowrap text-right font-mono font-bold" style={{ fontSize: '0.8rem' }}>
           {displayValue !== undefined ? displayValue : `${value}${unit}`}
         </span>
       </div>

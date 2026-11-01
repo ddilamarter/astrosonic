@@ -1,6 +1,6 @@
 ﻿import React from 'react';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { render, act, fireEvent } from '@testing-library/react';
 import { Header } from '../components/Header/Header.jsx';
 import TrackManager from '../components/TrackManager.jsx';
 import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
@@ -8,6 +8,9 @@ import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
 import { useAppStore } from '../store/useAppStore.js';
 import { buildManifestMarkdown } from '../export/manifest-export.js';
+import { ObservatoryModal } from '../components/Modal/ObservatoryModal.jsx';
+import { ProvenanceLabView } from '../components/Lab/ProvenanceLabView.jsx';
+
 import { serializeSessionBundle, parseSessionFile, float32ToBase64, base64ToFloat32 } from '../export/session-file.js';
 import { DATASET_PROVENANCE, getProvenanceForDataset, DEFAULT_SIZZLE } from '../constants/datasetProvenance.js';
 import { MODULE_REGISTRY, SIGNAL_FLOW_NODES } from '../constants/moduleRegistry.js';
@@ -17,7 +20,10 @@ import {
   SIGNAL_FLOW_LABELS,
   ZONE_C1,
   ZONE_C2,
-  ZONE_C3
+  ZONE_C3,
+  C2_FACEPLATE_SCHEMA,
+  getModulePhysicsNarrative,
+  ARCHETYPE_DSP_MAPPING
 } from '../constants/blueprintManifest.js';
 
 const bySlot = (root, slot) => [...root.querySelectorAll(`[data-slot="${slot}"]`)];
@@ -134,6 +140,56 @@ describe('Blueprint contract: Zone C2 Center Column', () => {
   });
 });
 
+describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
+  const realGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeAll(() => {
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+  });
+  afterAll(() => {
+    HTMLCanvasElement.prototype.getContext = realGetContext;
+  });
+
+  const tier2Labels = (container, key) => {
+    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
+    expect(strip, `missing strip ${key}`).toBeDefined();
+    return bySlot(strip, 'c2-readout-label').map((n) => n.textContent);
+  };
+
+  it('schema covers exactly the canonical modules', () => {
+    expect(Object.keys(C2_FACEPLATE_SCHEMA)).toEqual([...MODULE_KEYS]);
+  });
+
+  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+    '%s renders its canonical Tier 2 labels in order',
+    (key, labels) => {
+      const { container } = render(<MappingDeck />);
+      expect(tier2Labels(container, key), `${key} Tier 2 labels`).toEqual([...labels]);
+    }
+  );
+
+  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+    '%s Tier 2 labels are uppercase, trimmed and non-empty',
+    (key, labels) => {
+      const { container } = render(<MappingDeck />);
+      tier2Labels(container, key).forEach((text) => {
+        expect(text.length, `${key} empty label`).toBeGreaterThan(0);
+        expect(text, `${key} misformatted "${text}"`).toBe(text.trim().toUpperCase());
+      });
+      expect(labels.length).toBeGreaterThan(0);
+    }
+  );
+
+  it('reverb renders DECAY, DAMP and MIX values on the faceplate', () => {
+    const { container } = render(<MappingDeck />);
+    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
+    const values = bySlot(strip, 'c2-readout-value').map((n) => n.textContent);
+    expect(values.length).toBe(3);
+    expect(values[0]).toMatch(/^\d+(\.\d)?s$/);
+    expect(values[1]).toMatch(/^\d+(\.\d)?k$/);
+    expect(values[2]).toMatch(/^\d+%$/);
+  });
+});
+
 describe('Blueprint contract: Zone C3 Master Bus', () => {
   it.each(ZONE_C3.slots.map((s) => [s]))('renders %s', (slot) => {
     const { container } = render(<MasterRack />);
@@ -209,6 +265,94 @@ describe('Session file (.astrosonic)', () => {
   });
 });
 
+describe('DSP provenance telemetry (Item 6)', () => {
+  const realGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeAll(() => {
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+  });
+  afterAll(() => {
+    HTMLCanvasElement.prototype.getContext = realGetContext;
+  });
+
+  const customList = [{ id: 'custom_x', title: 'My Sensor Log', format: 'csv' }];
+  const datasets = [
+    ['vela-pulsar', []],
+    ['kepler-186f', []],
+    ['custom_x', customList]
+  ];
+
+  it.each(datasets)('every module has distinct, non-empty narratives for %s', (id, custom) => {
+    const seen = new Set();
+    MODULE_KEYS.forEach((key) => {
+      const n = getModulePhysicsNarrative(key, id, custom);
+      expect(n.physics.trim().length, `physics ${key}`).toBeGreaterThan(0);
+      expect(n.utility.trim().length, `utility ${key}`).toBeGreaterThan(0);
+      expect(n.targetName.trim().length).toBeGreaterThan(0);
+      expect(n.physics).not.toBe(n.utility);
+      seen.add(n.physics);
+    });
+    expect(seen.size).toBe(MODULE_KEYS.length);
+  });
+
+  it('archetype mapping covers all 10 modules for each stock archetype', () => {
+    ['pulsar', 'exoplanet', 'high_energy', 'gravitational'].forEach((a) => {
+      expect(Object.keys(ARCHETYPE_DSP_MAPPING[a]).sort()).toEqual([...MODULE_KEYS].sort());
+    });
+  });
+
+  it('custom datasets resolve their title and the module-title template', () => {
+    const n = getModulePhysicsNarrative('filter', 'custom_x', customList);
+    expect(n.targetName).toBe('My Sensor Log');
+    expect(n.physics).toContain(MODULE_REGISTRY.filter.title);
+    expect(getModulePhysicsNarrative('filter', 'custom_missing', []).targetName).toBe('Custom Dataset');
+  });
+
+  it('transient-kic resolves to the Kepler Red Giant name and asteroseismology narrative', () => {
+    const n = getModulePhysicsNarrative('reverb', 'transient-kic', []);
+    expect(n.targetName).toBe('Kepler Red Giant (KIC 11026764)');
+    expect(n.physics).toMatch(/acoustic cavity/i);
+    expect(n.physics).not.toMatch(/transit|exoplanet/i);
+    expect(getModulePhysicsNarrative('velocity', 'transient-kic', []).physics).toMatch(/convective turbulence/i);
+    expect(ARCHETYPE_DSP_MAPPING.asteroseismology).toBeDefined();
+    expect(Object.keys(ARCHETYPE_DSP_MAPPING.asteroseismology).sort()).toEqual([...MODULE_KEYS].sort());
+  });
+
+  it('differs between archetypes (dataset-aware)', () => {
+    expect(getModulePhysicsNarrative('delay', 'vela-pulsar').physics).not.toBe(
+      getModulePhysicsNarrative('delay', 'kepler-186f').physics
+    );
+  });
+
+  it.each([
+    ['vela-pulsar', 'Vela Pulsar'],
+    ['kepler-186f', 'Kepler-186f']
+  ])('all 10 module tooltips render the active target name for %s', (id, name) => {
+    const { tracks, selectedTrackId } = useAppStore.getState();
+    const active = tracks.find((t) => t.id === selectedTrackId) || tracks[0];
+    useAppStore.getState().setTrackDataType(active.id, id);
+    const { container, unmount } = render(<MappingDeck />);
+    MODULE_KEYS.forEach((key) => {
+      const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
+      const hint = strip.querySelector('.tooltip-hint');
+      expect(hint, `tooltip for ${key}`).not.toBeNull();
+      act(() => {
+        fireEvent.mouseEnter(hint);
+      });
+      const bubble = document.body.querySelector('.tooltip-floating');
+      expect(bubble, `bubble for ${key}`).not.toBeNull();
+      const expected = getModulePhysicsNarrative(key, id, []);
+      expect(bubble.textContent).toContain(`[${name}]`);
+      expect(bubble.textContent).toContain(expected.physics);
+      expect(bubble.textContent).toContain(expected.utility);
+      act(() => {
+        fireEvent.mouseLeave(hint);
+      });
+    });
+    unmount();
+  });
+});
+
+
 describe('Celestial Sizzle & session controls', () => {
   it('every catalog entry has a non-empty sizzle blurb', () => {
     Object.entries(DATASET_PROVENANCE).forEach(([id, rec]) => {
@@ -267,3 +411,17 @@ describe('Celestial Sizzle & session controls', () => {
   });
 });
 
+
+describe('Lab render-state contracts', () => {
+  it('ObservatoryModal renders without throwing when opened', () => {
+    const { container } = render(<ObservatoryModal onClose={() => {}} />);
+    expect(container.firstChild).not.toBeNull();
+  });
+
+  it('ProvenanceLabView renders a card for each active track selection', () => {
+    const { tracks } = useAppStore.getState();
+    const { container } = render(<ProvenanceLabView />);
+    expect(bySlot(container, 'lab-provenance').length).toBe(1);
+    expect(bySlot(container, 'lab-provenance-card').length).toBe(tracks.length);
+  });
+});

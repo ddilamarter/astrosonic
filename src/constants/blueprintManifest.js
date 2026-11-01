@@ -18,6 +18,8 @@ export const HEADER_ELEMENTS = Object.freeze([
   Object.freeze({ id: 'saveSessionBtn', tag: 'button' })
 ]);
 
+export { getModulePhysicsNarrative, ARCHETYPE_DSP_MAPPING } from './moduleDspPhysics.js';
+
 // Canonical processing modules (keys of MODULE_REGISTRY).
 export const MODULE_KEYS = Object.freeze([
   'sculpt',
@@ -88,6 +90,20 @@ export const ZONE_C3 = Object.freeze({
     'c3-auto-manifest-toggle',
     'c3-provenance-lab-btn'
   ])
+});
+
+// Zone C2 faceplate schema: exact Tier 2 readout labels (in render order) for every insert module.
+export const C2_FACEPLATE_SCHEMA = Object.freeze({
+  sculpt: Object.freeze(['SMOOTH', 'INVERT']),
+  pitch: Object.freeze(['OCTAVE', 'SLEW', 'DEPTH', 'SNAP']),
+  velocity: Object.freeze(['FLOOR', 'DEPTH', 'DRIVE', 'SMOOTH']),
+  reverb: Object.freeze(['DECAY', 'DAMP', 'MIX']),
+  filter: Object.freeze(['CUTOFF', 'RES']),
+  overdrive: Object.freeze(['DRIVE', 'TONE']),
+  eq: Object.freeze(['60', '250', '1K', '4K', '12K']),
+  pan: Object.freeze(['WIDTH', 'OFFSET']),
+  density: Object.freeze(['DEPTH', 'GATE', 'THRESH']),
+  delay: Object.freeze(['FEEDBACK', 'MIX'])
 });
 
 export const BLUEPRINT_MANIFEST = Object.freeze({
