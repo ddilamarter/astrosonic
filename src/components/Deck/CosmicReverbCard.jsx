@@ -2,14 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
-import ConvolutionLoader from './Reverb/ConvolutionLoader.jsx';
-import { getSharedIREngine } from '../../dsp/ir-engine.js';
+import { getSharedIREngine, describeIr } from '../../dsp/ir-engine.js';
 import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 import { resolveConvPresetKey } from '../../dsp/ir-engine.js';
 import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 
 export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle, onOpen }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
+  const openFloatingLab = useAppStore((state) => state.openFloatingLab);
 
   const reverbState = activeTrack?.mappingModules?.reverb || {
     enabled: false,
@@ -24,6 +24,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
 
   // Canonical modes: 'alg' | 'conv' (legacy 'freeverb' / 'ir' values are treated as aliases)
   const mode = reverbState.mode === 'conv' || reverbState.mode === 'ir' ? 'conv' : 'alg';
+  const spaceInfo = describeIr(reverbState.irId || 'deep_space', reverbState.irName);
   const [algPreset, setAlgPreset] = useState(resolveAlgPresetKey(reverbState.preset));
   const [convPreset, setConvPreset] = useState(CONV_PRESETS[0].id);
   const [irFileName, setIrFileName] = useState(reverbState.irName || CONV_PRESETS[0].name);
@@ -227,7 +228,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             aria-expanded={isOpen}
             style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
           >
-            {isOpen ? 'CLOSE â–²' : 'EDIT â–¼'}
+            {isOpen ? 'CLOSE Ã¢â€“Â²' : 'EDIT Ã¢â€“Â¼'}
           </button>
         </div>
 
@@ -244,15 +245,15 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
 
       {isOpen && (
       <div
-        className={`tactile-popover eq-popover reverb-popover${mode === 'conv' ? ' reverb-popover-wide' : ''}`}
+        className="tactile-popover eq-popover reverb-popover"
         style={{
           position: 'absolute',
           top: 'calc(100% + 4px)',
-          // Reverb sits in Column 2 (right cell of .mapping-grid): CONV anchors right and grows LEFT
-          left: mode === 'conv' ? 'auto' : 0,
+          // Single-column popover in both modes (convolution editing lives in the floating Reverb Lab)
+          left: 0,
           right: 0,
-          width: mode === 'conv' ? 'calc(200% + 15px)' : '100%',
-          maxWidth: 'calc(200% + 15px)',
+          width: '100%',
+          maxWidth: '100%',
           boxSizing: 'border-box',
           zIndex: 50,
           padding: '12px',
@@ -268,7 +269,10 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             type="button"
             aria-pressed={mode === key}
             className={`engine-toggle-btn${mode === key ? ' active' : ''}`}
-            onClick={() => updateTrackModule(activeTrack.id, 'reverb', 'mode', key)}
+            onClick={() => {
+              updateTrackModule(activeTrack.id, 'reverb', 'mode', key);
+              if (key === 'conv') openFloatingLab('REVERB');
+            }}
           >
             {label}
           </button>
@@ -341,90 +345,22 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            {/* Left column: preset + IR loader */}
-            <div className="space-y-2 min-w-0">
-              <div className="mode-dropdown-bar">
-                <span className="mode-dropdown-label">Preset</span>
-                <select value={convPreset} onChange={(e) => handleConvPresetChange(e.target.value)}>
-                {CONV_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-                <option value="custom">Custom WAV Upload...</option>
-                </select>
-              </div>
-
-              <ConvolutionLoader
-                activeColor={activeColor}
-                irFileName={irFileName}
-                fileInputRef={fileInputRef}
-                onLoaded={(cleanName) => {
-                  setIrFileName(cleanName);
-                  setConvPreset('custom');
-                  updateTrackModule?.(activeTrack.id, 'reverb', 'irName', cleanName);
-                  bumpIrRev();
-                }}
-              />
-            </div>
-
-            {/* Right column: IR waveform, pre-delay, mix */}
-            <div className="space-y-2 min-w-0">
-              <canvas
-                ref={canvasRef}
-                width={220}
-                height={64}
-                className="w-full h-14 rounded border border-[var(--border,#2d3748)]/50 bg-[var(--bg-color,#0d0f12)]/80"
-              />
-
-            <div className="flex items-center gap-2">
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-11">PRE-DEL</span>
-              <input
-                type="range"
-                min="0"
-                max="200"
-                step="5"
-                value={preDelay}
-                style={{ accentColor: activeColor }}
-                onDoubleClick={() => {
-                  setPreDelay(0);
-                  updateTrackModule(activeTrack.id, 'reverb', 'preDelay', 0);
-                }}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setPreDelay(val);
-                  updateTrackModule(activeTrack.id, 'reverb', 'preDelay', val);
-                }}
-                className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-              />
-              <span className="text-[9px] font-mono text-[var(--text-muted,#94a3b8)] w-8 text-right">
-                {preDelay}ms
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-[9px] font-mono font-bold text-[var(--text-muted,#94a3b8)] w-11">MIX</span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={mix}
-                style={{ accentColor: activeColor }}
-                onDoubleClick={() => {
-                  setMix(30);
-                  updateTrackModule(activeTrack.id, 'reverb', 'mix', 30);
-                }}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setMix(val);
-                  updateTrackModule(activeTrack.id, 'reverb', 'mix', val);
-                }}
-                className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-              />
-              <span className="text-[9px] font-mono font-bold text-[var(--text-main,#e2e8f0)] w-8 text-right">
-                {mix}%
-              </span>
-            </div>
-            </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span
+              className="text-[11px] font-mono font-bold truncate rounded border border-[var(--border,#2d3748)] px-2 py-1"
+              style={{ color: activeColor }}
+              title={spaceInfo.name}
+            >
+              [ 🌌 Convolution Active: {spaceInfo.name} ]
+            </span>
+            <button
+              type="button"
+              onClick={() => openFloatingLab('REVERB')}
+              className="shrink-0 px-2 h-7 rounded border text-[11px] font-mono font-bold cursor-pointer hover:bg-white/10"
+              style={{ borderColor: activeColor, color: activeColor }}
+            >
+              [ 🧪 Open Lab ]
+            </button>
           </div>
         )}
       </div>

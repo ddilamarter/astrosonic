@@ -193,6 +193,12 @@ export const useAppStore = create(persist((set, get) => ({
   activeModal: null, // e.g. 'OBSERVATORY' | null
   openModal: (modalType) => set({ activeModal: modalType }),
   closeModal: () => set({ activeModal: null }),
+  // Non-blocking floating lab window (volatile: excluded from persistence, resets on reload)
+  floatingLab: { open: false, labType: null, isMaximized: false, rect: { x: 140, y: 70, w: 840, h: 580 } },
+  openFloatingLab: (type) => set((s) => ({ floatingLab: { ...s.floatingLab, open: true, labType: type } })),
+  closeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false } })),
+  toggleMaximizeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, isMaximized: !s.floatingLab.isMaximized } })),
+  setFloatingLabRect: (rect) => set((s) => ({ floatingLab: { ...s.floatingLab, rect: { ...s.floatingLab.rect, ...rect } } })),
   theme: 'default',
   visMode: 'timeline', // 'timeline' | 'spectrum' | 'spectrogram'
   visSource: 'mix', // 'mix' | 'track'
@@ -472,7 +478,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, rackBypassed, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, floatingLab, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration

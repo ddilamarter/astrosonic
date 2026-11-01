@@ -881,6 +881,10 @@ export class SynthEngine {
             cfg.reverbDamp = Number(rm.damping || rm.damp) || 6000;
             cfg.reverbWet = Math.max(0, Math.min(100, Number(rm.mix ?? 30))) / 100;
             cfg.irPreDelay = Number(rm.preDelay) || 0;
+            // Per-track IR assignment (resolved against the IREngine buffer cache at render time)
+            cfg.irId = track.mappingModules?.reverb?.irId || 'deep_space';
+            cfg.irDamp = Number(rm.irDamp) || 20000;
+            cfg.irReverse = Boolean(rm.irReverse);
         }
 
         // Unified flag resolution (Master Bypass RAW == every module manually OFF). Per-module state in
@@ -1079,6 +1083,9 @@ export class SynthEngine {
             st.reverbState.wetRatio = config.reverbWet;
             st.reverbState.irPreDelay = config.irPreDelay || 0;
             st.reverbState.irEngine = config.irEngineInstance || null;
+            st.reverbState.irId = config.irId || 'deep_space';
+            st.reverbState.irDamp = config.irDamp || 20000;
+            st.reverbState.irReverse = Boolean(config.irReverse);
         }
 
         const telemetryData = st.telemetryData;
@@ -2005,7 +2012,9 @@ export class SynthEngine {
                         wetR,
                         n,
                         st.reverbState.irPreDelay,
-                        1.0
+                        1.0,
+                        st.reverbState.irId || 'deep_space',
+                        { damp: st.reverbState.irDamp, reverse: st.reverbState.irReverse }
                     );
                     let pDry = 0, pWet = 0;
                     for (let i = 0; i < n; i++) {

@@ -285,7 +285,7 @@ summary.dataset-category {
     letter-spacing: 0.6px;
 }
 summary.dataset-category::-webkit-details-marker { display: none; }
-summary.dataset-category::after { content: "▼"; font-size: 0.6rem; transition: transform 0.2s;}
+summary.dataset-category::after { content: "â–¼"; font-size: 0.6rem; transition: transform 0.2s;}
 details[open] summary.dataset-category::after { transform: rotate(180deg); }
 
 .dataset-item {
@@ -910,12 +910,11 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
 .reverb-popover {
   box-sizing: border-box;
   max-width: none;
-  min-height: 290px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.reverb-popover.reverb-popover-wide { min-width: 0; }
 /* ==========================================================================
    SIGNAL FLOW RIBBON (C2.2 header) + POST-FX ROUTING BADGE
    Slot 03 Reverb sits in the left grid column, so the wide popover anchors left.

@@ -7,6 +7,7 @@ import { MasterRack } from './components/Rack/MasterRack.jsx';
 import { useSynthEngine } from './hooks/useSynthEngine.js';
 import TrackManager from './components/TrackManager.jsx';
 import { ModalRoot } from './components/Modal/ModalRoot.jsx';
+import { FloatingLabModal } from './components/Modal/FloatingLabModal.jsx';
 import { useAppStore } from './store/useAppStore.js';
 
 // Elements where Space has its own native meaning (text entry, activation, selection).
@@ -69,6 +70,9 @@ export function App() {
 
       {/* 3. Global Modal Host */}
       <ModalRoot />
+
+      {/* 4. Non-blocking floating lab window (sibling of ModalRoot; independent of activeModal) */}
+      <FloatingLabModal />
     </div>
   );
 }

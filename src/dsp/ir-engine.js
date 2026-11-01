@@ -1,19 +1,48 @@
 import { CONV_PRESETS } from '../constants/reverbPresets.js';
 
+import { saveCustomIR, getCustomIR } from '../store/customIrDb.js';
+
 const FACTORY_DAMP_HZ = 3000;
+const DEFAULT_IR_ID = 'deep_space';
+const MAX_DAMP_HZ = 20000; // fully open high-cut == no damping
+const MIN_DAMP_HZ = 1000;
+
+/** Factory acoustic spaces (ids match the CONV_PRESETS manifest ids so stored state stays valid). */
+export const LAB_SPACES = [
+    { id: 'deep_space', icon: '🌌', name: 'Deep Space Void', duration: 4.2, dampHz: 3000, seed: 42 },
+    { id: 'observatory', icon: '🚀', name: 'Apollo CM Capsule', duration: 1.8, dampHz: 4500, seed: 1969 },
+    { id: 'subsurface', icon: '📡', name: 'VLA Dish Interior', duration: 3.1, dampHz: 3500, seed: 1980 },
+    { id: 'nebula', icon: '🌑', name: 'Lunar Lava Tube', duration: 5.6, dampHz: 2200, seed: 7 },
+    { id: 'metallic', icon: '🔩', name: 'Metallic Resonator', duration: 2.0, dampHz: 7000, seed: 314 },
+];
+const LAB_SPACE_MAP = new Map(LAB_SPACES.map((s) => [s.id, s]));
 
 /** Resolves a convolution preset key to a manifest ID. Unknown or legacy keys fall back to the first factory preset. */
 export function resolveConvPresetKey(key) {
     return CONV_PRESETS.some((p) => p.id === key) ? key : CONV_PRESETS[0].id;
 }
 
+/** Display metadata for any irId (factory spaces resolve fully; custom ids use the supplied fallback name). */
+export function describeIr(irId, fallbackName) {
+    const s = LAB_SPACE_MAP.get(irId);
+    if (s) return { icon: s.icon, name: s.name };
+    return { icon: '📁', name: fallbackName || 'Custom IR' };
+}
+
+/** Normalizes acoustic-shaping params: { damp (Hz high-cut, 20000 = open), reverse (bool) }. */
+export function normalizeIrShape(shape) {
+    const damp = Math.max(MIN_DAMP_HZ, Math.min(MAX_DAMP_HZ, Number(shape?.damp) || MAX_DAMP_HZ));
+    return { damp, reverse: Boolean(shape?.reverse) };
+}
+
 export class IREngine {
     constructor() {
         this.audioCtx = null;
-        this.activeIRBuffer = null;
+        this.activeIRBuffer = null; // legacy mirror of the most recently loaded buffer (display only)
         this.irName = 'Subterranean Hangar';
         this.isLoaded = false;
-        
+        // Per-track IR isolation: base and shaped buffers keyed by irId (shaped: `${irId}|d${hz}|r${0|1}`)
+        this.irBufferCache = new Map();
     }
 
     initContext() {
@@ -25,13 +54,98 @@ export class IREngine {
 
     async loadBuiltinPreset(presetKey) {
         this.initContext();
-        const preset = CONV_PRESETS.find((p) => p.id === resolveConvPresetKey(presetKey));
+        const id = resolveConvPresetKey(presetKey);
+        const preset = CONV_PRESETS.find((p) => p.id === id);
         this.irName = preset.name;
 
-        // Generate procedural acoustic Impulse Response buffer from the manifest duration
-        this.activeIRBuffer = this.generateSyntheticIR(preset.duration, FACTORY_DAMP_HZ);
+        // Procedural IR comes from the per-id cache (generated lazily once)
+        this.activeIRBuffer = this.getBuffer(id);
         this.isLoaded = true;
         return true;
+    }
+
+    /**
+     * Returns the cached base buffer for an irId, lazily generating factory spaces.
+     * Custom (non-factory) ids are only available after ensureBuffer()/registerCustomIr(); otherwise
+     * the default factory space is returned so a render never fails on a missing IR.
+     */
+    getBuffer(irId) {
+        this.initContext();
+        const hit = this.irBufferCache.get(irId);
+        if (hit) return hit;
+        const space = LAB_SPACE_MAP.get(irId);
+        if (space) {
+            const buf = this.generateSyntheticIR(space.duration, space.dampHz, space.seed, 6.0);
+            this.irBufferCache.set(irId, buf);
+            return buf;
+        }
+        return irId === DEFAULT_IR_ID ? null : this.getBuffer(DEFAULT_IR_ID);
+    }
+
+    /** Async variant that can also restore a custom IR from the IndexedDB IR vault into the cache. */
+    async ensureBuffer(irId) {
+        if (!this.irBufferCache.has(irId) && !LAB_SPACE_MAP.has(irId)) {
+            try {
+                const rec = await getCustomIR(irId);
+                if (rec && rec.buffer) {
+                    this.initContext();
+                    this.irBufferCache.set(irId, rec.buffer);
+                }
+            } catch (err) {
+                console.warn('[IREngine] Custom IR vault unavailable:', err);
+            }
+        }
+        return this.getBuffer(irId);
+    }
+
+    /**
+     * Decodes a user WAV into the in-memory cache and returns its { id, name }.
+     * Nothing is written to IndexedDB here; call persistCustomIr(id, name) when the space is committed.
+     */
+    async registerCustomIr(arrayBuffer, fileName) {
+        this.initContext();
+        const decoded = await this.audioCtx.decodeAudioData(arrayBuffer);
+        const maxSamples = Math.min(decoded.length, 44100 * 4);
+        const buf = this.audioCtx.createBuffer(Math.min(2, decoded.numberOfChannels), maxSamples, 44100);
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+            buf.getChannelData(c).set(decoded.getChannelData(c).subarray(0, maxSamples));
+        }
+        const name = String(fileName || 'Custom IR').replace(/\.[^/.]+$/, '');
+        const id = `custom_ir_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        this.irBufferCache.set(id, buf);
+        return { id, name };
+    }
+
+    /** Writes a cached custom IR into the IndexedDB IR vault (commit-time persistence). */
+    async persistCustomIr(id, name) {
+        const buf = this.irBufferCache.get(id);
+        if (!buf) return false;
+        await saveCustomIR(id, { id, name, sampleRate: buf.sampleRate, duration: buf.duration, channels: buf.numberOfChannels }, buf);
+        return true;
+    }
+
+    /** Base buffer -> high-cut damped and/or reversed copy, cached per shape. */
+    getShapedBuffer(irId, shape) {
+        const base = this.getBuffer(irId);
+        const { damp, reverse } = normalizeIrShape(shape);
+        if (!base || (damp >= MAX_DAMP_HZ && !reverse)) return base;
+        const key = `${irId}|d${damp}|r${reverse ? 1 : 0}`;
+        const hit = this.irBufferCache.get(key);
+        if (hit) return hit;
+        const out = this.audioCtx.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
+        const alpha = damp >= MAX_DAMP_HZ ? 1 : 1 - Math.exp(-2 * Math.PI * damp / base.sampleRate);
+        for (let c = 0; c < base.numberOfChannels; c++) {
+            const src = base.getChannelData(c);
+            const dst = out.getChannelData(c);
+            let y = 0;
+            for (let i = 0; i < src.length; i++) {
+                y += alpha * (src[i] - y);
+                dst[i] = y;
+            }
+            if (reverse) dst.reverse();
+        }
+        this.irBufferCache.set(key, out);
+        return out;
     }
 
     async loadCustomWav(arrayBuffer, fileName) {
@@ -60,8 +174,8 @@ export class IREngine {
         }
     }
 
-    generateSyntheticIR(decaySec, dampHz) {
-        const numSamples = Math.floor(44100 * Math.min(4.0, decaySec));
+    generateSyntheticIR(decaySec, dampHz, seed = 42, maxSec = 4.0) {
+        const numSamples = Math.floor(44100 * Math.min(maxSec, decaySec));
         const buffer = this.audioCtx.createBuffer(2, numSamples, 44100);
         const left = buffer.getChannelData(0);
         const right = buffer.getChannelData(1);
@@ -69,7 +183,7 @@ export class IREngine {
         const dampAlpha = 1 - Math.exp(-2 * Math.PI * dampHz / 44100);
         let filterL = 0, filterR = 0;
 
-        let prng = 42;
+        let prng = seed;
         function rand() {
             prng = (prng * 1664525 + 1013904223) % 4294967296;
             return (prng / 4294967296) * 2 - 1;
@@ -147,12 +261,17 @@ export class IREngine {
         ctx.stroke();
     }
 
-    async renderConvolution(audioDataL, audioDataR, audioDataSize, preDelayMs, wetRatio) {
-        if (!this.isLoaded || !this.activeIRBuffer || wetRatio <= 0.001) return;
+    async renderConvolution(audioDataL, audioDataR, audioDataSize, preDelayMs, wetRatio, irId = DEFAULT_IR_ID, shape = null) {
+        if (!this.isLoaded || wetRatio <= 0.001) return;
+
+        // Per-track IR: resolve the buffer for THIS irId (never the shared "active" buffer)
+        await this.ensureBuffer(irId);
+        const irBuffer = this.getShapedBuffer(irId, shape);
+        if (!irBuffer) return;
 
         const sampleRate = 44100;
         const preDelaySamples = Math.floor((preDelayMs / 1000) * sampleRate);
-        const totalRenderSamples = audioDataSize + this.activeIRBuffer.length + preDelaySamples;
+        const totalRenderSamples = audioDataSize + irBuffer.length + preDelaySamples;
 
         // Blazingly fast C++ SIMD accelerated offline convolution via OfflineAudioContext
         const offlineCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(
@@ -169,7 +288,7 @@ export class IREngine {
         source.buffer = dryBuffer;
 
         const convolver = offlineCtx.createConvolver();
-        convolver.buffer = this.activeIRBuffer;
+        convolver.buffer = irBuffer;
 
         const preDelayNode = offlineCtx.createDelay(1.0);
         preDelayNode.delayTime.value = Math.max(0.0001, preDelayMs / 1000);
