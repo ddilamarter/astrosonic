@@ -71,6 +71,19 @@ export function listCustomDatasets() {
   return runTx('readonly', (store) => store.getAll()).then((recs) => (recs || []).map((r) => r.metadata));
 }
 
+/** Merges partialMetadata into an existing record's metadata (samples untouched). Resolves true on success. */
+export function updateCustomDatasetMetadata(id, partialMetadata) {
+  return runTx('readwrite', (store) => {
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const record = getReq.result;
+      if (!record) return;
+      store.put({ ...record, metadata: { ...record.metadata, ...partialMetadata } });
+    };
+    return getReq;
+  }).then((rec) => Boolean(rec));
+}
+
 export function deleteCustomDataset(id) {
   return runTx('readwrite', (store) => store.delete(id)).then(() => undefined);
 }

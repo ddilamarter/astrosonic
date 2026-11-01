@@ -121,6 +121,9 @@ export function IngestLabView({ onInducted }) {
   const [auditioning, setAuditioning] = useState(false);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
+  const [sizzle, setSizzle] = useState('');
+  const [facility, setFacility] = useState('');
+  const [showStory, setShowStory] = useState(false);
   const [inducting, setInducting] = useState(false);
   const [detrend, setDetrend] = useState(false);
   const [smoothing, setSmoothing] = useState(1);
@@ -302,7 +305,9 @@ export function IngestLabView({ onInducted }) {
         points: points.length,
         format: result.detectedFormat,
         dateAdded: new Date().toISOString(),
-        recipe: { detrend, smoothing, contrast, register, quantize }
+        recipe: { detrend, smoothing, contrast, register, quantize },
+        ...(sizzle.trim() ? { sizzle: sizzle.trim() } : {}),
+        ...(facility.trim() ? { facility: facility.trim() } : {})
       };
       await saveCustomDataset(id, metadata, points);
       registerCustomDataset({ id, ...metadata });
@@ -578,6 +583,42 @@ export function IngestLabView({ onInducted }) {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+          <button
+            type="button"
+            data-slot="ingest-story-toggle"
+            className="text-left text-[10px] font-mono"
+            style={{ color: 'var(--accent)' }}
+            aria-expanded={showStory}
+            onClick={() => setShowStory((v) => !v)}
+          >
+            {showStory ? '[ - ]' : '[ + ]'} Astrophysical Provenance &amp; Story Blurb (Optional)
+          </button>
+          {showStory && (
+            <div className="flex flex-col gap-2">
+              <input
+                type="text"
+                data-slot="ingest-facility"
+                className="w-full px-2 py-1 rounded text-xs font-mono"
+                style={inputStyle}
+                placeholder="Telescope / observatory (optional)"
+                value={facility}
+                onChange={(e) => setFacility(e.target.value)}
+              />
+              <label className="text-[10px] font-mono" style={labelStyle} htmlFor="ingest-sizzle">
+                Astrophysical Provenance &amp; Story Blurb (Optional)
+              </label>
+              <textarea
+                id="ingest-sizzle"
+                data-slot="ingest-sizzle"
+                rows={5}
+                className="w-full px-2 py-1 rounded text-xs font-mono"
+                style={inputStyle}
+                placeholder="Describe what this data measures, telescope/observatory name, observation dates, and any striking cosmic facts..."
+                value={sizzle}
+                onChange={(e) => setSizzle(e.target.value)}
+              />
+            </div>
+          )}
           <button
             type="button"
             disabled={!points || inducting}

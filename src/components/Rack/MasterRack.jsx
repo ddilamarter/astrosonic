@@ -2,15 +2,27 @@ import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
+import { LIMITER_MODES } from '../../dsp/master-limiter.js';
+import { downloadManifest } from '../../export/manifest-export.js';
 
 export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
   const spatial = useAppStore((s) => s.spatial);
   const updateSpatial = useAppStore((s) => s.updateSpatial);
+  const masterLimiterMode = useAppStore((s) => s.masterLimiterMode);
+  const setMasterLimiterMode = useAppStore((s) => s.setMasterLimiterMode);
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
+  const bundleManifest = useAppStore((s) => s.bundleManifest);
+  const setBundleManifest = useAppStore((s) => s.setBundleManifest);
+
+  // Auto-export bundle: also download the provenance manifest after a WAV / MIDI export
+  const bundleIfEnabled = () => {
+    if (useAppStore.getState().bundleManifest) downloadManifest(useAppStore.getState());
+  };
 
   return (
     <div className="col-right w-[385px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
       {/* 2. MASTER SPATIAL FIELD */}
-      <div className="cyber-panel col-master section-box">
+      <div data-slot="c3-master-rack" className="cyber-panel col-master section-box">
         <h2>
           Master Spatial Field
           <Tooltip
@@ -24,6 +36,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
 
         <div className="mixer-fader-group" style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '10px', '--fader-accent': 'var(--text-muted)' }}>
           <SliderRow
+            dataSlot="c3-stereo-width"
             label="Stereo Width (M/S)"
             value={spatial.stereoWidth}
             displayValue={`${spatial.stereoWidth}% (${spatial.stereoWidth === 100 ? 'Natural' : spatial.stereoWidth > 100 ? 'Wide' : 'Narrow'})`}
@@ -34,6 +47,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
             onChange={(stereoWidth) => updateSpatial({ stereoWidth })}
           />
           <SliderRow
+            dataSlot="c3-mono-maker"
             label="Mono Maker (Bass Crossover)"
             value={spatial.monoBass}
             min={0}
@@ -46,12 +60,38 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
         </div>
       </div>
 
+      {/* 3. EVENT HORIZON CEILING */}
+      <div data-slot="c3-limiter-mode" className="cyber-panel col-master section-box">
+        <h2>
+          Event Horizon Ceiling
+          <Tooltip
+            physics="Master-bus ceiling: clean -3 dBFS clamp, warm tanh saturation, or brickwall hard clamp."
+            utility="Protects playback and the exported WAV from overs; warm adds gentle harmonic glue."
+          />
+        </h2>
+        <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
+          {LIMITER_MODES.map((m) => (
+            <button
+              key={m}
+              data-limiter-mode={m}
+              className="export-trigger font-semibold"
+              aria-pressed={masterLimiterMode === m}
+              style={masterLimiterMode === m ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+              onClick={() => setMasterLimiterMode(m)}
+            >
+              {m.charAt(0).toUpperCase() + m.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* 4. EXPORT & RENDER */}
       <div className="cyber-panel col-master section-box">
         <h2>Export & Render</h2>
         <button
+          data-slot="c3-export-wav"
           className="export-trigger mb-3 font-semibold"
-          onClick={onExportWav}
+          onClick={() => { onExportWav?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export Audio (.wav) ]
           <br />
@@ -60,8 +100,9 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
           </span>
         </button>
         <button
+          data-slot="c3-export-midi"
           className="export-trigger font-semibold"
-          onClick={onExportMidi}
+          onClick={() => { onExportMidi?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export MIDI (.mid) ]
           <br />
@@ -69,6 +110,43 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
             Metric Phrase Grid
           </span>
         </button>
+        <div data-slot="c3-provenance-lab-btn" style={{ display: 'contents' }}>
+          <button
+            data-slot="c3-provenance-lab"
+            className="export-trigger mt-3 font-semibold"
+            onClick={openFloatingLab ? () => openFloatingLab('PROVENANCE') : undefined}
+          >
+            [ 🔭 Provenance Lab ]
+            <br />
+            <span style={{ fontSize: '0.75rem', fontWeight: 'normal', color: 'var(--text-dim)' }}>
+              Dataset Sources &amp; Manifest
+            </span>
+          </button>
+        </div>
+        <div className="flex items-center gap-2 mt-3">
+          <label
+            data-slot="c3-bundle-manifest"
+            className="flex items-center gap-2 text-xs font-mono cursor-pointer"
+            style={{ color: 'var(--text-main)' }}
+          >
+            <input
+              type="checkbox"
+              data-slot="c3-auto-manifest-toggle"
+              checked={bundleManifest}
+              onChange={(e) => setBundleManifest(e.target.checked)}
+            />
+            Auto-bundle with WAV
+          </label>
+          <Tooltip
+            tip={
+              <>
+                <strong>Auto-Bundle Provenance with Master WAV</strong>
+                <br />
+                Simultaneously downloads a matching _Manifest.md sidecar file with every WAV export. Provides ready-to-paste astrophysical liner notes, track origins, and patch recall for your YouTube video descriptions, Spotify release credits, SoundCloud notes, and sample pack documentation.
+              </>
+            }
+          />
+        </div>
       </div>
     </div>
   );

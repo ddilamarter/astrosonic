@@ -9,7 +9,8 @@ export function SliderRow({
   step = 1,
   defaultValue,
   onChange,
-  unit = ''
+  unit = '',
+  dataSlot
 }) {
   const handleDoubleClick = () => {
     if (defaultValue !== undefined && onChange) {
@@ -18,7 +19,7 @@ export function SliderRow({
   };
 
   return (
-    <div className="slider-row">
+    <div className="slider-row" data-slot={dataSlot}>
       <div className="slider-meta">
         <span>{label}</span>
         <span className="val-badge">

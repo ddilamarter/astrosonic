@@ -155,6 +155,8 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   return (
     <div
       data-popover-root="reverb"
+      data-slot="c2-module-strip"
+      data-module-id="reverb"
       className="eq-module-wrapper"
       style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
     >
@@ -191,6 +193,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <div
             className={`jewel-led ${isEnabled ? 'on' : 'off'}`}
+            data-slot="c2-module-power"
             role="switch"
             aria-checked={isEnabled}
             aria-label="Toggle Cosmic Reverb"

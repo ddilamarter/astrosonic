@@ -9,6 +9,7 @@ import TrackManager from './components/TrackManager.jsx';
 import { ModalRoot } from './components/Modal/ModalRoot.jsx';
 import { FloatingLabModal } from './components/Modal/FloatingLabModal.jsx';
 import { useAppStore } from './store/useAppStore.js';
+import { loadSessionFromFile, SESSION_EXTENSION } from './export/session-file.js';
 
 // Elements where Space has its own native meaning (text entry, activation, selection).
 const SPACE_IGNORED_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A']);
@@ -23,7 +24,7 @@ const isSpaceIgnoredTarget = (target) => {
 };
 
 export function App() {
-  const { synth, irEngine, exportMidi, exportWav } = useSynthEngine();
+  const { synth, irEngine, exportMidi, exportWav, triggerBufferUpdate } = useSynthEngine();
 
   // Global Spacebar transport toggle (Play/Stop)
   useEffect(() => {
@@ -41,10 +42,36 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Drag-and-drop airlock: only .astrosonic files are intercepted; other drops (datasets, IR wavs) pass through.
+  useEffect(() => {
+    const hasSession = (e) => {
+      const items = e.dataTransfer?.items;
+      if (items && items.length) return [...items].some((i) => i.kind === 'file');
+      return false;
+    };
+    const onDragOver = (e) => {
+      if (hasSession(e)) e.preventDefault();
+    };
+    const onDrop = (e) => {
+      const files = [...(e.dataTransfer?.files || [])];
+      const file = files.find((f) => f.name.toLowerCase().endsWith(SESSION_EXTENSION));
+      if (!file) return;
+      e.preventDefault();
+      e.stopPropagation();
+      loadSessionFromFile(file, useAppStore, triggerBufferUpdate).catch((err) => alert(`Session load failed: ${err.message}`));
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop, true);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop, true);
+    };
+  }, [triggerBufferUpdate]);
+
   return (
     <div className="astrosonic-app h-screen flex flex-col overflow-hidden bg-space-darkest text-space-text">
       {/* 1. Header (Logo, Link, Theme, Profile) */}
-      <Header />
+      <Header triggerBufferUpdate={triggerBufferUpdate} />
 
       {/* 2. Three-Column Workspace */}
       <div className="main-container flex-1 flex overflow-hidden min-h-0">

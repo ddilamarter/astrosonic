@@ -24,6 +24,8 @@ export function VisualizerDeck({ synth }) {
   const toggleInfoBlurb = useAppStore((s) => s.toggleInfoBlurb);
   const visMode = useAppStore((s) => s.visMode);
   const setVisMode = useAppStore((s) => s.setVisMode);
+  const visualizerSource = useAppStore((s) => s.visualizerSource);
+  const setVisualizerSource = useAppStore((s) => s.setVisualizerSource);
   // Primitive selector: the viewed track id, always one that still exists (falls back to the first track).
   // The phrase waveform paints strictly from that track's own audioBuffer (voice.buffer) with the
   // fixed absolute peak scale in SpectralVisualizer (no cross-track / mix normalisation), so adding,
@@ -86,6 +88,13 @@ export function VisualizerDeck({ synth }) {
     }
   }, [visMode]);
 
+  // Analyser source: isolated track tap or master bus (FFT / Spectrogram)
+  useEffect(() => {
+    if (visualizerRef.current) {
+      visualizerRef.current.setAnalyserSource(visualizerSource);
+    }
+  }, [visualizerSource, synth]);
+
   // Lock visualizer to the selected track; keyed strictly to mode + track (not the unstable tracks array)
   useEffect(() => {
     if (visualizerRef.current) {
@@ -102,7 +111,7 @@ export function VisualizerDeck({ synth }) {
   }, [accentColor]);
 
   return (
-    <div className="cyber-panel col-inspector visualizer-deck flex-shrink-0">
+    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0">
       <div className="deck-top-row">
         <div className="deck-title-group">
           <div className="visualizer-label">
@@ -131,6 +140,38 @@ export function VisualizerDeck({ synth }) {
         </div>
 
         <div className="deck-controls">
+          <div
+            data-slot="c2-vis-source"
+            role="group"
+            aria-label="Visualizer Source"
+            style={{ display: 'inline-flex', gap: '2px', marginRight: '8px', fontFamily: 'monospace' }}
+          >
+            {[
+              { id: 'track', label: 'TRACK' },
+              { id: 'master', label: 'MASTER' }
+            ].map((o) => (
+              <button
+                key={o.id}
+                data-vis-source={o.id}
+                aria-pressed={visualizerSource === o.id}
+                onClick={() => setVisualizerSource(o.id)}
+                title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
+                style={{
+                  background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
+                  color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
+                  border: '1px solid var(--border)',
+                  padding: '2px 8px',
+                  borderRadius: '4px',
+                  fontSize: '0.68rem',
+                  fontWeight: visualizerSource === o.id ? 900 : 600,
+                  letterSpacing: '0.08em',
+                  cursor: 'pointer'
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
           <span
             className="audio-status-badge"
             id="loopSyncBadge"

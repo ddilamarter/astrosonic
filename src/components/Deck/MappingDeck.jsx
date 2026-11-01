@@ -14,6 +14,8 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
   return (
     <div
       data-popover-root={id}
+      data-slot="c2-module-strip"
+      data-module-id={id}
       className="eq-module-wrapper"
       style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
     >
@@ -50,6 +52,7 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <div
             className={`jewel-led ${enabled ? 'on' : 'off'}`}
+            data-slot="c2-module-power"
             role="switch"
             aria-checked={enabled}
             aria-label={ariaLabel}
@@ -209,6 +212,7 @@ export function MappingDeck() {
             type="button"
             role="switch"
             aria-checked={!rackBypassed}
+            data-slot="c2-master-bypass"
             aria-label="Toggle Master FX Bypass"
             onClick={toggleRackBypass}
             className={`rack-bypass-btn cyber-badge ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
@@ -216,7 +220,7 @@ export function MappingDeck() {
             {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
           </button>
         </div>
-        <div className="signal-flow-ribbon" role="img" aria-label="Signal flow: input to output">
+        <div className="signal-flow-ribbon" data-slot="c2-signal-flow" role="img" aria-label="Signal flow: input to output">
           <span className="sfr-node sfr-io">IN</span>
           {SIGNAL_FLOW_NODES.map((node) => (
             <React.Fragment key={node.label}>
@@ -574,6 +578,8 @@ export function MappingDeck() {
           <div
             data-topology={eqState.topology || 'api'}
             data-popover-root="eq"
+            data-slot="c2-module-strip"
+            data-module-id="eq"
             className="eq-module-wrapper"
             style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
           >
@@ -610,6 +616,7 @@ export function MappingDeck() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
               <div
                 className={`jewel-led ${eqState.enabled ? 'on' : 'off'}`}
+                data-slot="c2-module-power"
                 role="switch"
                 aria-checked={eqState.enabled}
                 aria-label="Toggle 5-Band Graphic EQ"

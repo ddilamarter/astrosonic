@@ -1,10 +1,20 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { deleteCustomDataset, listCustomDatasets } from './customDatasetDb.js';
+import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
+import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
 
 // Safe dataset for tracks whose custom_ vault record no longer exists
 const CUSTOM_FALLBACK_DATA_TYPE = 'pulsar-vela';
 const isCustomId = (id) => typeof id === 'string' && id.startsWith('custom_');
+// Vault records keep provenance fields flat on their metadata; the store exposes them under `metadata`.
+const PROVENANCE_META_KEYS = ['sizzle', 'facility', 'target', 'modality', 'coordinates'];
+const pickProvenanceMeta = (m) => {
+  const out = {};
+  PROVENANCE_META_KEYS.forEach((k) => {
+    if (typeof m?.[k] === 'string' && m[k].trim()) out[k] = m[k];
+  });
+  return out;
+};
 
 export const TRACK_PALETTE = [
   '#d48b94', // 1. Dusty Rose
@@ -71,6 +81,7 @@ export const INITIAL_BOOT_STATE = Object.freeze({
   totalBars: 4,
   scale: 'dDorian',
   masterVolume: 80,
+  visualizerSource: 'track', // 'track' | 'master'
   overdrive: Object.freeze({ enabled: false, mode: 'silicon', drive: 15, tone: 800, warmth: 5, mix: 50 }),
   eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
 });
@@ -115,6 +126,8 @@ export const useAppStore = create(persist((set, get) => ({
   totalBars: INITIAL_BOOT_STATE.totalBars,
   scale: INITIAL_BOOT_STATE.scale,
   masterVolume: INITIAL_BOOT_STATE.masterVolume,
+  visualizerSource: INITIAL_BOOT_STATE.visualizerSource,
+  masterLimiterMode: DEFAULT_LIMITER_MODE, // Event Horizon Ceiling: 'clean' | 'warm' | 'brickwall'
   currentDataType: 'pulsar-vela', // mirrors the selected track's dataType
 
   // --- CUSTOM INGESTS (metadata only; Float32Array payloads live in IndexedDB 'AstroSonicVault') ---
@@ -271,6 +284,77 @@ export const useAppStore = create(persist((set, get) => ({
       ...(wasSoloed ? { soloTrackId: null } : {})
     };
   }),
+  renameTrack: (id, name) =>
+    set((s) => ({
+      tracks: s.tracks.map((t) => (t.id === id ? { ...t, name } : t)),
+    })),
+  // Portable session metadata (title, notes, ...) carried inside .astrosonic files.
+  sessionMetadata: {},
+  // Hydrates a parsed .astrosonic bundle (embedded vault assets must already be restored).
+  // Whitelists incoming keys; volatile runtime keys (isPlaying, activeModal, rackBypassed, floatingLab) are quarantined.
+  loadSessionState: (sessionData) => set((s) => {
+    const d = sessionData && typeof sessionData === 'object' ? sessionData : null;
+    if (!d || !Array.isArray(d.tracks) || d.tracks.length === 0) return {};
+    const gt = d.globalTransport || {};
+    const mb = d.masterBus || {};
+    const assets = d.embeddedAssets || {};
+    const embedded = (Array.isArray(assets.customDatasets) ? assets.customDatasets : [])
+      .filter((a) => a && isCustomId(a.id))
+      .map((a) => {
+        const m = a.metadata || {};
+        return {
+          id: a.id,
+          title: m.title || a.id,
+          desc: m.desc || '',
+          category: 'Custom Ingests',
+          points: Number(m.points) || 0,
+          format: m.format || 'unknown',
+          dateAdded: m.dateAdded || new Date().toISOString()
+        };
+      });
+    const embeddedIds = new Set(embedded.map((a) => a.id));
+    const customDatasets = [...(s.customDatasets || []).filter((c) => !embeddedIds.has(c.id)), ...embedded];
+    const known = new Set(customDatasets.map((c) => c.id));
+    const guard = (dt) => (isCustomId(dt) && !known.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);
+    const tracks = d.tracks.map((t, i) => {
+      const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || 1, guard(t?.dataType) || CUSTOM_FALLBACK_DATA_TYPE);
+      const mm = { ...base.mappingModules };
+      Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
+      if (!mm.delay) mm.delay = { enabled: false, time: '1/8', feedback: 30, mix: 0 };
+      return {
+        ...base,
+        ...t,
+        dataType: guard(t?.dataType) || base.dataType,
+        mixer: { ...base.mixer, ...(t?.mixer || {}) },
+        mappingModules: mm,
+        dataSculpting: { ...base.dataSculpting, ...(t?.dataSculpting || {}) }
+      };
+    });
+    const selected = tracks.find((t) => t.id === d.selectedTrackId) || tracks[0];
+    const merge = (cur, inc) => (inc && typeof inc === 'object' ? { ...cur, ...inc } : cur);
+    return {
+      isPlaying: false,
+      activeModal: null,
+      rackBypassed: false,
+      floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false },
+      tracks,
+      selectedTrackId: selected.id,
+      currentDataType: selected.dataType,
+      customDatasets,
+      bpm: Math.max(40, Math.min(240, Number(gt.bpm) || s.bpm)),
+      totalBars: Number(gt.totalBars) || s.totalBars,
+      scale: gt.scale || s.scale,
+      masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s.masterVolume)),
+      masterLimiterMode: normalizeLimiterMode(mb.masterLimiterMode ?? s.masterLimiterMode),
+      spatial: merge(s.spatial, mb.spatial),
+      eq: merge(s.eq, mb.eq),
+      sessionMetadata: d.sessionMetadata && typeof d.sessionMetadata === 'object' ? { ...d.sessionMetadata } : {},
+      visualizerSource: ['track', 'master'].includes(d.visualizerSource) ? d.visualizerSource : s.visualizerSource
+    };
+  }),
+  // Export Desk: when true, WAV / MIDI exports also download the provenance manifest (.md)
+  bundleManifest: false,
+  setBundleManifest: (bundleManifest) => set({ bundleManifest: Boolean(bundleManifest) }),
   updateTrackMixer: (id, key, val) => set((s) => ({
     tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: val } } : t)
   })),
@@ -307,6 +391,7 @@ export const useAppStore = create(persist((set, get) => ({
   setTotalBars: (totalBars) => set({ totalBars: Number(totalBars) || 1 }),
   setScale: (scale) => set({ scale }),
   setMasterVolume: (masterVolume) => set({ masterVolume: Math.max(0, Math.min(100, Number(masterVolume) || 0)) }),
+  setMasterLimiterMode: (mode) => set({ masterLimiterMode: normalizeLimiterMode(mode) }),
   setDataType: (currentDataType) => set((s) => ({
     currentDataType,
     tracks: s.tracks.map((t) =>
@@ -329,7 +414,8 @@ export const useAppStore = create(persist((set, get) => ({
       category: 'Custom Ingests',
       points: Number(metadata.points) || 0,
       format: metadata.format || 'unknown',
-      dateAdded: metadata.dateAdded || new Date().toISOString()
+      dateAdded: metadata.dateAdded || new Date().toISOString(),
+      metadata: pickProvenanceMeta(metadata)
     };
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
     return { customDatasets: [...rest, entry] };
@@ -347,13 +433,26 @@ export const useAppStore = create(persist((set, get) => ({
           category: 'Custom Ingests',
           points: Number(m.points) || 0,
           format: m.format || 'unknown',
-          dateAdded: m.dateAdded || new Date().toISOString()
+          dateAdded: m.dateAdded || new Date().toISOString(),
+          metadata: pickProvenanceMeta(m)
         }))
         .sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)));
       set({ customDatasets: entries });
     } catch (err) {
       console.warn('[AstroSonicVault] hydrate failed', err);
     }
+  },
+  // Custom Dataset Sizzle CRUD: updates the live list immediately, then persists to the IndexedDB vault.
+  updateCustomDatasetSizzle: (id, sizzleText, extraMeta = {}) => {
+    set((s) => ({
+      customDatasets: s.customDatasets.map((d) =>
+        d.id === id
+          ? { ...d, metadata: { ...d.metadata, sizzle: sizzleText, ...extraMeta } }
+          : d
+      ),
+    }));
+    return updateCustomDatasetMetadata(id, { sizzle: sizzleText, ...extraMeta })
+      .catch((err) => console.warn('[AstroSonicVault] sizzle update failed', err));
   },
   removeCustomDataset: (id) => {
     set((s) => {
@@ -397,6 +496,10 @@ export const useAppStore = create(persist((set, get) => ({
   },
   setVisMode: (visMode) => set({ visMode }),
   setVisSource: (source) => set({ visSource: source }),
+  setVisualizerSource: (source) => {
+    const valid = ['track', 'master'];
+    set({ visualizerSource: valid.includes(source) ? source : 'track' });
+  },
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   toggleInfoBlurb: () => set((s) => ({ infoBlurbOpen: !s.infoBlurbOpen })),
   toggleDrawer: (drawerId) => set((s) => ({

@@ -95,6 +95,7 @@ export default function TrackManager() {
   const removeTrack = useAppStore((state) => state.removeTrack);
   const updateTrackMixer = useAppStore((state) => state.updateTrackMixer);
   const setTrackDataType = useAppStore((state) => state.setTrackDataType);
+  const renameTrack = useAppStore((state) => state.renameTrack);
 
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
@@ -129,6 +130,20 @@ export default function TrackManager() {
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [pickerState]);
+
+  // Inline track rename (double-click the name). Empty input reverts to the default label.
+  const [editingId, setEditingId] = useState(null);
+  const commitRename = (track, raw) => {
+    if (editingId !== track.id) return; // already committed / cancelled
+    setEditingId(null);
+    const next = String(raw || '').trim().slice(0, 40) || `Track ${track.id}`;
+    if (next !== track.name) renameTrack(track.id, next);
+  };
+
+  const startEditing = (track) => {
+    setSelectedTrackId(track.id);
+    setEditingId(track.id);
+  };
 
   const formatPan = (val) => {
     if (val === 0) return 'C';
@@ -173,6 +188,8 @@ export default function TrackManager() {
           return (
             <div
               key={track.id}
+              data-slot="c1-track-strip"
+              data-track-id={track.id}
               onClick={() => setSelectedTrackId(track.id)}
               style={
                 isSelected
@@ -201,7 +218,7 @@ export default function TrackManager() {
               </div>
 
               {/* Row 1: Track Label, Tone Chip, and Delete Action */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="group flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-2 h-2 rounded-full flex-shrink-0"
@@ -210,18 +227,62 @@ export default function TrackManager() {
                       boxShadow: isSelected ? `0 0 8px ${trackColor}` : 'none',
                     }}
                   />
-                  <span
-                    className={`text-xs font-semibold truncate ${
-                      isSelected
-                        ? 'text-[var(--text-main,#e2e8f0)]'
-                        : 'text-[var(--text-muted,#94a3b8)]'
-                    }`}
-                  >
-                    {track.name || `Track ${track.id}`}
-                  </span>
+                  {editingId === track.id ? (
+                    <input
+                      autoFocus
+                      type="text"
+                      data-slot="c1-track-name-input"
+                      defaultValue={track.name || `Track ${track.id}`}
+                      maxLength={40}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onFocus={(e) => e.target.select()}
+                      onBlur={(e) => commitRename(track, e.target.value)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') commitRename(track, e.currentTarget.value);
+                        if (e.key === 'Escape') setEditingId(null);
+                      }}
+                      className="text-xs font-semibold min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
+                    />
+                  ) : (
+                    <div
+                      data-slot="c1-track-title"
+                      className="flex items-center min-w-0"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        startEditing(track);
+                      }}
+                    >
+                      <span
+                        data-slot="c1-track-name"
+                        className={`text-xs font-semibold truncate ${
+                          isSelected
+                            ? 'text-[var(--text-main,#e2e8f0)]'
+                            : 'text-[var(--text-muted,#94a3b8)]'
+                        }`}
+                        title="Double-click to rename"
+                      >
+                        {track.name || `Track ${track.id}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditing(track);
+                        }}
+                        className="track-rename-btn ml-1 opacity-0 group-hover:opacity-100 hover:text-cyan-400 transition-opacity text-xs text-[var(--text-muted,#94a3b8)]"
+                        title="Rename Track"
+                      >
+                        ✎
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     data-dataset-trigger
+                    data-slot="c1-dataset-trigger"
                     onClick={(e) => {
                       e.stopPropagation();
                       const rect = e.currentTarget.getBoundingClientRect();
@@ -267,6 +328,7 @@ export default function TrackManager() {
                         ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
                     }`}
+                    data-slot="c1-mute-btn"
                     title="Mute"
                   >
                     M
@@ -290,6 +352,7 @@ export default function TrackManager() {
                         ? 'border'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
                     }`}
+                    data-slot="c1-solo-btn"
                     title="Solo"
                   >
                     S
@@ -305,6 +368,7 @@ export default function TrackManager() {
                       type="range"
                       min="0"
                       max="100"
+                      data-slot="c1-vol-fader"
                       value={mixer.volume}
                       style={{ accentColor: trackColor, '--fader-accent': trackColor }}
                       onDoubleClick={() => {
@@ -330,6 +394,7 @@ export default function TrackManager() {
                       type="range"
                       min="-50"
                       max="50"
+                      data-slot="c1-pan-fader"
                       value={mixer.pan}
                       style={{ accentColor: trackColor, '--fader-accent': trackColor }}
                       onDoubleClick={() => {

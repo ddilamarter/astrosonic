@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAppStore, selectPhraseSecondsLabel } from '../../store/useAppStore.js';
+import { saveCurrentSession, loadSessionFromFile } from '../../export/session-file.js';
 
-export function Header() {
+export function Header({ triggerBufferUpdate } = {}) {
   const [showSettings, setShowSettings] = useState(false);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
@@ -50,6 +51,18 @@ export function Header() {
       const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
       setBpm(Math.round(60000 / avgInterval));
     }
+  };
+
+  // Session file (.astrosonic) open / save
+  const sessionInputRef = useRef(null);
+  const handleSaveSession = () => {
+    saveCurrentSession(useAppStore.getState()).catch((err) => alert(`Session save failed: ${err.message}`));
+  };
+  const handleSessionPicked = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    loadSessionFromFile(file, useAppStore, triggerBufferUpdate).catch((err) => alert(`Session load failed: ${err.message}`));
   };
 
   const themes = [
@@ -187,6 +200,35 @@ export function Header() {
         >
           {masterVolume}%
         </span>
+      </div>
+
+      {/* C0.7 Session */}
+      <div className="flex items-center gap-1.5">
+        <button
+          id="openSessionBtn"
+          type="button"
+          onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
+          className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          title="Open .astrosonic session (or drop a file anywhere)"
+        >
+          Open
+        </button>
+        <button
+          id="saveSessionBtn"
+          type="button"
+          onClick={handleSaveSession}
+          className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          title="Save .astrosonic session"
+        >
+          Save
+        </button>
+        <input
+          ref={sessionInputRef}
+          type="file"
+          accept=".astrosonic,.json"
+          style={{ display: 'none' }}
+          onChange={handleSessionPicked}
+        />
       </div>
 
       {/* C0.7 Utilities */}

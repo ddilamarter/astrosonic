@@ -51,6 +51,12 @@ export function useSynthEngine() {
     synth.setMasterVolume(masterVolume);
   }, [synth, masterVolume]);
 
+  // 1b. Live Event Horizon Ceiling mode (WaveShaper curve swap, no buffer regeneration)
+  const masterLimiterMode = useAppStore((s) => s.masterLimiterMode);
+  useEffect(() => {
+    synth.setMasterLimiterMode(masterLimiterMode);
+  }, [synth, masterLimiterMode]);
+
   // 2. Live EQ Topology & Faders (Direct Web Audio BiquadFilter manipulation)
   useEffect(() => {
     if (synth.audioCtx && synth.eqNodes && synth.eqNodes.length > 0) {
@@ -311,7 +317,7 @@ export function useSynthEngine() {
     }).filter(Boolean);
     if (entries.length === 0) return;
 
-    const { left, right } = mixMasterBus(entries, size, (Number(state.masterVolume) || 0) / 100);
+    const { left, right } = mixMasterBus(entries, size, (Number(state.masterVolume) || 0) / 100, state.masterLimiterMode);
     const wavBlob = generateStandaloneWavBlob(left, right, size);
 
     const bars = state.totalBars;

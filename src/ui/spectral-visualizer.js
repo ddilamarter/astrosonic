@@ -10,6 +10,7 @@ export class SpectralVisualizer {
     this.animId = null;
     this.accentColor = '#00e5ff';
     this.trackId = null; // single-track lock: always the selected track
+    this.analyserSource = 'track'; // 'track' | 'master' (FFT / Spectrogram only)
 
     // Cached waveform peaks (min/max per pixel column), rebuilt only on buffer/version/width change
     this._peaks = null;
@@ -67,6 +68,21 @@ export class SpectralVisualizer {
       this._peakBuffer = null; // force peak rebuild for the new track
     }
     this._resetSpectrogram();
+  }
+
+  setAnalyserSource(source) {
+    const next = source === 'master' ? 'master' : 'track';
+    if (this.analyserSource !== next) {
+      this.analyserSource = next;
+      this._resetSpectrogram();
+    }
+  }
+
+  // 'master' reads the master bus analyser; 'track' reads the selected track's isolated tap
+  _getAnalyser() {
+    return this.analyserSource === 'master'
+      ? this.synth.getAnalyser('mix')
+      : this.synth.getAnalyser('track', this.trackId);
   }
 
   setAccentColor(color) {
@@ -271,7 +287,7 @@ export class SpectralVisualizer {
   }
 
   drawSpectrum(ctx, w, h) {
-    const analyser = this.synth.getAnalyser('track', this.trackId);
+    const analyser = this._getAnalyser();
     if (!analyser) return;
 
     const bufferLength = analyser.frequencyBinCount;
@@ -294,7 +310,7 @@ export class SpectralVisualizer {
   }
 
   drawSpectrogram(ctx, w, h) {
-    const analyser = this.synth.getAnalyser('track', this.trackId);
+    const analyser = this._getAnalyser();
     if (!analyser || !this._specCtx || !this._specColumn) return;
 
     const bufferLength = analyser.frequencyBinCount;

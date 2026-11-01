@@ -3,6 +3,7 @@ import { useAppStore } from '../../store/useAppStore.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { ReverbLabView } from './ReverbLabView.jsx';
 import { IngestLabView } from './IngestLabView.jsx';
+import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
 
 function IngestLabFloatingView() {
   const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
@@ -20,7 +21,8 @@ const TITLE_BAR_H = 36;
 
 const LAB_REGISTRY = {
   REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
-  INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView }
+  INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
+  PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)

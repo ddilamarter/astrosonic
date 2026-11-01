@@ -45,7 +45,15 @@
 ### ZONE C3: Master Bus Center Section (Column 3 // 385px)
 - **C3.1:** [RESERVED / VACATED: Musical Sync migrated to C0 Conductor Hub].
 - **C3.2 Master Spatial Field:** Stereo Width (0–200%), Mono Bass Fold (<120Hz).
-- **C3.3 Master Dynamics:** Master bus limiter, headroom telemetry.
+- **C3.3 Master Dynamics (RATIFIED, as-built):** Event Horizon Ceiling selector.
+  - **Component:** Event Horizon Ceiling (`MasterRack.jsx`).
+  - **Slot Hook:** `data-slot="c3-limiter-mode"`.
+  - **State Key:** `useAppStore.masterLimiterMode` (`'clean'` | `'warm'` | `'brickwall'`).
+  - **Topology & Behavior:**
+    - `[ CLEAN ]`: Transparent -3 dBFS dynamic safety ceiling for DAW tracking.
+    - `[ WARM SAT ]`: Normalized $\tanh(1.5x)$ soft-clipping saturation (default).
+    - `[ EVENT HORIZON ]`: Fast peak clamp at -0.1 dBFS ceiling for maximum RMS sampler density.
+  - **Signal Routing:** Placed post-`masterGainNode` and pre-`_analyser`, calibrated to 1:1 nominal drive parity with offline WAV export. Downstream monitor pad (`monitorPadNode`, gain 0.2) protects headphones during live playback.
 - **C3.4 Delivery & Export:** Type 1 Multi-track MIDI export, 32-bit floating-point WAV bounce.
 
 ### Styling & State Contract

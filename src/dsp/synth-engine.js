@@ -4,6 +4,7 @@ import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
 import { conditionedValueToHz } from './conditioning.js';
+import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
 
 // Pristine per-render DSP state. Every track render deep-clones this so no smoothed parameter
 // (20 ms slews, filter / pan / width state) can leak between tracks or between regenerations.
@@ -73,6 +74,8 @@ export class SynthEngine {
         this.masterVolVal = 0.8;
         this.masterGainNode = null;
         this._analyser = null;
+        this.limiterNode = null;
+        this.limiterMode = DEFAULT_LIMITER_MODE;
         this.activeAudioBuffer = null;
 
         this.eqNodes = [];
@@ -164,9 +167,18 @@ export class SynthEngine {
             this._analyser.fftSize = 2048;
             this._analyser.smoothingTimeConstant = 0.5;
 
-            // Route Signal Chain: Master Gain -> Analyser -> Speakers
-            this.masterGainNode.connect(this._analyser);
-            this._analyser.connect(this.audioCtx.destination);
+            // Route Signal Chain: Master Gain -> Event Horizon Ceiling -> Analyser -> Speakers
+            this.limiterNode = this.audioCtx.createWaveShaper();
+            this.limiterNode.curve = makeLimiterCurve(this.limiterMode);
+            this.limiterNode.oversample = '2x';
+            this.masterGainNode.connect(this.limiterNode);
+            this.limiterNode.connect(this._analyser);
+            // Monitor pad: fixed 0.2 attenuation AFTER limiter + analyser (headphone/speaker safety only)
+            this.monitorPadNode = this.audioCtx.createGain();
+            this.monitorPadNode.gain.value = 0.2;
+            this._analyser.connect(this.monitorPadNode);
+            this.monitorPadNode.connect(this.audioCtx.destination);
+            this.masterGainNode.gain.value = this.masterVolVal;
             /* === [MODULE: ANALYSER ROUTING] END === */
         }
         if (this.audioCtx.state === 'suspended') {
@@ -2196,10 +2208,17 @@ export class SynthEngine {
         }
     }
 
+    setMasterLimiterMode(mode) {
+        this.limiterMode = normalizeLimiterMode(mode);
+        if (this.limiterNode) {
+            this.limiterNode.curve = makeLimiterCurve(this.limiterMode);
+        }
+    }
+
     setMasterVolume(valPercent) {
         this.masterVolVal = valPercent / 100;
         if (this.masterGainNode && this.audioCtx) {
-            this.masterGainNode.gain.setValueAtTime(0.2 * this.masterVolVal, this.audioCtx.currentTime);
+            this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
         }
     }
 
@@ -2244,7 +2263,7 @@ export class SynthEngine {
             if (sameSet) return;
         }
 
-        this.masterGainNode.gain.setValueAtTime(0.2 * this.masterVolVal, this.audioCtx.currentTime);
+        this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
 
         // Tear down any running sources before re-triggering
         for (const voice of this.trackVoices.values()) this._stopVoiceSource(voice);

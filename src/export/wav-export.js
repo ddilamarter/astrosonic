@@ -1,9 +1,11 @@
+import { applyMasterCeiling, DEFAULT_LIMITER_MODE } from '../dsp/master-limiter.js';
+
 /**
  * WYSIWYG master bus summing. Sums the already-rendered PCM of every audible track (solo-aware,
  * mute-aware) with fader gain + balance pan, applies master gain and a hard ceiling clamp.
  * `entries`: [{ left, right, gain, pan }] where pan is -1..1. Returns { left, right }.
  */
-export function mixMasterBus(entries, size, masterGain = 1) {
+export function mixMasterBus(entries, size, masterGain = 1, limiterMode = DEFAULT_LIMITER_MODE) {
     const left = new Float32Array(size);
     const right = new Float32Array(size);
     for (const { left: l, right: r, gain, pan } of entries) {
@@ -21,8 +23,8 @@ export function mixMasterBus(entries, size, masterGain = 1) {
         }
     }
     for (let i = 0; i < size; i++) {
-        left[i] = Math.max(-1.0, Math.min(1.0, left[i] * masterGain));
-        right[i] = Math.max(-1.0, Math.min(1.0, right[i] * masterGain));
+        left[i] = Math.max(-1.0, Math.min(1.0, applyMasterCeiling(left[i] * masterGain, limiterMode)));
+        right[i] = Math.max(-1.0, Math.min(1.0, applyMasterCeiling(right[i] * masterGain, limiterMode)));
     }
     return { left, right };
 }
