@@ -158,7 +158,68 @@ export class SpectralVisualizer {
     this.animId = requestAnimationFrame(this.render);
   }
 
+  /** Live time-domain oscilloscope of the summed master bus (Master Amber). */
+  drawMasterScope(ctx, w, h) {
+    const analyser = this.synth?.getAnalyser?.('mix');
+    const cy = h * 0.5;
+
+    // 1. Faint reference gridlines: +/-6 dB (50% amplitude) and 0 dB center
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.25);
+    ctx.lineTo(w, h * 0.25);
+    ctx.moveTo(0, h * 0.75);
+    ctx.lineTo(w, h * 0.75);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(0, cy);
+    ctx.lineTo(w, cy);
+    ctx.stroke();
+
+    // 2. Live trace (no analyser / silence => resting center line at y = h / 2)
+    ctx.beginPath();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffb020'; // Master Amber
+    ctx.shadowColor = 'rgba(255, 176, 32, 0.4)';
+    ctx.shadowBlur = 6;
+
+    if (!analyser) {
+      ctx.moveTo(0, cy);
+      ctx.lineTo(w, cy);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const bufferLength = analyser.fftSize || 2048;
+    if (!this._timeData || this._timeData.length !== bufferLength) {
+      this._timeData = new Uint8Array(bufferLength);
+    }
+    analyser.getByteTimeDomainData(this._timeData);
+
+    const sliceWidth = w / bufferLength;
+    let x = 0;
+    for (let i = 0; i < bufferLength; i++) {
+      const v = this._timeData[i] / 128.0; // 0..2 (1.0 = center)
+      const y = (1 - (v - 1)) * (h / 2); // 128 -> cy, 255 -> 0, 0 -> h
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      x += sliceWidth;
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   drawWaveform(ctx, w, h) {
+    if (this.analyserSource === 'master') {
+      this.drawMasterScope(ctx, w, h);
+      return;
+    }
     this._ensurePeaks(w);
     const peaks = this._peaks;
 

@@ -94,7 +94,7 @@ function Toggle({ checked, onChange, label, hint }) {
       className="flex items-center gap-2 px-2 py-1.5 rounded text-sm font-mono text-left"
       style={{
         border: `1px solid ${checked ? 'var(--accent)' : 'var(--border)'}`,
-        background: checked ? 'rgba(0,229,255,0.08)' : 'transparent',
+        background: checked ? 'var(--accent-soft)' : 'transparent',
         color: 'var(--text-main)'
       }}
     >
@@ -214,9 +214,9 @@ export function IngestLabView({ onInducted }) {
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
     const css = getComputedStyle(canvas);
-    const accent = css.getPropertyValue('--accent').trim() || '#00e5ff';
-    const border = css.getPropertyValue('--border').trim() || '#333';
-    const textMain = css.getPropertyValue('--text-main').trim() || '#888';
+    const accent = css.getPropertyValue('--accent').trim() || '#1ecbe1';
+    const border = css.getPropertyValue('--border').trim() || '#2d3748';
+    const textMain = css.getPropertyValue('--text-main').trim() || '#94a3b8';
     let raf = 0;
     const cache = { w: 0, h: 0, raw: null, cond: null };
     const buildPath = (data, w, h) => {
@@ -271,7 +271,7 @@ export function IngestLabView({ onInducted }) {
 
         if (ScratchpadSynth.isPlaying) {
           const px = Math.round(ScratchpadSynth.getCurrentPhase() * w) + 0.5;
-          ctx.strokeStyle = '#ffffff';
+          ctx.strokeStyle = textMain;
           ctx.beginPath();
           ctx.moveTo(px, 0);
           ctx.lineTo(px, h);
@@ -336,7 +336,7 @@ export function IngestLabView({ onInducted }) {
           className="flex flex-col items-center justify-center gap-2 py-4 rounded cursor-pointer text-center"
           style={{
             border: `1px dashed ${dragOver ? 'var(--accent)' : 'var(--border)'}`,
-            background: dragOver ? 'rgba(0,229,255,0.08)' : 'transparent'
+            background: dragOver ? 'var(--accent-soft)' : 'transparent'
           }}
           onClick={() => fileInputRef.current && fileInputRef.current.click()}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -419,7 +419,7 @@ export function IngestLabView({ onInducted }) {
               onChange={(e) => setResolution(Number(e.target.value))}
             >
               {RESOLUTIONS.map((r) => (
-                <option key={r} value={r} style={{ background: '#0b0e14' }}>{r} pts</option>
+                <option key={r} value={r} style={{ background: 'var(--panel-bg)' }}>{r} pts</option>
               ))}
             </select>
           </label>
@@ -437,7 +437,7 @@ export function IngestLabView({ onInducted }) {
                   style={{
                     border: `1px solid ${smoothing === o.value ? 'var(--accent)' : 'var(--border)'}`,
                     color: smoothing === o.value ? 'var(--accent)' : 'var(--text-main)',
-                    background: smoothing === o.value ? 'rgba(0,229,255,0.08)' : 'transparent'
+                    background: smoothing === o.value ? 'var(--accent-soft)' : 'transparent'
                   }}
                   onClick={() => setSmoothing(o.value)}
                 >
@@ -462,7 +462,7 @@ export function IngestLabView({ onInducted }) {
             <span style={labelStyle}>Register</span>
             <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={register} onChange={(e) => setRegister(e.target.value)}>
               {REGISTER_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
+                <option key={o.id} value={o.id} style={{ background: 'var(--panel-bg)' }}>{o.label}</option>
               ))}
             </select>
           </label>
@@ -470,7 +470,7 @@ export function IngestLabView({ onInducted }) {
             <span style={labelStyle}>Pitch Quantize</span>
             <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={quantize} onChange={(e) => setQuantize(e.target.value)}>
               {QUANTIZE_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id} style={{ background: '#0b0e14' }}>{o.label}</option>
+                <option key={o.id} value={o.id} style={{ background: 'var(--panel-bg)' }}>{o.label}</option>
               ))}
             </select>
           </label>
@@ -493,7 +493,7 @@ export function IngestLabView({ onInducted }) {
             style={{
               border: '1px solid var(--accent)',
               color: 'var(--accent)',
-              background: auditioning ? 'rgba(0,229,255,0.12)' : 'transparent',
+              background: auditioning ? 'var(--accent-soft)' : 'transparent',
               opacity: points ? 1 : 0.4
             }}
             onClick={toggleAudition}
@@ -507,7 +507,7 @@ export function IngestLabView({ onInducted }) {
             onChange={(e) => setTimbre(e.target.value)}
           >
             {TIMBRES.map((t) => (
-              <option key={t.id} value={t.id} style={{ background: '#0b0e14' }}>{t.label}</option>
+              <option key={t.id} value={t.id} style={{ background: 'var(--panel-bg)' }}>{t.label}</option>
             ))}
           </select>
           <div className="flex items-center gap-1 text-xs font-mono" title="Instantly audition raw vs. conditioned audio">
@@ -523,7 +523,7 @@ export function IngestLabView({ onInducted }) {
                 style={{
                   border: `1px solid ${auditionMode === m.id ? 'var(--accent)' : 'var(--border)'}`,
                   color: auditionMode === m.id ? 'var(--accent)' : 'var(--text-main)',
-                  background: auditionMode === m.id ? 'rgba(0,229,255,0.08)' : 'transparent'
+                  background: auditionMode === m.id ? 'var(--accent-soft)' : 'transparent'
                 }}
                 onClick={() => setAuditionMode(m.id)}
               >
@@ -626,7 +626,7 @@ export function IngestLabView({ onInducted }) {
             style={{
               border: '1px solid var(--accent)',
               color: 'var(--accent)',
-              background: 'rgba(0,229,255,0.1)',
+              background: 'var(--accent-soft)',
               opacity: points && !inducting ? 1 : 0.4
             }}
             onClick={induct}

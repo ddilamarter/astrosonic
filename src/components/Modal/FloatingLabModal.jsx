@@ -4,6 +4,7 @@ import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { ReverbLabView } from './ReverbLabView.jsx';
 import { IngestLabView } from './IngestLabView.jsx';
 import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
+import { ObservatoryModal } from './ObservatoryModal.jsx';
 
 function IngestLabFloatingView() {
   const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
@@ -22,7 +23,8 @@ const TITLE_BAR_H = 36;
 const LAB_REGISTRY = {
   REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
   INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
-  PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView }
+  PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
+  OBSERVATORY: { title: 'Observatory', icon: '🔭', View: ObservatoryModal }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)
@@ -46,6 +48,17 @@ export function FloatingLabModal() {
   const setFloatingLabRect = useAppStore((s) => s.setFloatingLabRect);
 
   const dragRef = useRef(null);
+
+  // Global Escape closes whichever floating lab is open.
+  const isOpen = Boolean(floatingLab?.open);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') closeFloatingLab();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, closeFloatingLab]);
 
   if (!floatingLab?.open) return null;
   const lab = LAB_REGISTRY[floatingLab.labType];
@@ -105,7 +118,7 @@ export function FloatingLabModal() {
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
-  const chromeBtn = 'px-2 h-6 rounded border border-[var(--border)] text-[13px] font-mono text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
+  const chromeBtn = 'px-2 h-6 rounded border border-[var(--border)] text-[13px] font-mono text-[var(--text-main)] hover:bg-[var(--accent-soft)] cursor-pointer';
 
   const panelStyle = isMaximized
     ? { left: 8, top: 8, width: 'calc(100vw - 16px)', height: 'calc(100vh - 16px)' }
@@ -125,9 +138,9 @@ export function FloatingLabModal() {
           minWidth: MIN_W,
           minHeight: MIN_H,
           color: 'var(--text-main)',
-          background: '#161b26',
-          border: '1px solid rgba(0, 229, 255, 0.25)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 20px rgba(0, 229, 255, 0.1)',
+          background: 'var(--lab-surface, #161b26)',
+          border: '1px solid var(--border)',
+          boxShadow: '0 20px 40px -10px rgba(0,0,0,0.6), 0 0 1px var(--border)',
         }}
         role="dialog"
         aria-label={lab.title}
@@ -135,7 +148,7 @@ export function FloatingLabModal() {
         {/* Draggable title bar */}
         <div
           className="flex items-center gap-2 px-3 shrink-0 border-b border-[var(--border)] rounded-t-lg select-none"
-          style={{ height: TITLE_BAR_H, cursor: isMaximized ? 'default' : 'move', touchAction: 'none' }}
+          style={{ background: 'var(--lab-chrome, #262626)', color: 'var(--text-main)', height: TITLE_BAR_H, cursor: isMaximized ? 'default' : 'move', touchAction: 'none' }}
           onPointerDown={onDragStart}
           onPointerMove={onDragMove}
           onPointerUp={onDragEnd}

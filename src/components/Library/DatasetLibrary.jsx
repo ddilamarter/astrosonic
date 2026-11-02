@@ -83,8 +83,7 @@ export function DatasetLibrary() {
     (s) => (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
   );
   const activeDataType = activeTrack?.dataType || currentDataType;
-  const openModal = useAppStore((s) => s.openModal);
-  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
+  const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
 
   const activeItem = catalog.flatMap((g) => g.items).find((i) => i.id === activeDataType);
   const totalSets = catalog.reduce((sum, g) => sum + g.items.length, 0);
@@ -100,13 +99,13 @@ export function DatasetLibrary() {
       </div>
 
       {/* Active dataset readout */}
-      <div className="w-full min-w-0 px-3 py-2.5 rounded border border-space-border bg-space-accent/10 mb-3">
-        <div className="text-xs text-space-muted uppercase tracking-wide">Active Dataset</div>
-        <div className="text-sm font-semibold text-space-text truncate">
+      <div className="w-full min-w-0 mb-3 leading-[1.4]">
+        <div className="text-xs text-space-muted uppercase tracking-wide leading-[1.4]">Active Dataset</div>
+        <div className="text-sm font-semibold text-space-text truncate leading-[1.4] mt-1.5">
           {activeItem?.title || activeDataType || 'None'}
         </div>
         {activeItem && (
-          <div className="text-xs text-space-muted leading-tight mt-0.5 line-clamp-1">
+          <div className="text-xs text-space-muted leading-[1.4] mt-1.5 line-clamp-2">
             {activeItem.desc}
           </div>
         )}
@@ -114,14 +113,14 @@ export function DatasetLibrary() {
 
       <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-[var(--border)]">
         <button
-          onClick={() => openModal('OBSERVATORY')}
+          onClick={() => toggleFloatingLab('OBSERVATORY')}
           className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
         >
           <span>🔭</span>
           <span className="truncate">Observatory</span>
         </button>
         <button
-          onClick={() => openFloatingLab('INGEST')}
+          onClick={() => toggleFloatingLab('INGEST')}
           className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
         >
           <span>🧪</span>

@@ -34,6 +34,7 @@ export function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;         // leave browser/OS shortcuts alone
       if (isSpaceIgnoredTarget(e.target)) return;            // text inputs & native controls keep Space
       if (useAppStore.getState().activeModal) return;        // no transport toggle behind an open modal
+      if (e.target instanceof HTMLElement && e.target.closest('[role="dialog"]')) return; // keys inside a floating lab stay local
 
       e.preventDefault();                                    // prevent page scroll
       useAppStore.getState().togglePlay();

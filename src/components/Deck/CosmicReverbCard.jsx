@@ -11,6 +11,7 @@ import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle, onOpen }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
   const openFloatingLab = useAppStore((state) => state.openFloatingLab);
+  const toggleFloatingLab = useAppStore((state) => state.toggleFloatingLab);
   const customDatasets = useAppStore((state) => state.customDatasets || []);
   const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
   const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
@@ -214,26 +215,26 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
               }
             }}
           />
-          <span className="param-title eq-strip-title" style={{ whiteSpace: 'nowrap', fontSize: '0.95rem' }}>{MODULE_REGISTRY.reverb.title}</span>
+          <span className="param-title eq-strip-title font-bold tracking-wide" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{MODULE_REGISTRY.reverb.title}</span>
           <Tooltip
             physics={`[${reverbNarrative.targetName}] ${reverbNarrative.physics}`}
             utility={reverbNarrative.utility}
           />
-          <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.8rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
+          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
             {mode === 'conv' ? 'CONV' : 'ALG'}
           </span>
           <span
             className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default"
             title="Post-insert aux send: sits after Pan at the end of the chain"
-            style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
+            style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
           >
             [ POST-FX ]
           </span>
           <button
             type="button"
-            className="cyber-badge"
+            className="cyber-badge font-mono font-bold px-2 py-0.5"
             aria-expanded={isOpen}
-            style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-main)' }}
+            style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
           >
             {isOpen ? 'CLOSE \u25B2' : 'EDIT \u25BC'}
           </button>
@@ -243,8 +244,8 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', opacity: isEnabled ? 1 : 0.5 }}>
           {readouts.map(([label, value]) => (
             <div key={label} style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-              <span data-slot="c2-readout-label" className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
-              <span data-slot="c2-readout-value" className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" className="text-[0.78rem] uppercase tracking-wider text-[var(--text-dim)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
+              <span data-slot="c2-readout-value" className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -362,7 +363,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             </span>
             <button
               type="button"
-              onClick={() => openFloatingLab('REVERB')}
+              onClick={() => toggleFloatingLab('REVERB')}
               className="shrink-0 px-2 h-7 rounded border text-xs font-mono font-semibold cursor-pointer hover:bg-white/10"
               style={{ borderColor: activeColor, color: activeColor }}
             >

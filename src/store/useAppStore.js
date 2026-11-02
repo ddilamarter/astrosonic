@@ -209,12 +209,17 @@ export const useAppStore = create(persist((set, get) => ({
   // Non-blocking floating lab window (volatile: excluded from persistence, resets on reload)
   floatingLab: { open: false, labType: null, isMaximized: false, rect: { x: 140, y: 70, w: 840, h: 580 } },
   openFloatingLab: (type) => set((s) => ({ floatingLab: { ...s.floatingLab, open: true, labType: type } })),
+  toggleFloatingLab: (type) =>
+    set((s) =>
+      s.floatingLab.open && s.floatingLab.labType === type
+        ? { floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false } }
+        : { floatingLab: { ...s.floatingLab, open: true, labType: type } }
+    ),
   closeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false } })),
   toggleMaximizeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, isMaximized: !s.floatingLab.isMaximized } })),
   setFloatingLabRect: (rect) => set((s) => ({ floatingLab: { ...s.floatingLab, rect: { ...s.floatingLab.rect, ...rect } } })),
   theme: 'default',
   visMode: 'timeline', // 'timeline' | 'spectrum' | 'spectrogram'
-  visSource: 'mix', // 'mix' | 'track'
   searchQuery: '',
   infoBlurbOpen: false,
   drawersOpen: {
@@ -443,7 +448,7 @@ export const useAppStore = create(persist((set, get) => ({
     }
   },
   // Custom Dataset Sizzle CRUD: updates the live list immediately, then persists to the IndexedDB vault.
-  updateCustomDatasetSizzle: (id, sizzleText, extraMeta = {}) => {
+  updateCustomDatasetSizzle: async (id, sizzleText, extraMeta = {}) => {
     set((s) => ({
       customDatasets: s.customDatasets.map((d) =>
         d.id === id
@@ -451,8 +456,11 @@ export const useAppStore = create(persist((set, get) => ({
           : d
       ),
     }));
-    return updateCustomDatasetMetadata(id, { sizzle: sizzleText, ...extraMeta })
-      .catch((err) => console.warn('[AstroSonicVault] sizzle update failed', err));
+    try {
+      await updateCustomDatasetMetadata(id, { sizzle: sizzleText, ...extraMeta });
+    } catch (err) {
+      console.warn('[AstroSonicVault] sizzle update failed', err);
+    }
   },
   removeCustomDataset: (id) => {
     set((s) => {
@@ -495,7 +503,7 @@ export const useAppStore = create(persist((set, get) => ({
     }
   },
   setVisMode: (visMode) => set({ visMode }),
-  setVisSource: (source) => set({ visSource: source }),
+  setVisSource: (src) => set({ visualizerSource: src === 'master' ? 'master' : 'track' }),
   setVisualizerSource: (source) => {
     const valid = ['track', 'master'];
     set({ visualizerSource: valid.includes(source) ? source : 'track' });

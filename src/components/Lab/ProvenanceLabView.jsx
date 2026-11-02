@@ -115,7 +115,7 @@ export function ProvenanceLabView() {
             ) : (
               <div
                 data-slot="lab-provenance-sizzle"
-                className="border-l-2 border-[var(--track-accent)] bg-black/20 p-2.5 rounded text-sm leading-relaxed text-[var(--text-dim)]"
+                className="border-l-2 border-[var(--track-accent)] bg-[var(--accent-soft)] p-2.5 rounded text-sm leading-relaxed text-[var(--text-dim)]"
                 style={{ '--track-accent': t.color }}
               >
                 {lineage.sizzle}

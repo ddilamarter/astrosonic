@@ -4,7 +4,9 @@ import { STATIC_DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import { combineDatasetGroups, CUSTOM_CATEGORY } from '../../constants/datasetCatalog.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 
-export function ObservatoryModal({ onClose }) {
+export function ObservatoryModal({ onClose: onCloseProp }) {
+  const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
+  const onClose = onCloseProp || closeFloatingLab;
   const customDatasets = useAppStore((s) => s.customDatasets);
   const hydrateCustomDatasets = useAppStore((s) => s.hydrateCustomDatasets);
   const DATASET_GROUPS = useMemo(
@@ -37,7 +39,7 @@ export function ObservatoryModal({ onClose }) {
   const hasResults = DATASET_GROUPS.some((group) => group.items.some(matchesTerm));
 
   return (
-    <div className="flex flex-col h-[80vh] min-h-[520px]">
+    <div className="flex flex-col h-full min-h-0">
       <div
         className="flex items-center justify-between px-4 py-3 flex-shrink-0"
         style={{ borderBottom: '1px solid var(--border)' }}
@@ -107,7 +109,7 @@ export function ObservatoryModal({ onClose }) {
                       className="px-3 py-2 rounded cursor-pointer"
                       style={{
                         border: `1px solid ${selected ? 'var(--accent)' : 'var(--border)'}`,
-                        background: selected ? 'rgba(0,229,255,0.08)' : 'transparent'
+                        background: selected ? 'var(--accent-soft)' : 'transparent'
                       }}
                       onClick={() => activeTrack && setTrackDataType(activeTrack.id, item.id)}
                     >

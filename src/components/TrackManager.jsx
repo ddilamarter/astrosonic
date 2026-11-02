@@ -47,7 +47,7 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
       className="fixed z-[9999] w-[280px] max-h-[360px] overflow-y-auto rounded-lg border border-space-border/80 bg-[#0b0e14]/95 p-2 shadow-2xl backdrop-blur-md"
     >
       <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-space-border/40">
-        <span className="text-[10px] font-mono font-bold tracking-widest uppercase text-space-accent">
+        <span className="text-xs font-mono font-bold tracking-widest uppercase text-space-accent">
           {'ASSIGN DATASET // TRACK ' + pickerState.trackId}
         </span>
         <button
@@ -62,7 +62,7 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
 
       {DATASET_GROUPS.map((group) => (
         <div key={group.category}>
-          <div className="text-[9px] font-mono uppercase tracking-widest text-space-muted/80 px-1 py-1 font-semibold border-b border-space-border/20 mt-1 mb-1">
+          <div className="text-xs font-mono uppercase tracking-widest text-space-muted/80 px-1 py-1 font-semibold border-b border-space-border/20 mt-1 mb-1">
             {group.category}
           </div>
           <div className="grid grid-cols-1 gap-1 mb-1.5">
@@ -74,7 +74,7 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
                   type="button"
                   onClick={() => onPick(item.id)}
                   title={item.desc}
-                  className={`text-left px-2 py-1 rounded text-[11px] font-sans flex items-center justify-between transition-colors ${
+                  className={`text-left px-2 py-1 rounded text-[0.78rem] font-sans flex items-center justify-between transition-colors ${
                     isSelected
                       ? 'bg-space-accent/20 text-space-accent font-semibold border border-space-accent/40'
                       : 'hover:bg-space-darkest/80 hover:text-white text-space-muted/90'
@@ -248,7 +248,7 @@ export default function TrackManager() {
                         if (e.key === 'Enter') commitRename(track, e.currentTarget.value);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="text-sm font-semibold min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
+                      className="text-[0.95rem] font-bold tracking-tight min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
                     />
                   ) : (
                     <div
@@ -262,9 +262,9 @@ export default function TrackManager() {
                     >
                       <span
                         data-slot="c1-track-name"
-                        className={`text-sm font-semibold truncate ${
+                        className={`text-[0.95rem] font-bold tracking-tight truncate ${
                           isSelected
-                            ? 'text-white'
+                            ? 'text-[var(--text-main)]'
                             : 'text-[var(--text-muted,#94a3b8)]'
                         }`}
                         title="Double-click to rename"
@@ -301,7 +301,7 @@ export default function TrackManager() {
                     title={`Current: ${getDatasetTitle(track.dataType)} — Click to assign dataset`}
                   >
                     <span className="truncate max-w-[140px]">{getDatasetLabel(track.dataType)}</span>
-                    <span className="text-[10px] opacity-70">▾</span>
+                    <span className="text-xs opacity-70">▾</span>
                   </button>
                 </div>
 
@@ -328,7 +328,7 @@ export default function TrackManager() {
                       setSelectedTrackId(track.id);
                       updateTrackMixer(track.id, 'mute', !mixer.mute);
                     }}
-                    className={`w-6 h-5 text-xs font-bold rounded flex items-center justify-center transition-colors ${
+                    className={`w-7 h-6 text-xs font-bold tracking-wider px-2 py-1 rounded flex items-center justify-center transition-colors ${
                       mixer.mute
                         ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -352,7 +352,7 @@ export default function TrackManager() {
                           }
                         : undefined
                     }
-                    className={`w-6 h-5 text-xs font-bold rounded flex items-center justify-center transition-colors ${
+                    className={`w-7 h-6 text-xs font-bold tracking-wider px-2 py-1 rounded flex items-center justify-center transition-colors ${
                       mixer.solo
                         ? 'border'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -366,7 +366,7 @@ export default function TrackManager() {
 
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-mono font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                    <span className="text-xs font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
                       VOL
                     </span>
                     <input
@@ -386,13 +386,13 @@ export default function TrackManager() {
                       }}
                       className="mixer-fader w-full"
                     />
-                    <span className="text-xs text-[var(--text-muted,#94a3b8)] font-mono w-8 text-right shrink-0">
+                    <span className="text-[0.82rem] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {mixer.volume}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-mono font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                    <span className="text-xs font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
                       PAN
                     </span>
                     <input
@@ -412,7 +412,7 @@ export default function TrackManager() {
                       }}
                       className="mixer-fader w-full"
                     />
-                    <span className="text-xs text-[var(--text-muted,#94a3b8)] font-mono w-8 text-right shrink-0">
+                    <span className="text-[0.82rem] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {formatPan(mixer.pan)}
                     </span>
                   </div>

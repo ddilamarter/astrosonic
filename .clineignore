@@ -4,3 +4,28 @@ dist
 *.log
 .env*
 package-lock.json
+# Media & Audio Binaries (Crucial for Sonification Apps)
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.aac
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.svg
+
+# Compiler & Source Maps
+*.map
+build/
+coverage/
+
+# Archives & System Clutter
+*.zip
+*.tar.gz
+docs/archive/
+.DS_Store
+Thumbs.db

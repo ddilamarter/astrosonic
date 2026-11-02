@@ -42,7 +42,11 @@ function runTx(mode, work) {
     const store = tx.objectStore(STORE);
     let result;
     const req = work(store);
-    if (req) req.onsuccess = () => { result = req.result; };
+    if (req) {
+      req.addEventListener('success', () => {
+        result = req.result;
+      });
+    }
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(tx.error || (req && req.error));
     tx.onabort = () => reject(tx.error || new Error('AstroSonicVault transaction aborted.'));
@@ -75,11 +79,11 @@ export function listCustomDatasets() {
 export function updateCustomDatasetMetadata(id, partialMetadata) {
   return runTx('readwrite', (store) => {
     const getReq = store.get(id);
-    getReq.onsuccess = () => {
+    getReq.addEventListener('success', () => {
       const record = getReq.result;
       if (!record) return;
-      store.put({ ...record, metadata: { ...record.metadata, ...partialMetadata } });
-    };
+      store.put({ ...record, metadata: { ...(record.metadata || {}), ...partialMetadata } });
+    });
     return getReq;
   }).then((rec) => Boolean(rec));
 }

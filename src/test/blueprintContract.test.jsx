@@ -7,6 +7,7 @@ import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
 import { useAppStore } from '../store/useAppStore.js';
+import { SpectralVisualizer } from '../ui/spectral-visualizer.js';
 import { buildManifestMarkdown } from '../export/manifest-export.js';
 import { ObservatoryModal } from '../components/Modal/ObservatoryModal.jsx';
 import { ProvenanceLabView } from '../components/Lab/ProvenanceLabView.jsx';
@@ -123,6 +124,36 @@ describe('Blueprint contract: Zone C2 Center Column', () => {
     act(() => btns[1].click());
     expect(useAppStore.getState().visualizerSource).toBe('master');
     act(() => useAppStore.getState().setVisualizerSource('bogus'));
+    expect(useAppStore.getState().visualizerSource).toBe('track');
+  });
+
+  it('Master scope: drawWaveform branches to drawMasterScope and rests at center when silent', () => {
+    const viz = new SpectralVisualizer(null, null);
+    expect(typeof viz.drawMasterScope).toBe('function');
+    const calls = [];
+    const ctx = new Proxy({}, {
+      get: (t, p) => (p in t ? t[p] : (...a) => calls.push([p, ...a])),
+      set: (t, p, v) => { t[p] = v; return true; }
+    });
+    viz.setAnalyserSource('master');
+    expect(() => viz.drawWaveform(ctx, 200, 74)).not.toThrow();
+    expect(ctx.strokeStyle).toBe('#ffb020');
+    expect(calls.some((c) => c[0] === 'lineTo' && c[1] === 200 && c[2] === 37)).toBe(true);
+
+    let scopeCalls = 0;
+    viz.drawMasterScope = () => { scopeCalls++; };
+    viz.drawWaveform(ctx, 200, 74);
+    expect(scopeCalls).toBe(1);
+    viz.setAnalyserSource('track');
+    viz.drawMasterScope = () => { throw new Error('should not branch'); };
+    viz._ensurePeaks = () => {};
+    expect(() => viz.drawWaveform(ctx, 200, 74)).not.toThrow();
+  });
+
+  it('setVisSource maps onto visualizerSource without throwing', () => {
+    expect(() => useAppStore.getState().setVisSource('master')).not.toThrow();
+    expect(useAppStore.getState().visualizerSource).toBe('master');
+    useAppStore.getState().setVisSource('bogus');
     expect(useAppStore.getState().visualizerSource).toBe('track');
   });
 
@@ -416,6 +447,16 @@ describe('Lab render-state contracts', () => {
   it('ObservatoryModal renders without throwing when opened', () => {
     const { container } = render(<ObservatoryModal onClose={() => {}} />);
     expect(container.firstChild).not.toBeNull();
+  });
+
+  it('toggleFloatingLab opens, switches and closes a lab', () => {
+    const { toggleFloatingLab } = useAppStore.getState();
+    act(() => toggleFloatingLab('OBSERVATORY'));
+    expect(useAppStore.getState().floatingLab).toMatchObject({ open: true, labType: 'OBSERVATORY' });
+    act(() => useAppStore.getState().toggleFloatingLab('INGEST'));
+    expect(useAppStore.getState().floatingLab).toMatchObject({ open: true, labType: 'INGEST' });
+    act(() => useAppStore.getState().toggleFloatingLab('INGEST'));
+    expect(useAppStore.getState().floatingLab).toMatchObject({ open: false, labType: null });
   });
 
   it('ProvenanceLabView renders a card for each active track selection', () => {

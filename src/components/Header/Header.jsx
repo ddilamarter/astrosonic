@@ -78,14 +78,14 @@ export function Header({ triggerBufferUpdate } = {}) {
       {/* C0.1 Brand Hub */}
       <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
         <div className="logo text-base font-bold tracking-widest text-white">
-          🪐 ASTROSONIC <span className="text-[10px] text-[var(--text-dim)] font-mono" style={{ fontWeight: 'normal' }}>V0.50 (React)</span>
+          🪐 ASTROSONIC <span className="text-xs text-[var(--text-dim)] font-mono" style={{ fontWeight: 'normal' }}>V0.50 (React)</span>
         </div>
       </div>
 
       {/* C0.2 Transport Cluster */}
       <div className="flex items-center gap-2 shrink-0" id="conductorTransport">
         <button
-          className={`play-btn text-sm font-bold px-2.5 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
+          className={`play-btn text-sm font-bold tracking-wider px-2.5 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
           id="playBtn"
           onClick={togglePlayback}
           aria-label="Toggle Transport"
@@ -128,7 +128,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <button
           id="tapTempoBtn"
           onClick={handleTapTempo}
-          className="font-mono text-xs font-semibold px-2 py-1 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
+          className="font-mono text-xs font-bold tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
         >
           TAP
         </button>
@@ -139,7 +139,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
         <select
           id="scaleSelect"
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
+          className="mode-dropdown-select text-sm font-semibold py-1 px-2"
           value={scale}
           onChange={(e) => setScale(e.target.value)}
           title="Key / Scale"
@@ -161,7 +161,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">BARS</span>
         <select
           id="loopLengthSelect"
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
+          className="mode-dropdown-select text-sm font-mono font-semibold py-1 px-2"
           value={totalBars}
           onChange={(e) => setTotalBars(e.target.value)}
           title="Phrase Length"
@@ -209,7 +209,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="openSessionBtn"
           type="button"
           onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
-          className="font-mono text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Open .astrosonic session (or drop a file anywhere)"
         >
           Open
@@ -218,7 +218,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="saveSessionBtn"
           type="button"
           onClick={handleSaveSession}
-          className="font-mono text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Save .astrosonic session"
         >
           Save

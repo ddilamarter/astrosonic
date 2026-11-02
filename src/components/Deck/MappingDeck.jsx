@@ -72,16 +72,16 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
               }
             }}
           />
-          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.0rem' }}>{title}</span>
+          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{title}</span>
           <Tooltip physics={physics} utility={utility} />
-          <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.85rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
+          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
             {badge}
           </span>
           <button
             type="button"
-            className="cyber-badge font-semibold"
+            className="cyber-badge font-mono font-bold px-2 py-0.5"
             aria-expanded={open}
-            style={{ cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-main)' }}
+            style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
           >
             {open ? 'CLOSE ▲' : 'EDIT ▼'}
           </button>
@@ -110,8 +110,8 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
                 whiteSpace: 'nowrap'
               }}
             >
-              <span data-slot="c2-readout-label" className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
-              <span data-slot="c2-readout-value" className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" className="text-[0.78rem] uppercase tracking-wider text-[var(--text-dim)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
+              <span data-slot="c2-readout-value" className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -634,18 +634,18 @@ export function MappingDeck() {
                   }
                 }}
               />
-              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.0rem' }}>{MODULE_REGISTRY.eq.title}</span>
+              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{MODULE_REGISTRY.eq.title}</span>
               <Tooltip
                 {...narrativeFor('eq')}
               />
-              <span className="cyber-badge" style={{ marginLeft: 'auto', fontSize: '0.85rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
+              <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
                 {EQ_TOPOLOGY_LABELS[eqState.topology]?.badge || String(eqState.topology).toUpperCase()}
               </span>
               <button
                 type="button"
-                className="cyber-badge font-semibold"
+                className="cyber-badge font-mono font-bold px-2 py-0.5"
                 aria-expanded={activePopover === 'eq'}
-                style={{ cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-main)' }}
+                style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
               >
                 {activePopover === 'eq' ? 'CLOSE ▲' : 'EDIT ▼'}
               </button>
@@ -674,8 +674,8 @@ export function MappingDeck() {
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    <span data-slot="c2-readout-label" className="font-mono text-[0.72rem] text-[var(--text-dim)]" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))' }}>{freq}</span>
-                    <span className="text-[0.82rem] font-mono font-semibold" style={{ fontSize: '0.82rem', fontWeight: 600, color: activeColor }}>
+                    <span data-slot="c2-readout-label" className="font-mono text-[0.78rem] font-semibold text-[var(--text-dim)]" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))' }}>{freq}</span>
+                    <span className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>
                       {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)}
                     </span>
                   </div>
@@ -754,7 +754,7 @@ export function MappingDeck() {
                           }}
                         />
                       </div>
-                      <span className="font-mono text-[0.72rem] text-[var(--text-dim)]" style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
+                      <span className="font-mono text-[0.78rem] text-[var(--text-dim)]" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
                         {freq}
                       </span>
                       <span className="cyber-badge font-mono text-[0.78rem] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>

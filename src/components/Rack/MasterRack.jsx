@@ -10,7 +10,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
   const updateSpatial = useAppStore((s) => s.updateSpatial);
   const masterLimiterMode = useAppStore((s) => s.masterLimiterMode);
   const setMasterLimiterMode = useAppStore((s) => s.setMasterLimiterMode);
-  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
+  const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
   const bundleManifest = useAppStore((s) => s.bundleManifest);
   const setBundleManifest = useAppStore((s) => s.setBundleManifest);
 
@@ -20,10 +20,10 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
   };
 
   return (
-    <div className="col-right w-[385px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
+    <div className="col-right w-[390px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
       {/* 2. MASTER SPATIAL FIELD */}
       <div data-slot="c3-master-rack" className="cyber-panel col-master section-box">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">
           Master Spatial Field
           <Tooltip
             physics="Mid/Side matrix expanding high-frequency side phase while centering low frequencies."
@@ -62,7 +62,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
 
       {/* 3. EVENT HORIZON CEILING */}
       <div data-slot="c3-limiter-mode" className="cyber-panel col-master section-box">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">
           Event Horizon Ceiling
           <Tooltip
             physics="Master-bus ceiling: clean -3 dBFS clamp, warm tanh saturation, or brickwall hard clamp."
@@ -87,10 +87,10 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
 
       {/* 4. EXPORT & RENDER */}
       <div className="cyber-panel col-master section-box">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-white">Export & Render</h2>
+        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">Export & Render</h2>
         <button
           data-slot="c3-export-wav"
-          className="export-trigger mb-3 text-sm font-bold"
+          className="export-trigger mb-3 text-sm font-bold tracking-wider py-2.5"
           onClick={() => { onExportWav?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export Audio (.wav) ]
@@ -101,7 +101,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
         </button>
         <button
           data-slot="c3-export-midi"
-          className="export-trigger text-sm font-bold"
+          className="export-trigger text-sm font-bold tracking-wider py-2.5"
           onClick={() => { onExportMidi?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export MIDI (.mid) ]
@@ -113,8 +113,8 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
         <div data-slot="c3-provenance-lab-btn" style={{ display: 'contents' }}>
           <button
             data-slot="c3-provenance-lab"
-            className="export-trigger mt-3 text-sm font-bold"
-            onClick={openFloatingLab ? () => openFloatingLab('PROVENANCE') : undefined}
+            className="export-trigger mt-3 text-sm font-bold tracking-wider py-2.5"
+            onClick={toggleFloatingLab ? () => toggleFloatingLab('PROVENANCE') : undefined}
           >
             [ 🔭 Provenance Lab ]
             <br />
