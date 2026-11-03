@@ -1,4 +1,4 @@
-﻿// Canonical element inventory (BOM) for the AstroSonic console.
+// Canonical element inventory (BOM) for the AstroSonic console.
 // Consumed by src/test/blueprintContract.test.jsx. Any UI drift (renamed/removed ids)
 // must be an intentional edit here.
 
@@ -68,7 +68,7 @@ export const ZONE_C1 = Object.freeze({
 
 // Zone C2: Center column. One module strip per MODULE_REGISTRY key, each with a power toggle.
 export const ZONE_C2 = Object.freeze({
-  topLevel: Object.freeze(['c2-visualizer', 'c2-master-bypass', 'c2-signal-flow']),
+  topLevel: Object.freeze(['c2-visualizer', 'c2-master-bypass', 'c2-mod-lab-launcher']),
   visualizerSourceToggle: 'c2-vis-source',
   visualizerSourceOptions: Object.freeze(['track', 'master']),
   moduleStrip: 'c2-module-strip',
@@ -85,27 +85,89 @@ export const ZONE_C3 = Object.freeze({
     'c3-limiter-mode',
     'c3-export-wav',
     'c3-export-midi',
-    'c3-provenance-lab',
     'c3-bundle-manifest',
     'c3-auto-manifest-toggle',
     'c3-provenance-lab-btn'
   ])
 });
 
-// Zone C2 faceplate schema: exact Tier 2 readout labels (in render order) for every insert module.
-export const C2_FACEPLATE_SCHEMA = Object.freeze({
-  sculpt: Object.freeze(['SMOOTH', 'INVERT']),
-  pitch: Object.freeze(['OCTAVE', 'SLEW', 'DEPTH', 'SNAP']),
-  velocity: Object.freeze(['FLOOR', 'DEPTH', 'DRIVE', 'SMOOTH']),
-  reverb: Object.freeze(['DECAY', 'DAMP', 'MIX']),
-  filter: Object.freeze(['CUTOFF', 'RES']),
-  overdrive: Object.freeze(['DRIVE', 'TONE']),
-  eq: Object.freeze(['60', '250', '1K', '4K', '12K']),
-  pan: Object.freeze(['WIDTH', 'OFFSET']),
-  density: Object.freeze(['DEPTH', 'GATE', 'THRESH']),
-  delay: Object.freeze(['FEEDBACK', 'MIX'])
+// Canonical drawer/faceplate bill of materials: every drawer control (key, label, unit) per insert module.
+// Tier 2 faceplate readouts and drawer faders must both expose exactly these keys.
+export const MODULE_BOM = Object.freeze({
+  sculpt: Object.freeze([
+    Object.freeze({ key: 'slewAttack', label: 'SMOOTH', unit: 'ms' }),
+    Object.freeze({ key: 'invert', label: 'INVERT', unit: 'bool' })
+  ]),
+  pitch: Object.freeze([
+    Object.freeze({ key: 'register', label: 'OCTAVE', unit: 'int' }),
+    Object.freeze({ key: 'glide', label: 'SLEW', unit: 'ms' }),
+    Object.freeze({ key: 'depth', label: 'DEPTH', unit: '%' }),
+    Object.freeze({ key: 'snap', label: 'SNAP', unit: '%' })
+  ]),
+  velocity: Object.freeze([
+    Object.freeze({ key: 'floor', label: 'FLOOR', unit: '%' }),
+    Object.freeze({ key: 'depth', label: 'DEPTH', unit: '%' }),
+    Object.freeze({ key: 'curve', label: 'DRIVE', unit: '%' }),
+    Object.freeze({ key: 'smooth', label: 'SMOOTH', unit: 'ms' })
+  ]),
+  reverb: Object.freeze([
+    Object.freeze({ key: 'preDelay', label: 'PRE', unit: 'ms' }),
+    Object.freeze({ key: 'decay', label: 'DECAY', unit: 's' }),
+    Object.freeze({ key: 'size', label: 'SIZE', unit: '%' }),
+    Object.freeze({ key: 'lowCut', label: 'LOCUT', unit: 'Hz' }),
+    Object.freeze({ key: 'mix', label: 'MIX', unit: '%' })
+  ]),
+  filter: Object.freeze([
+    Object.freeze({
+      key: 'mode',
+      label: 'MODE',
+      unit: 'enum',
+      type: 'enum',
+      options: Object.freeze(['lowpass', 'bandpass', 'highpass']),
+      default: 'lowpass',
+      description: 'Filter slope topology'
+    }),
+    Object.freeze({ key: 'cutoff', label: 'CUTOFF', unit: 'Hz', min: 20, max: 20000, default: 2500, step: 1 }),
+    Object.freeze({ key: 'resonance', label: 'RES', unit: 'Q', min: 0.1, max: 20, default: 1.5, step: 0.1 })
+  ]),
+  overdrive: Object.freeze([
+    Object.freeze({ key: 'drive', label: 'DRIVE', unit: '%' }),
+    Object.freeze({ key: 'tone', label: 'TONE', unit: 'Hz' }),
+    Object.freeze({ key: 'warmth', label: 'WARM', unit: '%' }),
+    Object.freeze({ key: 'mix', label: 'MIX', unit: '%' })
+  ]),
+  eq: Object.freeze([
+    Object.freeze({ key: 'low', label: '60', unit: 'dB' }),
+    Object.freeze({ key: 'lowMid', label: '250', unit: 'dB' }),
+    Object.freeze({ key: 'mid', label: '1K', unit: 'dB' }),
+    Object.freeze({ key: 'highMid', label: '4K', unit: 'dB' }),
+    Object.freeze({ key: 'high', label: '12K', unit: 'dB' })
+  ]),
+  pan: Object.freeze([
+    Object.freeze({ key: 'depth', label: 'WIDTH', unit: '%' }),
+    Object.freeze({ key: 'offset', label: 'OFFSET', unit: '%' })
+  ]),
+  density: Object.freeze([
+    Object.freeze({ key: 'depth', label: 'DEPTH', unit: '%' }),
+    Object.freeze({ key: 'gate', label: 'GATE', unit: '%' }),
+    Object.freeze({ key: 'thresh', label: 'THRESH', unit: '%' })
+  ]),
+  delay: Object.freeze([
+    Object.freeze({ key: 'feedback', label: 'FEEDBACK', unit: '%' }),
+    Object.freeze({ key: 'mix', label: 'MIX', unit: '%' })
+  ])
 });
 
+// Zone C2 faceplate schema: exact Tier 2 readout labels (in render order), derived from MODULE_BOM.
+// Enum params (e.g. filter `mode`) render as the faceplate badge, not as numeric readouts.
+export const C2_FACEPLATE_SCHEMA = Object.freeze(
+  Object.fromEntries(
+    Object.entries(MODULE_BOM).map(([id, params]) => [
+      id,
+      Object.freeze(params.filter((p) => p.type !== 'enum').map((p) => p.label))
+    ])
+  )
+);
 export const BLUEPRINT_MANIFEST = Object.freeze({
   header: HEADER_ELEMENTS,
   zoneC0: ZONE_C0,

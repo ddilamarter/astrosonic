@@ -43,17 +43,31 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
   return (
     <div
       ref={popoverRef}
-      style={{ top, left }}
-      className="fixed z-[9999] w-[280px] max-h-[360px] overflow-y-auto rounded-lg border border-space-border/80 bg-[#0b0e14]/95 p-2 shadow-2xl backdrop-blur-md"
+      style={{
+        top,
+        left,
+        color: 'var(--text-main)',
+        background: 'var(--lab-surface, #161b26)',
+        border: '1px solid var(--border)',
+        boxShadow: '0 20px 40px -10px rgba(0,0,0,0.6), 0 0 1px var(--border)',
+      }}
+      className="fixed z-[9999] w-[280px] max-h-[360px] overflow-y-auto rounded-lg p-2"
     >
-      <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-space-border/40">
-        <span className="text-xs font-mono font-bold tracking-widest uppercase text-space-accent">
+      <div
+        className="flex items-center justify-between px-2 py-1.5 mb-1 -mx-2 -mt-2 rounded-t-lg border-b border-[var(--border)]"
+        style={{ background: 'var(--lab-chrome, #262626)', color: 'var(--text-main)' }}
+      >
+        <span
+          className="text-xs font-mono font-bold tracking-widest uppercase"
+          style={{ color: 'var(--accent)' }}
+        >
           {'ASSIGN DATASET // TRACK ' + pickerState.trackId}
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="text-[12px] leading-none px-1 text-space-muted hover:text-white transition-colors"
+          className="text-[12px] leading-none px-1 transition-colors"
+          style={{ color: 'var(--text-muted)' }}
           title="Close"
         >
           ×
@@ -62,7 +76,10 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
 
       {DATASET_GROUPS.map((group) => (
         <div key={group.category}>
-          <div className="text-xs font-mono uppercase tracking-widest text-space-muted/80 px-1 py-1 font-semibold border-b border-space-border/20 mt-1 mb-1">
+          <div
+            className="text-xs font-mono uppercase tracking-widest px-1 py-1 font-semibold border-b border-[var(--border)] mt-1 mb-1"
+            style={{ color: 'var(--text-muted)' }}
+          >
             {group.category}
           </div>
           <div className="grid grid-cols-1 gap-1 mb-1.5">
@@ -74,14 +91,15 @@ function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
                   type="button"
                   onClick={() => onPick(item.id)}
                   title={item.desc}
-                  className={`text-left px-2 py-1 rounded text-[0.78rem] font-sans flex items-center justify-between transition-colors ${
-                    isSelected
-                      ? 'bg-space-accent/20 text-space-accent font-semibold border border-space-accent/40'
-                      : 'hover:bg-space-darkest/80 hover:text-white text-space-muted/90'
-                  }`}
+                  className={`dataset-popover-row${isSelected ? ' is-selected' : ''}`}
                 >
                   <span className="truncate">{item.title}</span>
-                  {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-space-accent"></span>}
+                  {isSelected && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ background: 'var(--accent)' }}
+                    ></span>
+                  )}
                 </button>
               );
             })}

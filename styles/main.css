@@ -1008,7 +1008,7 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
 /* ==========================================================================
    EQ STRIP FACEPLATE & TOPOLOGY SKINS (scoped via data-topology)
    ========================================================================== */
-.eq-module-wrapper .eq-strip .jewel-led { width: 16px; height: 16px; }
+.eq-module-wrapper .eq-strip .jewel-led { width: 18px; height: 18px; }
 .eq-module-wrapper .eq-strip .jewel-led.on {
   box-shadow: 0 0 8px var(--track-accent, var(--accent)),
               0 0 16px var(--track-accent, var(--accent)),
@@ -1047,3 +1047,33 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
               0 0 16px rgba(245, 158, 11, 0.15) !important;
 }
 
+
+/* Track Dataset Popover Item */
+.dataset-popover-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-family: inherit;
+  text-align: left;
+  border: 1px solid transparent;
+  cursor: pointer;
+  color: var(--text-main);
+  background: transparent;
+  transition: all 0.15s ease;
+}
+
+.dataset-popover-row:hover {
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.dataset-popover-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}

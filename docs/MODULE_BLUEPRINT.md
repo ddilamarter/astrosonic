@@ -51,7 +51,7 @@ The IR `.wav` loader (recovered from Baseline v0.51 `drawer-controls.js` / `ir-e
 |:---|:---|:---|:---|:---|:---|:---|
 | **01** | Pitch Quantizer | `pitch` | `Depth: %` \| `Oct: ±N` \| `Snap: %` | Scale / Root | Depth, Octave Register, Scale Snap, Glide | Chromatic, Major, Minor, Dorian, Pentatonic |
 | **02** | VCA Velocity | `velocity` | `Mode: STR` \| `Mod: %` \| `Floor: %` | Mode Code | Mode Select, Mod Depth, Base Floor, Drive Curve, Smoothing | Linear, Exponential, S-Curve, Inverse |
-| **03** | Resonant Filter | `filter` | `Mode: STR` \| `Cutoff: N Hz` \| `Q: N.N` | Slope / Type | Mode Select, Mod Depth, Cutoff Frequency, Resonance | Lowpass 24dB, Highpass 12dB, Bandpass, Notch |
+| **03** | Resonant Filter | `filter` | `Mode: STR` \| `Cutoff: N Hz` \| `Q: N.N` | Slope / Type | Mode Select, Cutoff, Resonance | Lowpass 24dB, Highpass 12dB, Bandpass, Notch |
 | **04** | Analog Overdrive | `overdrive` | `Drive: %` \| `Tone: N Hz` \| `Warmth: %` \| `Mix: %` | Circuit Topology (`TUBE` / `KLON` / `GERM` / `SILI`) | Mode Select (Bay Z3.1), Drive Amount, Mid Focus, Harmonic Warmth, Dry/Wet Mix | Tube, Klone, Germanium, Silicon (default) |
 | **05** | 5-Band Console EQ | `eq` | `60: ±dB` `250: ±dB` `1K: ±dB` `4K: ±dB` `12K: ±dB` | Topology Code | 5 Vertical Recessed Faders (-12 to +12 dB) with 0dB Detents | American 560 (API), Bax Active Broad, Pulse Mid-Passive (Pultec) |
 | **06** | Stereo Panner | `pan` | `Mode: STR` \| `Mod: %` \| `Offset: ±%` | Trajectory Code | Trajectory Mode Select, Mod Depth, Center Offset | Linear, Circular, Ping-Pong, Chaos |

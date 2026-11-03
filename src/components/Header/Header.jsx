@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAppStore, selectPhraseSecondsLabel } from '../../store/useAppStore.js';
 import { saveCurrentSession, loadSessionFromFile } from '../../export/session-file.js';
+import { FACTORY_GLOBAL_PRESETS } from '../../constants/factoryPresets.js';
 
 export function Header({ triggerBufferUpdate } = {}) {
   const [showSettings, setShowSettings] = useState(false);
@@ -18,6 +19,10 @@ export function Header({ triggerBufferUpdate } = {}) {
   const masterVolume = useAppStore((s) => s.masterVolume);
   const setMasterVolume = useAppStore((s) => s.setMasterVolume);
   const phraseDurationSec = useAppStore(selectPhraseSecondsLabel);
+  const globalPresetKey = useAppStore((s) => s.globalPresetKey);
+  const userGlobalPresets = useAppStore((s) => s.userGlobalPresets);
+  const applyGlobalPreset = useAppStore((s) => s.applyGlobalPreset);
+  const saveGlobalUserPreset = useAppStore((s) => s.saveGlobalUserPreset);
 
   // Local draft so typing/backspacing is never clamped mid-keystroke
   const [draftBpm, setDraftBpm] = useState(String(bpm));
@@ -201,6 +206,46 @@ export function Header({ triggerBufferUpdate } = {}) {
         >
           {masterVolume}%
         </span>
+      </div>
+
+      {/* C0.6b Global Preset Selector */}
+      <div className="flex items-center gap-1.5 px-2 border-l border-r border-[var(--border)] h-8 shrink-0 flex-nowrap">
+        <span className="text-[10px] font-mono uppercase text-zinc-400 whitespace-nowrap">PRESET:</span>
+        <select
+          data-slot="c0-preset-select"
+          aria-label="Global Preset"
+          value={globalPresetKey || ''}
+          onChange={(e) => {
+            const pKey = e.target.value;
+            if (pKey) applyGlobalPreset(pKey);
+          }}
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 max-w-[170px] truncate"
+        >
+          <optgroup label="Factory Presets">
+            {Object.entries(FACTORY_GLOBAL_PRESETS).map(([k, p]) => (
+              <option key={k} value={k}>{p.name}</option>
+            ))}
+          </optgroup>
+          {Object.keys(userGlobalPresets || {}).length > 0 && (
+            <optgroup label="User Presets">
+              {Object.entries(userGlobalPresets).map(([k, p]) => (
+                <option key={k} value={k}>{p.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <button
+          type="button"
+          data-slot="c0-preset-save"
+          onClick={() => {
+            const name = window.prompt('Save Global Console Preset As:');
+            if (name && name.trim()) saveGlobalUserPreset(name.trim());
+          }}
+          className="px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded transition-colors whitespace-nowrap"
+          title="Save current console state as preset"
+        >
+          Save Preset
+        </button>
       </div>
 
       {/* C0.7 Session */}

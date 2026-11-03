@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
+import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
 import { LIMITER_MODES } from '../../dsp/master-limiter.js';
 import { downloadManifest } from '../../export/manifest-export.js';
@@ -110,18 +111,8 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
             Metric Phrase Grid
           </span>
         </button>
-        <div data-slot="c3-provenance-lab-btn" style={{ display: 'contents' }}>
-          <button
-            data-slot="c3-provenance-lab"
-            className="export-trigger mt-3 text-sm font-bold tracking-wider py-2.5"
-            onClick={toggleFloatingLab ? () => toggleFloatingLab('PROVENANCE') : undefined}
-          >
-            [ 🔭 Provenance Lab ]
-            <br />
-            <span style={{ fontSize: '0.75rem', fontWeight: 'normal', color: 'var(--text-dim)' }}>
-              Dataset Sources &amp; Manifest
-            </span>
-          </button>
+        <div className="mt-3">
+          <LabLauncher className="w-full" align="start" dataSlot="c3-provenance-lab-btn" icon="telescope" labId="PROVENANCE" label="Astro Provenance Lab" tone="amber" />
         </div>
         <div className="flex items-center gap-2 mt-3">
           <label

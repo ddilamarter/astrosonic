@@ -1,6 +1,7 @@
-import React from 'react';
+﻿import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { combineDatasetGroups, useDatasetCatalog } from '../../constants/datasetCatalog.js';
+import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 
 // Immutable built-in catalog. Always combine with customDatasets via combineDatasetGroups().
 export const STATIC_DATASET_GROUPS = [
@@ -112,20 +113,8 @@ export function DatasetLibrary() {
       </div>
 
       <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-[var(--border)]">
-        <button
-          onClick={() => toggleFloatingLab('OBSERVATORY')}
-          className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <span>🔭</span>
-          <span className="truncate">Observatory</span>
-        </button>
-        <button
-          onClick={() => toggleFloatingLab('INGEST')}
-          className="w-full px-2 py-2 rounded text-xs font-semibold border border-space-border text-space-accent bg-space-accent/10 hover:bg-space-accent/20 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <span>🧪</span>
-          <span className="truncate">Ingest Lab</span>
-        </button>
+        <LabLauncher className="w-full" icon="telescope" labId="OBSERVATORY" label="Observatory Lab" tone="cyan" />
+        <LabLauncher className="w-full" icon="flask" labId="INGEST" label="Ingest Lab" tone="emerald" />
       </div>
     </div>
   );

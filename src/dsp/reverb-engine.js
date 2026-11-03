@@ -53,14 +53,18 @@ function processAllpass(data, N, dLen, g) {
 }
 
 
-export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb, reverbDecaySec, reverbDampHz, reverbWetRatio, presetKey) {
+export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb, reverbDecaySec, reverbDampHz, reverbWetRatio, presetKey, sizeMul = 1) {
     if (!enableReverb || reverbWetRatio <= 0.001) return;
 
     const alg = ALG_PRESETS.find((p) => p.id === resolveAlgPresetKey(presetKey));
+    // SIZE fader multiplier (computeAcousticSizeScale) scales every comb / allpass delay line
+    const sizeK = Number.isFinite(Number(sizeMul)) && Number(sizeMul) > 0 ? Number(sizeMul) : 1;
     const N = audioDataSize;
 
     const decaySec = Math.max(0.1, (Number(reverbDecaySec) || DEFAULT_DECAY_SEC) * alg.decayMul);
-    const dampHz = Math.max(500, Math.min(20000, (Number(reverbDampHz) || DEFAULT_DAMP_HZ) * alg.dampMul));
+    // Lab DAMPING (1000-20000 Hz) is the high-frequency absorption ceiling; the preset's dampMul scales it
+    const userDampHz = Number(reverbDampHz) > 100 ? Math.max(1000, Math.min(20000, Number(reverbDampHz))) : DEFAULT_DAMP_HZ;
+    const dampHz = Math.max(500, Math.min(20000, userDampHz * alg.dampMul));
     // One-pole lowpass inside each comb: lower cutoff -> larger coefficient -> darker tail
     const dampFactor = Math.max(0.05, Math.min(0.95, Math.exp(-2 * Math.PI * dampHz / SR)));
 
@@ -84,7 +88,7 @@ export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb,
     const rt60Feedback = (len) => Math.min(0.985, Math.pow(10, (-3 * len) / (SR * decaySec)));
 
     for (let k = 0; k < BASE_COMBS.length; k++) {
-        const lenL = Math.max(32, Math.round(BASE_COMBS[k] * alg.sizeScale));
+        const lenL = Math.max(32, Math.round(BASE_COMBS[k] * alg.sizeScale * sizeK));
         const lenR = lenL + STEREO_SPREAD;
         processComb(inL, outL, N, lenL, rt60Feedback(lenL), dampFactor);
         processComb(inR, outR, N, lenR, rt60Feedback(lenR), dampFactor);
@@ -92,7 +96,7 @@ export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb,
 
     for (let k = 0; k < alg.apCount; k++) {
         const base = BASE_ALLPASS[k % BASE_ALLPASS.length];
-        const lenL = Math.max(16, Math.round(base * Math.max(0.5, alg.sizeScale)));
+        const lenL = Math.max(16, Math.round(base * Math.max(0.5, alg.sizeScale) * sizeK));
         processAllpass(outL, N, lenL, alg.apGain);
         processAllpass(outR, N, lenL + STEREO_SPREAD, alg.apGain);
     }

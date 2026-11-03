@@ -1,5 +1,6 @@
 import { scaleRootMidi, getNearestScaleFreq } from './data-generators.js';
 import { applyReverb } from './reverb-engine.js';
+import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
@@ -53,8 +54,15 @@ export function resolveTrackFlags(track, globalConfig) {
     return flags;
 }
 
+let activeSynthEngine = null;
+/** Most recently constructed SynthEngine (used by the Reverb Lab for live in-situ auditioning). */
+export function getActiveSynthEngine() {
+    return activeSynthEngine;
+}
+
 export class SynthEngine {
     constructor() {
+        activeSynthEngine = this;
         this.audioCtx = null;
         this.sourceNode = null;
         this.isPlaying = false;
@@ -63,6 +71,10 @@ export class SynthEngine {
         this.currentBpm = 120;
         this.totalBars = 1;
         this.barDuration = 2.0;
+        this.phraseDurationSec = 2.0; // total loop seconds (synced from computeMetricBar by useSynthEngine)
+        this._scrubbing = false;
+        this._scrubFadeAt = 0;
+        this._pendingSeekSec = 0;
         this.audioDataSize = 88200;
         
         this.audioData = new Float32Array(this.audioDataSize);
@@ -251,6 +263,109 @@ export class SynthEngine {
     }
 
     /**
+     * Reverb Lab in-situ audition. Builds an isolated send/return on the synth AudioContext:
+     *   masterSumNode (tap) -> send -> predelay -> convolver -> lowpass -> highpass -> wet -> masterGain
+     * Always live: only the wet tail is added (the dry signal already plays through the normal chain).
+     * `buffer` may be any AudioBuffer-like object (getChannelData / numberOfChannels / length / sampleRate).
+     * Returns { ctx, startedAt, duration, update(params), setBuffer(buf), stop() }.
+     */
+    createLabAudition({ buffer, preDelay = 0, damp = 20000, lowCut = 20, mix = 30 } = {}) {
+        this.initAudioContext();
+        const ctx = this.audioCtx;
+        if (!buffer || !this.masterGainNode) return null;
+
+        const toCtxBuffer = (src) => {
+            const ch = Math.min(2, src.numberOfChannels || 1);
+            const ratio = src.sampleRate / ctx.sampleRate;
+            const len = Math.max(1, Math.floor(src.length / ratio));
+            const out = ctx.createBuffer(ch, len, ctx.sampleRate);
+            for (let c = 0; c < ch; c++) {
+                const s = src.getChannelData(c);
+                const d = out.getChannelData(c);
+                if (ratio === 1) {
+                    d.set(s.subarray(0, len));
+                } else {
+                    for (let i = 0; i < len; i++) {
+                        const p = i * ratio;
+                        const i0 = Math.floor(p);
+                        const f = p - i0;
+                        d[i] = (s[i0] || 0) * (1 - f) + (s[Math.min(s.length - 1, i0 + 1)] || 0) * f;
+                    }
+                }
+            }
+            return out;
+        };
+
+        const send = ctx.createGain();
+        const delay = ctx.createDelay(1.0);
+        let convolver = ctx.createConvolver();
+        convolver.normalize = true;
+        convolver.buffer = toCtxBuffer(buffer);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        const wet = ctx.createGain();
+        const out = ctx.createGain();
+        out.gain.value = 1.0;
+
+        send.connect(delay);
+        delay.connect(convolver);
+        convolver.connect(lp);
+        lp.connect(hp);
+        hp.connect(wet);
+        wet.connect(out);
+
+        this.masterSumNode.connect(send);
+        out.connect(this.masterGainNode);
+
+        const update = (p = {}) => {
+            const t = ctx.currentTime;
+            const mixN = Math.max(0, Math.min(100, Number(p.mix ?? mix))) / 100;
+            const theta = mixN * (Math.PI / 2);
+            const hz = Math.max(800, Math.min(20000, Number(p.damp ?? damp) || 20000));
+            const lc = Math.max(20, Math.min(1000, Number(p.lowCut ?? lowCut) || 20));
+            const pd = Math.max(0, Math.min(1, Number(p.preDelay ?? preDelay) / 1000));
+            delay.delayTime.setTargetAtTime(pd, t, 0.01);
+            lp.frequency.setTargetAtTime(hz, t, 0.01);
+            hp.frequency.setTargetAtTime(lc, t, 0.01);
+            wet.gain.setTargetAtTime(Math.sin(theta) * 0.8, t, 0.01);
+        };
+        update({});
+
+        const handle = {
+            ctx,
+            startedAt: ctx.currentTime,
+            duration: buffer.duration || buffer.length / buffer.sampleRate,
+            update,
+            setBuffer: (newBuffer) => {
+                if (!newBuffer || !this.audioCtx) return;
+                try {
+                    // Disconnect and rebuild the convolver to avoid Blink InvalidStateError on re-assignment
+                    if (convolver) {
+                        try { delay.disconnect(convolver); } catch (e) { /* not connected */ }
+                        try { convolver.disconnect(); } catch (e) { /* not connected */ }
+                    }
+                    convolver = this.audioCtx.createConvolver();
+                    convolver.normalize = true;
+                    convolver.buffer = toCtxBuffer(newBuffer);
+                    delay.connect(convolver);
+                    convolver.connect(lp);
+                } catch (e) {
+                    console.warn('[LiveAudition] Convolver swap handled:', e);
+                }
+            },
+            stop: () => {
+                try { this.masterSumNode.disconnect(send); } catch (e) { /* noop */ }
+                [send, delay, convolver, lp, hp, wet, out].forEach((n) => {
+                    try { n && n.disconnect(); } catch (e) { /* noop */ }
+                });
+            },
+        };
+        return handle;
+    }
+
+    /**
      * Auto-initializing Getter for Master Analyser Node
      */
     get analyser() {
@@ -399,6 +514,22 @@ export class SynthEngine {
             voice.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
             this._applyVoiceEq(voice);
         }
+        // Module 05 Drawer filter: base cutoff / Q that the CV detune modulates around
+        if (voice.filterNode && this.audioCtx) {
+            const now = this.audioCtx.currentTime;
+            const isEnabled = track?.mappingModules?.filter?.enabled !== false;
+            const drawerCutoff = track?.mappingModules?.filter?.cutoff ?? 2500;
+            voice.drawerCutoff = Math.max(20, Math.min(20000, Number(drawerCutoff) || 2500));
+            voice.filterEnabled = isEnabled;
+            if (isEnabled) {
+                voice.filterNode.type = track?.mappingModules?.filter?.mode || 'lowpass';
+                voice.filterNode.frequency.setValueAtTime(voice.drawerCutoff, now);
+                voice.filterNode.Q.setValueAtTime(Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5), now);
+            } else {
+                voice.filterNode.frequency.setValueAtTime(20000, now);
+                voice.filterNode.Q.setValueAtTime(0.7, now);
+            }
+        }
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
@@ -427,9 +558,16 @@ export class SynthEngine {
         const ctx = this.audioCtx;
 
         const filterNode = ctx.createBiquadFilter();
-        filterNode.type = 'lowpass';
-        filterNode.frequency.value = 20000;
-        filterNode.Q.value = 0.0001; // Q is in dB for lowpass: ~flat passband
+        filterNode.type = track?.mappingModules?.filter?.mode || 'lowpass';
+        // Anchored to the Module 05 Drawer cutoff (never parked at 20 kHz) so CV sweeps are audible
+        const filterEnabled = track?.mappingModules?.filter?.enabled !== false;
+        if (filterEnabled) {
+            filterNode.frequency.value = Math.max(20, Math.min(20000, Number(track?.mappingModules?.filter?.cutoff ?? 2500) || 2500));
+            filterNode.Q.value = Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5);
+        } else {
+            filterNode.frequency.value = 20000; // transparent bypass
+            filterNode.Q.value = 0.7;
+        }
 
         const driveNode = ctx.createWaveShaper();
         driveNode.curve = null;
@@ -468,6 +606,10 @@ export class SynthEngine {
         reverbGain.gain.value = 0;
         const reverbOut = ctx.createGain();
 
+        // Dedicated kinetic VCA (rhythm gate): isolated from the mixer fader (gainNode)
+        const gateNode = ctx.createGain();
+        gateNode.gain.setValueAtTime(1.0, ctx.currentTime);
+
         const pannerNode = ctx.createStereoPanner();
         pannerNode.pan.value = 0;
 
@@ -486,7 +628,8 @@ export class SynthEngine {
         reverbIn.connect(reverbConvolver);
         reverbConvolver.connect(reverbGain);
         reverbGain.connect(reverbOut);
-        reverbOut.connect(pannerNode);
+        reverbOut.connect(gateNode);
+        gateNode.connect(pannerNode);
         pannerNode.connect(gainNode);
         gainNode.connect(this.masterSumNode);
 
@@ -509,11 +652,15 @@ export class SynthEngine {
             },
             eqTopology: 'api',
             reverbIn, reverbDry, reverbConvolver, reverbGain, reverbOut,
-            pannerNode, gainNode, analyser,
+            pannerNode, gainNode, gateNode, analyser,
             buffer: null,
             sourceNode: null,
+            modNodes: { cvSource: null, cvSources: [], attenuverters: {}, bySource: {}, polarity: {}, signature: '' },
             mixer: { volume: 1.0, mute: false, solo: false }
         };
+        channelStrip.attenuverters = channelStrip.modNodes.attenuverters;
+        // Nominal track gain: reference level for full-throw VCA gating (09 RHYTHM Gate)
+        channelStrip.nominalGain = channelStrip.gainNode.gain.value || 0.8;
 
         this.trackVoices.set(trackId, channelStrip);
         if (track) this._syncVoiceFromTrack(channelStrip, track);
@@ -522,19 +669,427 @@ export class SynthEngine {
     }
 
     _stopVoiceSource(voice) {
+        this._teardownModNodes(voice);
         if (!voice.sourceNode) return;
         try { voice.sourceNode.stop(); } catch (e) {}
         try { voice.sourceNode.disconnect(); } catch (e) {}
         voice.sourceNode = null;
     }
 
+    /* === [MODULE: NATIVE CV MODULATION] START === */
+
+    /**
+     * Renders a looping 1-channel normalised control-voltage buffer for a semantic vector.
+     * @param {AudioContext} audioCtx
+     * @param {number} duration loop length in seconds
+     * @param {string} vectorId semantic vector id
+     * @param {string} [dataType] owning dataset id (reserved for dataset-specific shaping)
+     * @param {number} [cycles] sine cycles per loop for the default / LFO shape
+     */
+    _buildCvBuffer(audioCtx, duration, vectorId, dataType, cycles = 1) {
+        const sr = audioCtx.sampleRate;
+        const length = Math.max(1, Math.floor(sr * duration));
+        const buffer = audioCtx.createBuffer(1, length, sr);
+        const data = buffer.getChannelData(0);
+        const TWO_PI = Math.PI * 2;
+
+        if (vectorId === 'pulse-profile') {
+            // 8th-note pulse train synced to the loop tempo (32 steps over a 4-bar phrase)
+            const eighthSec = (this.barDuration || 2) / 8;
+            const steps = Math.max(1, Math.round(duration / eighthSec));
+            const period = length / steps;
+            const half = period / 2;                       // 50% duty cycle
+            const slew = Math.max(1, sr * 0.004);          // 4 ms linear anti-click slew on both edges
+            const tau = Math.max(1, sr * 0.06);            // exponential attack/decay body of each pulse
+            for (let i = 0; i < length; i++) {
+                const pos = i % period;
+                if (pos >= half) { data[i] = 0; continue; }
+                const env = 0.45 + 0.55 * Math.exp(-pos / tau);
+                const edge = Math.min(1, pos / slew, (half - pos) / slew);
+                data[i] = env * Math.max(0, edge);
+            }
+        } else if (vectorId === 'beam-sweep' || vectorId === 'slope' || vectorId === 'ingress-slope') {
+            for (let i = 0; i < length; i++) data[i] = -1 + 2 * (i / length);
+        } else if (vectorId === 'flux-dip') {
+            for (let i = 0; i < length; i++) {
+                const x = (i / length) * 2 - 1;
+                data[i] = 0.1 + 0.9 * x * x; // 1.0 -> 0.1 -> 1.0
+            }
+        } else if (vectorId === 'strain-amp') {
+            const f0 = 1;
+            const f1 = 12;
+            for (let i = 0; i < length; i++) {
+                const x = i / length;
+                data[i] = Math.sin(TWO_PI * (f0 * x + 0.5 * (f1 - f0) * x * x)) * (0.3 + 0.7 * x);
+            }
+        } else if (vectorId === 'lfo-triangle' || vectorId === 'lfo-saw' || vectorId === 'lfo-square') {
+            const n = Math.max(1, Math.round(cycles));
+            for (let i = 0; i < length; i++) {
+                const ph = (n * i / length) % 1;
+                if (vectorId === 'lfo-saw') data[i] = 2 * ph - 1;
+                else if (vectorId === 'lfo-square') data[i] = ph < 0.5 ? 1 : -1;
+                else data[i] = ph < 0.5 ? (4 * ph - 1) : (3 - 4 * ph);
+            }
+        } else if (vectorId === 'lfo-sh' || vectorId === 'lfo-noise' || vectorId === 'lfo-chaos') {
+            // Deterministic PRNG so the loop is identical on every voice restart
+            let seed = 0x9e3779b9;
+            const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+            const n = Math.max(1, Math.round(cycles));
+            if (vectorId === 'lfo-noise') {
+                for (let i = 0; i < length; i++) data[i] = rnd() * 2 - 1;
+            } else {
+                const stepLen = Math.max(1, Math.floor(length / (n * (vectorId === 'lfo-chaos' ? 8 : 1))));
+                let x = 0.37;
+                let held = 0;
+                for (let i = 0; i < length; i++) {
+                    if (i % stepLen === 0) {
+                        if (vectorId === 'lfo-chaos') { x = 3.9 * x * (1 - x); held = x * 2 - 1; } else held = rnd() * 2 - 1;
+                    }
+                    data[i] = held;
+                }
+            }
+        } else if (vectorId === 'macro-up' || vectorId === 'macro-down' || vectorId === 'macro-tri') {
+            const n = Math.max(1, Math.round(cycles));
+            for (let i = 0; i < length; i++) {
+                const ph = (n * i / length) % 1;
+                if (vectorId === 'macro-up') data[i] = ph;
+                else if (vectorId === 'macro-down') data[i] = 1 - ph;
+                else data[i] = ph < 0.5 ? ph * 2 : 2 - ph * 2;
+            }
+        } else {
+            const n = Math.max(1, Math.round(cycles));
+            for (let i = 0; i < length; i++) data[i] = Math.sin(TWO_PI * n * (i / length));
+        }
+        return buffer;
+    }
+
+    /** Destination -> live AudioParam + attenuverter scale (Hz / Q / pan) for node-backed targets. */
+    _modDestInfo(voice, dest) {
+        const d = String(dest || '');
+        if (!voice) return null;
+        if (d.includes('FLT Cutoff')) return { param: voice.filterNode.detune, scale: 3600, type: 'filter-detune' };
+        if (d.includes('FLT Reso')) return { param: voice.filterNode.Q, scale: 8.0, type: 'filter-q' };
+        if (d.includes('PAN')) return { param: voice.pannerNode.pan, scale: 0.95, type: 'pan' };
+        if (d.includes('RHYTHM') || d.includes('DENSITY') || d.includes('Gate')) return { param: voice.gateNode.gain, scale: 1, type: 'gate' };
+        if (/RVB|REVERB/i.test(d)) {
+            // Wet reverb send gain (swelling bloom)
+            const reverbParam = voice.reverbGain?.gain || voice.wetGain?.gain;
+            if (reverbParam) return { param: reverbParam, type: 'reverb-wet', scale: 1.0 };
+        }
+        if (/\bEQ\b|FORMANT/i.test(d)) {
+            // Mid EQ band gain (dB): vocal presence sweep
+            const midParam = voice.eqMid?.gain || voice.eqNodes?.mid?.gain || voice.eqNodes?.[2]?.gain;
+            if (midParam) return { param: midParam, type: 'eq-gain', scale: 12.0 };
+        }
+        return null;
+    }
+
+    /** Resolves a track object (store first, then the engine's active list) from a voice trackId. */
+    _getModTrack(trackId) {
+        const same = (t) => t && String(t.id) === String(trackId);
+        let tr = null;
+        try { tr = (useAppStore.getState().tracks || []).find(same); } catch (e) { tr = null; }
+        return tr || (this.activeTracks || []).find(same) || null;
+    }
+
+    /** Slew (ms) from the Telemetry source (shared by all sources unless they define their own) -> smoothing tau (s). */
+    _modSlewTau(trackId, sourceId) {
+        const m = this._getModTrack(trackId)?.modulationMatrix;
+        const pick = (v) => (v !== undefined && v !== null && Number.isFinite(Number(v)) ? Number(v) : null);
+        const slewMs = pick(m?.[sourceId]?.slew) ?? pick(m?.telemetry?.slew) ?? 15;
+        return Math.max(0.002, slewMs / 1000);
+    }
+
+    /** Builds the looping CV buffer for any of the four sources from its matrix config. */
+    _buildSourceCvBuffer(sourceId, src, track, duration) {
+        const ctx = this.audioCtx;
+        if (sourceId === 'telemetry') {
+            return this._buildCvBuffer(ctx, duration, (src && src.vectorId) || 'pulse-profile', track ? track.dataType : 'pulsar-vela');
+        }
+        if (sourceId === 'macro') {
+            const m = /^(\d+)/.exec(String((src && src.cycle) || '4 bars'));
+            const bars = m ? Math.max(1, Number(m[1])) : 4;
+            const cycles = Math.max(1, Math.round(duration / ((this.barDuration || 2) * bars)));
+            const shape = String((src && src.shape) || 'Ramp Up');
+            const id = /down/i.test(shape) ? 'macro-down' : (/tri|swell/i.test(shape) ? 'macro-tri' : 'macro-up');
+            return this._buildCvBuffer(ctx, duration, id, track ? track.dataType : null, cycles);
+        }
+        const wave = String((src && src.waveform) || 'Sine').toLowerCase();
+        let id = 'lfo-sine';
+        if (wave.includes('tri')) id = 'lfo-triangle';
+        else if (wave.includes('saw')) id = 'lfo-saw';
+        else if (wave.includes('sq')) id = 'lfo-square';
+        else if (wave.includes('s&h') || wave.includes('random')) id = 'lfo-sh';
+        else if (wave.includes('noise')) id = 'lfo-noise';
+        else if (wave.includes('chaos')) id = 'lfo-chaos';
+        const rate = (src && src.rate) || (sourceId === 'lfo2' ? '1/4 bar' : '1 bar');
+        return this._buildCvBuffer(ctx, duration, id, track ? track.dataType : null, this._lfoCycles(rate, duration));
+    }
+
+    _lfoCycles(rate, duration) {
+        const m = /^(\d+)(?:\/(\d+))?/.exec(String(rate || '1 bar'));
+        const frac = m ? Number(m[1]) / (m[2] ? Number(m[2]) : 1) : 1;
+        const barSec = this.barDuration || 2;
+        return Math.max(1, Math.round(duration / (barSec * (frac || 1))));
+    }
+
+    _modSignature(matrix) {
+        if (!matrix) return '';
+        const pick = (src) => (src ? (src.targets || [])
+            .filter((t) => t && /FLT Cutoff|FLT Reso|PAN|RHYTHM|DENSITY|Gate|RVB|REVERB|\bEQ\b|FORMANT/i.test(String(t.dest)))
+            .map((t) => t.dest).join(',') : '');
+        const tel = matrix.telemetry || {};
+        const l1 = matrix.lfo1 || {};
+        const l2 = matrix.lfo2 || {};
+        const mc = matrix.macro || {};
+        return [tel.vectorId, tel.polarity, pick(tel), l1.rate, l1.polarity, pick(l1),
+            l1.waveform, l2.rate, l2.waveform, l2.polarity, pick(l2), mc.cycle, mc.shape, mc.polarity, pick(mc)].join('|');
+    }
+
+    _teardownModNodes(voice) {
+        const mod = voice && voice.modNodes;
+        if (!mod) return;
+        (mod.cvSources || []).forEach((src) => {
+            try { src.stop(); } catch (e) {}
+            try { src.disconnect(); } catch (e) {}
+        });
+        Object.values(mod.bySource || {}).forEach((group) => {
+            Object.values(group).forEach((g) => { try { g.disconnect(); } catch (e) {} });
+        });
+        voice.modNodes = { cvSource: null, cvSources: [], attenuverters: {}, bySource: {}, polarity: {}, signature: '' };
+        voice.attenuverters = voice.modNodes.attenuverters;
+        if (voice.filterNode && this.audioCtx) {
+            try {
+                voice.filterNode.frequency.cancelScheduledValues(0);
+                voice.filterNode.frequency.setValueAtTime(voice.filterEnabled === false ? 20000 : (voice.drawerCutoff || 2500), this.audioCtx.currentTime);
+            } catch (e) {}
+        }
+    }
+
+    /**
+     * Builds CV source -> attenuverter GainNode -> destination AudioParam for one voice.
+     * Telemetry uses the active semantic vector; LFO 1 uses a sine at its metric rate.
+     */
+    _startVoiceMod(voice, track, startTime, seek) {
+        this._teardownModNodes(voice);
+        const matrix = track && track.modulationMatrix;
+        if (!matrix || !this.audioCtx) return;
+        const duration = (voice.buffer && voice.buffer.duration) || this.phraseDurationSec || 2;
+        const mod = voice.modNodes;
+        mod.signature = this._modSignature(matrix);
+
+        const hasFltCutoff = ['telemetry', 'lfo1', 'lfo2', 'macro'].some((id) =>
+            matrix[id] && Array.isArray(matrix[id].targets) &&
+            matrix[id].targets.some((t) => t && !t.muted && String(t.dest).includes('FLT Cutoff'))
+        );
+        if (hasFltCutoff && voice.filterNode) {
+            // Anchor the base cutoff to the track's Module 05 Drawer setting; CV only detunes around it
+            const fm = track.mappingModules?.filter;
+            voice.drawerCutoff = Math.max(20, Math.min(20000, Number(fm?.cutoff ?? 2500) || 2500));
+            voice.filterNode.frequency.cancelScheduledValues(this.audioCtx.currentTime);
+            voice.filterEnabled = fm?.enabled !== false;
+            voice.filterNode.frequency.setValueAtTime(voice.filterEnabled ? voice.drawerCutoff : 20000, this.audioCtx.currentTime);
+        }
+
+        const activeSources = ['telemetry', 'lfo1', 'lfo2', 'macro'];
+        if (!mod.cvBySource) mod.cvBySource = {};
+        activeSources.forEach((sourceId) => {
+            const src = matrix[sourceId];
+            if (!src || !Array.isArray(src.targets)) return;
+            const live = src.targets.filter((t) => t && this._modDestInfo(voice, t.dest));
+            if (live.length === 0) return;
+
+            const cvBuf = this._buildSourceCvBuffer(sourceId, src, track, duration);
+            const cvSource = this.audioCtx.createBufferSource();
+            cvSource.buffer = cvBuf;
+            cvSource.loop = true;
+
+            const polarity = src.polarity === 'invert' ? -1 : 1;
+            mod.polarity[sourceId] = polarity;
+            mod.bySource[sourceId] = {};
+            live.forEach((t) => {
+                const info = this._modDestInfo(voice, t.dest);
+                const att = this.audioCtx.createGain();
+                att.gain.value = (t.muted || !this._isAmalgamationEnabled()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
+                cvSource.connect(att);
+                att.connect(info.param);
+                mod.bySource[sourceId][t.dest] = att;
+                if (!mod.attenuverters[t.dest]) mod.attenuverters[t.dest] = att;
+            });
+
+            cvSource.start(startTime, duration ? seek % duration : 0);
+            mod.cvSources.push(cvSource);
+            mod.cvBySource[sourceId] = cvSource;
+            if (!mod.cvSource) mod.cvSource = cvSource;
+        });
+
+        // Apply baseline + throw maths (gate / cutoff / reverb / eq) identically to the live-depth path
+        activeSources.forEach((sourceId) => {
+            const src = matrix[sourceId];
+            if (!src || !Array.isArray(src.targets) || !mod.bySource[sourceId]) return;
+            src.targets.forEach((t) => {
+                const info = t && this._modDestInfo(voice, t.dest);
+                if (info && mod.bySource[sourceId][t.dest]) {
+                    this.updateLiveModDepth(voice.trackId, t.dest, t.muted ? 0 : (Number(t.depth) || 0), sourceId);
+                }
+            });
+        });
+    }
+
+    /**
+     * Click-free live depth update (-100..100) of one attenuverter.
+     * @param {string} [sourceId] 'telemetry' | 'lfo1'; omitted -> first attenuverter bound to destKey
+     */
+    _isAmalgamationEnabled() {
+        if (typeof this._amalgOverride === 'boolean') return this._amalgOverride;
+        return useAppStore.getState().amalgamationEnabled !== false;
+    }
+
+    /**
+     * Master A/B bypass for all kinetic CV modulation (Amalgamation Lab).
+     * Refreshes every live attenuverter: enabled -> stored depth, bypassed -> depth 0.
+     */
+    setAmalgamationMasterBypass(enabled) {
+        if (!this.audioCtx) return false;
+        const on = enabled !== false;
+        this._amalgOverride = on;
+        try {
+            const tracks = useAppStore.getState().tracks || [];
+            this.trackVoices.forEach((voice) => {
+                const track = tracks.find((t) => String(t.id) === String(voice.trackId));
+                const matrix = track && track.modulationMatrix;
+                if (!matrix) return;
+                ['telemetry', 'lfo1', 'lfo2', 'macro'].forEach((sourceId) => {
+                    const src = matrix[sourceId];
+                    if (!src || !Array.isArray(src.targets)) return;
+                    src.targets.forEach((t) => {
+                        if (!t || !this._modDestInfo(voice, t.dest)) return;
+                        this.updateLiveModDepth(voice.trackId, t.dest, t.muted ? 0 : (Number(t.depth) || 0), sourceId);
+                    });
+                });
+            });
+        } finally {
+            this._amalgOverride = undefined;
+        }
+        return true;
+    }
+
+    updateLiveModDepth(trackId, destKey, depth, sourceId = 'telemetry') {
+        if (!this.audioCtx) return false;
+        const voice = this.trackVoices.get(trackId) || this.trackVoices.get(Number(trackId)) || this.trackVoices.get(String(trackId));
+        if (!voice) return false;
+        const info = this._modDestInfo(voice, destKey);
+        if (!info) return false;
+
+        const now = this.audioCtx.currentTime;
+        const amalgEnabled = this._isAmalgamationEnabled();
+        const depthNum = amalgEnabled ? (Number(depth) || 0) : 0;
+
+
+        if (!voice.modNodes) voice.modNodes = { cvSource: null, cvSources: [], attenuverters: {}, bySource: {}, polarity: {}, signature: '' };
+        const mod = voice.modNodes;
+        if (!mod.bySource) mod.bySource = {};
+        if (!mod.cvBySource) mod.cvBySource = {};
+        if (!mod.polarity) mod.polarity = {};
+        if (!mod.attenuverters) mod.attenuverters = {};
+        if (!mod.bySource[sourceId]) mod.bySource[sourceId] = {};
+
+        let attNode = mod.bySource[sourceId][destKey];
+        if (!attNode) {
+            // Hot-plug: spawn the CV source (if missing) and a new attenuverter on the fly
+            let cvSource = mod.cvBySource[sourceId];
+            if (!cvSource) {
+                const duration = (voice.buffer && voice.buffer.duration) || this.phraseDurationSec || 4;
+                const trk = this._getModTrack(voice.trackId);
+                const cvBuf = this._buildSourceCvBuffer(sourceId, trk?.modulationMatrix?.[sourceId], trk, duration);
+                cvSource = this.audioCtx.createBufferSource();
+                cvSource.buffer = cvBuf;
+                cvSource.loop = true;
+                cvSource.start(now);
+                mod.cvBySource[sourceId] = cvSource;
+                mod.cvSources.push(cvSource);
+                if (!mod.cvSource) mod.cvSource = cvSource;
+            }
+            attNode = this.audioCtx.createGain();
+            attNode.gain.setValueAtTime(0, now);
+            cvSource.connect(attNode);
+            attNode.connect(info.param);
+            mod.bySource[sourceId][destKey] = attNode;
+            if (!mod.attenuverters[destKey]) mod.attenuverters[destKey] = attNode;
+            if (!voice.attenuverters) voice.attenuverters = mod.attenuverters;
+        }
+
+        const polarity = mod.polarity[sourceId] || 1;
+        const depthEff = polarity * depthNum;
+        const stop = (p) => p.cancelScheduledValues(now);
+        // Slew (ms) from the Lab -> smoothing time constant for every depth transition
+        const tau = this._modSlewTau(voice.trackId, sourceId);
+
+        // 0. REVERB WET BLOOM / EQ MID PRESENCE
+        if (info.type === 'reverb-wet') {
+            const targetGain = Math.max(0, Math.min(1.0, depthEff / 100));
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(targetGain, now, tau);
+            return true;
+        }
+        if (info.type === 'eq-gain') {
+            // Sweeps mid presence by up to +/- 12 dB
+            const targetDb = (depthEff / 100) * 12.0;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(targetDb, now, tau);
+            return true;
+        }
+
+        // 1. RHYTHM GATE (VCA stutter / chop): full-throw between nominal volume and silence
+        if (info.type === 'gate') {
+            // Dedicated gate VCA (voice.gateNode): the mixer fader (gainNode) is never touched here
+            stop(voice.gateNode.gain);
+            stop(attNode.gain);
+            if (Math.abs(depthNum) > 2) {
+                if (depthEff > 0) {
+                    // Baseline drops toward an audible 30% groove floor; each CV pulse spikes back open to 100%
+                    const baseline = Math.max(0.3, 1 - (depthEff / 100));
+                    voice.gateNode.gain.setTargetAtTime(baseline, now, tau);
+                    attNode.gain.setTargetAtTime((depthEff / 100) * (1 - baseline), now, tau);
+                } else {
+                    // Ducking: baseline at unity; each CV pulse ducks gain downward
+                    voice.gateNode.gain.setTargetAtTime(1.0, now, tau);
+                    attNode.gain.setTargetAtTime((depthEff / 100) * 0.9, now, tau);
+                }
+            } else {
+                // Neutral pass-through
+                voice.gateNode.gain.setTargetAtTime(1.0, now, tau);
+                attNode.gain.setTargetAtTime(0, now, tau);
+            }
+            return true;
+        }
+
+        // 2. FILTER CUTOFF: base frequency stays at the Drawer cutoff; CV detunes it smoothly (+/-3600 cents)
+        if (info.type === 'filter-detune') {
+            // Clamp negative throw to -2400 cents so the filter stays in the audible musical range
+            const detuneScale = depthEff < 0 ? 2400 : info.scale;
+            const targetDetuneCents = (depthEff / 100) * detuneScale;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(targetDetuneCents, now, tau);
+            return true;
+        }
+
+        // 3. PAN & RESONANCE
+        const targetGain = (depthEff / 100) * info.scale;
+        attNode.gain.cancelScheduledValues(now);
+        attNode.gain.setTargetAtTime(targetGain, now, tau);
+        return true;
+    }
+
+    /* === [MODULE: NATIVE CV MODULATION] END === */
+
     _disposeVoice(voice) {
         this._stopVoiceSource(voice);
         [
             voice.filterNode, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
-            voice.pannerNode, voice.gainNode, voice.analyser
-        ].forEach((n) => { try { n.disconnect(); } catch (e) {} });
+            voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
+        ].filter(Boolean).forEach((n) => { try { n.disconnect(); } catch (e) {} });
     }
 
     /** Pushes volume / pan / mute / solo of the given tracks onto their strips (no buffer regeneration). */
@@ -579,12 +1134,28 @@ export class SynthEngine {
         }
 
         if (moduleName === 'filter') {
+            if (paramKey === 'mode') {
+                const mode = String(val).toLowerCase();
+                if (!['lowpass', 'bandpass', 'highpass'].includes(mode)) return false;
+                voice.filterNode.type = mode;
+                return true;
+            }
+            if (paramKey === 'enabled') {
+                const on = val !== false && val !== 'false' && val !== 0;
+                voice.filterEnabled = on;
+                voice.filterNode.frequency.setTargetAtTime(on ? (voice.drawerCutoff || 2500) : 20000, this.audioCtx.currentTime, 0.02);
+                voice.filterNode.Q.setTargetAtTime(on ? Math.max(1.2, voice.filterNode.Q.value) : 0.7, this.audioCtx.currentTime, 0.02);
+                return true;
+            }
             if (paramKey === 'cutoff') {
-                this._setParam(voice.filterNode.frequency, Math.max(20, Math.min(20000, num)));
+                voice.drawerCutoff = Math.max(20, Math.min(20000, num));
+                if (voice.filterEnabled !== false) {
+                    voice.filterNode.frequency.setTargetAtTime(voice.drawerCutoff, this.audioCtx.currentTime, 0.02);
+                }
                 return true;
             }
             if (paramKey === 'resonance') {
-                this._setParam(voice.filterNode.Q, Math.max(0.0001, num));
+                voice.filterNode.Q.setTargetAtTime(Math.max(0.5, num), this.audioCtx.currentTime, 0.02);
                 return true;
             }
             return false;
@@ -839,9 +1410,9 @@ export class SynthEngine {
         const fm = mm.filter;
         if (fm) {
             cfg.filtType = ['lowpass', 'bandpass', 'highpass'].includes(fm.mode) ? fm.mode : 'lowpass';
-            cfg.filtCutoff = Number(fm.cutoff ?? 2500);
+            cfg.filtCutoff = 20000; // wide open: the drawer cutoff is applied by the live strip filter only
             cfg.filtRes = Number(fm.resonance ?? 1.5) * 10; // renderer divides by 10 -> Q
-            cfg.filtDepth = Number(fm.depth ?? 50);
+            cfg.filtDepth = 0; // offline PCM filtering bypassed: the live channel strip owns 100% of filtering
         }
 
         // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
@@ -890,13 +1461,16 @@ export class SynthEngine {
             cfg.reverbMode = rm.mode || 'freeverb';
             cfg.reverbPreset = rm.preset || 'station';
             cfg.reverbDecay = Number(rm.decay) || 2.0;
-            cfg.reverbDamp = Number(rm.damping || rm.damp) || 6000;
+            const rmDamp = Number(rm.damping || rm.damp);
+            cfg.reverbDamp = rmDamp > 100 ? Math.max(1000, Math.min(20000, rmDamp)) : 6000;
             cfg.reverbWet = Math.max(0, Math.min(100, Number(rm.mix ?? 30))) / 100;
             cfg.irPreDelay = Number(rm.preDelay) || 0;
             // Per-track IR assignment (resolved against the IREngine buffer cache at render time)
             cfg.irId = track.mappingModules?.reverb?.irId || 'deep_space';
             cfg.irDamp = Number(rm.irDamp) || 20000;
             cfg.irReverse = Boolean(rm.irReverse);
+            cfg.reverbSize = Number(rm.size ?? 35);
+            cfg.reverbLowCut = Number(rm.lowCut ?? 150);
         }
 
         // Unified flag resolution (Master Bypass RAW == every module manually OFF). Per-module state in
@@ -1098,6 +1672,8 @@ export class SynthEngine {
             st.reverbState.irId = config.irId || 'deep_space';
             st.reverbState.irDamp = config.irDamp || 20000;
             st.reverbState.irReverse = Boolean(config.irReverse);
+            st.reverbState.size = Number.isFinite(Number(config.reverbSize)) ? Number(config.reverbSize) : 35;
+            st.reverbState.lowCut = Number.isFinite(Number(config.reverbLowCut)) ? Number(config.reverbLowCut) : 150;
         }
 
         const telemetryData = st.telemetryData;
@@ -1134,6 +1710,7 @@ export class SynthEngine {
         const vSmoothTau = Math.max(0.0001, (((isVelMapped ? (config ? config.velSmooth : 0) : 0)) / 1000) * 0.5);
         const vSmoothCoeff = 1 - Math.exp(-1 / (44100 * vSmoothTau));
 
+        const OFFLINE_FILTER_BYPASS = true;
         const isFiltMapped = (config ? config.mapFilter : false);
         const targetFDepth = isFiltMapped ? (config ? config.filtDepth : 100) / 100 : 0;
         const targetFCutoff = isFiltMapped ? (config ? config.filtCutoff : 200) : 20000;
@@ -1229,7 +1806,8 @@ export class SynthEngine {
 
         let svfS1 = 0, svfS2 = 0;
         function applySVF(inSample, cutoffHz) {
-            if (!isFiltMapped) return inSample;
+            // Offline lowpass bypassed: PCM keeps full harmonic bandwidth up to Nyquist; the live strip filter sweeps it
+            if (OFFLINE_FILTER_BYPASS || !isFiltMapped) return inSample;
             const g = Math.tan(Math.PI * Math.min(0.48, Math.max(0.001, cutoffHz / 44100)));
             const k = 1.0 / fResQ;
             const a1 = 1.0 / (1.0 + g * (g + k));
@@ -1370,7 +1948,11 @@ export class SynthEngine {
                 p1 += (processFreq(tonicLow + (rawEnv * 120 * dspState.pitchDepth * octMultiplier), s1) / 44100) * Math.PI * 2;
                 p2 += (processFreq(tonicMid + (rawEnv * 450 * dspState.pitchDepth * octMultiplier), s2) / 44100) * Math.PI * 2;
                 
-                const toneBed = ((seededRandom() * 2 - 1) * 0.2) + (Math.sin(p1) * 0.4) + (Math.sin(p2) * 0.15); 
+                // Band-limited saw-style overtones (harmonics 2..12, 1/n falloff) give the filter real spectrum to carve
+                let overtones = 0;
+                for (let n = 2; n <= 12; n++) overtones += Math.sin(p1 * n) / n;
+                overtones += Math.sin(p2 * 2) * 0.1 + Math.sin(p2 * 3) * 0.06;
+                const toneBed = ((seededRandom() * 2 - 1) * 0.2) + (Math.sin(p1) * 0.4) + (Math.sin(p2) * 0.15) + (overtones * 0.35 * (0.4 + 0.6 * baseEnv));
                 const amp = toneBed * rawEnv * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
@@ -2027,7 +2609,13 @@ export class SynthEngine {
                         st.reverbState.irPreDelay,
                         1.0,
                         st.reverbState.irId || 'deep_space',
-                        { damp: st.reverbState.irDamp, reverse: st.reverbState.irReverse }
+                        {
+                            damp: st.reverbState.irDamp,
+                            reverse: st.reverbState.irReverse,
+                            decay: st.reverbState.decaySec,
+                            size: st.reverbState.size,
+                            lowCut: st.reverbState.lowCut,
+                        }
                     );
                     let pDry = 0, pWet = 0;
                     for (let i = 0; i < n; i++) {
@@ -2047,7 +2635,8 @@ export class SynthEngine {
                         bufL, bufR, st.audioDataSize,
                         st.reverbState.enable, st.reverbState.decaySec,
                         st.reverbState.dampHz, st.reverbState.wetRatio,
-                        st.reverbState.preset
+                        st.reverbState.preset,
+                        computeAcousticSizeScale(st.reverbState.size ?? 35)
                     );
                 }
             });
@@ -2217,10 +2806,72 @@ export class SynthEngine {
 
     setMasterVolume(valPercent) {
         this.masterVolVal = valPercent / 100;
-        if (this.masterGainNode && this.audioCtx) {
+        if (this.masterGainNode && this.audioCtx && !this._scrubbing) {
             this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
         }
     }
+
+    /* === [MODULE: SILENT TRANSPORT SCRUB] START === */
+
+    /** Click-free 12ms fade-out of the master gain while the user drags the playhead. */
+    beginScrub() {
+        if (!this.audioCtx || !this.masterGainNode || this._scrubbing) return;
+        const FADE = 0.012;
+        const now = this.audioCtx.currentTime;
+        const g = this.masterGainNode.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(0, now + FADE);
+        this._scrubbing = true;
+        this._scrubFadeAt = now + FADE;
+    }
+
+    /**
+     * Re-anchors every looping source at offsetSec once the fade-out has completed, then fades the
+     * master gain back up over 12ms. When stopped, the offset is remembered for the next start().
+     */
+    commitSeek(offsetSec) {
+        const phrase = this.phraseDurationSec || this.barDuration * (this.totalBars || 1) || 4;
+        const offset = Number.isFinite(offsetSec) ? ((offsetSec % phrase) + phrase) % phrase : 0;
+        this._pendingSeekSec = offset;
+
+        if (!this.audioCtx || !this.masterGainNode) {
+            this._scrubbing = false;
+            return;
+        }
+
+        const FADE = 0.012;
+        const now = this.audioCtx.currentTime;
+        const t0 = Math.max(now, this._scrubFadeAt || 0); // silent point
+        const g = this.masterGainNode.gain;
+
+        if (this.isPlaying) {
+            for (const voice of this.trackVoices.values()) {
+                const old = voice.sourceNode;
+                if (!old) continue;
+                try { old.stop(t0); } catch (e) {}
+                if (!voice.buffer) { voice.sourceNode = null; continue; }
+                const src = this.audioCtx.createBufferSource();
+                src.buffer = voice.buffer;
+                src.loop = true;
+                src.connect(voice.inputNode);
+                const bufDur = voice.buffer.duration || phrase;
+                src.start(t0, offset % bufDur);
+                voice.sourceNode = src;
+                const trk = (this.activeTracks || []).find((t) => t.id === voice.trackId);
+                if (trk) this._startVoiceMod(voice, trk, t0, offset);
+            }
+            this.playStartTime = t0 - offset;
+            this._pendingSeekSec = 0; // applied immediately while playing
+        }
+
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(this._scrubbing ? 0 : g.value, t0);
+        g.linearRampToValueAtTime(this.masterVolVal, t0 + FADE);
+        this._scrubbing = false;
+    }
+
+    /* === [MODULE: SILENT TRANSPORT SCRUB] END === */
 
     /* === [MODULE: MULTI-VOICE SYNCHRONIZED PLAYBACK] START === */
 
@@ -2260,7 +2911,19 @@ export class SynthEngine {
             const running = [...this.trackVoices.values()].filter((v) => v.sourceNode);
             const sameSet = running.length === playable.length
                 && playable.every((v) => v.sourceNode && v.sourceNode.buffer === v.buffer);
-            if (sameSet) return;
+            if (sameSet) {
+                // Rebuild CV routing only when its structure (vector / destinations) changed
+                const nowT = this.audioCtx.currentTime + 0.01;
+                list.forEach((t) => {
+                    const v = this.trackVoices.get(t.id);
+                    if (!v || !v.sourceNode || !v.modNodes) return;
+                    if (v.modNodes.signature === this._modSignature(t.modulationMatrix)) return;
+                    const phrase = v.buffer.duration || this.phraseDurationSec || 1;
+                    const pos = Math.max(0, nowT - this.playStartTime) % phrase;
+                    this._startVoiceMod(v, t, nowT, pos);
+                });
+                return;
+            }
         }
 
         this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
@@ -2276,12 +2939,16 @@ export class SynthEngine {
             sourceNode.buffer = voice.buffer;
             sourceNode.loop = true;
             sourceNode.connect(voice.inputNode);
-            sourceNode.start(startTime);
+            const seek = this._pendingSeekSec || 0;
+            sourceNode.start(startTime, voice.buffer.duration ? seek % voice.buffer.duration : 0);
             voice.sourceNode = sourceNode;
+            const trk = list.find((t) => t.id === voice.trackId);
+            if (trk) this._startVoiceMod(voice, trk, startTime, seek);
         });
 
         this.activeAudioBuffer = playable.length > 0 ? playable[0].buffer : null;
-        this.playStartTime = startTime;
+        this.playStartTime = startTime - (this._pendingSeekSec || 0);
+        this._pendingSeekSec = 0; // one-shot: later re-triggers restart from the loop head as before
         // Transport flag stays true even if every track is muted/empty, so unmuting re-triggers voices
         this.isPlaying = true;
     }

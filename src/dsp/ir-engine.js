@@ -1,6 +1,7 @@
 import { CONV_PRESETS } from '../constants/reverbPresets.js';
 
 import { saveCustomIR, getCustomIR } from '../store/customIrDb.js';
+import { computeAcousticSizeScale } from '../store/useAppStore.js';
 
 const FACTORY_DAMP_HZ = 3000;
 const DEFAULT_IR_ID = 'deep_space';
@@ -29,10 +30,22 @@ export function describeIr(irId, fallbackName) {
     return { icon: '📁', name: fallbackName || 'Custom IR' };
 }
 
-/** Normalizes acoustic-shaping params: { damp (Hz high-cut, 20000 = open), reverse (bool) }. */
+const MAX_SHAPED_CACHE = 24; // LRU cap for shaped IR variants (fader drags would otherwise flood memory)
+const MAX_SHAPED_SEC = 12;
+
+/**
+ * Normalizes acoustic-shaping params:
+ *  damp (Hz high-cut, 20000 = open), reverse (bool),
+ *  decay (0.5-10 s exponential envelope; 0 = none), size (0-100 fader; null = neutral 1.0x time axis).
+ */
 export function normalizeIrShape(shape) {
     const damp = Math.max(MIN_DAMP_HZ, Math.min(MAX_DAMP_HZ, Number(shape?.damp) || MAX_DAMP_HZ));
-    return { damp, reverse: Boolean(shape?.reverse) };
+    const decayRaw = Number(shape?.decay);
+    const decay = Number.isFinite(decayRaw) && decayRaw > 0 ? Math.round(Math.max(0.5, Math.min(10, decayRaw)) * 10) / 10 : 0;
+    const sizeRaw = shape?.size;
+    const hasSize = sizeRaw !== null && sizeRaw !== undefined && Number.isFinite(Number(sizeRaw));
+    const size = hasSize ? Math.round(Math.max(0, Math.min(100, Number(sizeRaw)))) : null;
+    return { damp, reverse: Boolean(shape?.reverse), decay, size };
 }
 
 export class IREngine {
@@ -127,24 +140,48 @@ export class IREngine {
     /** Base buffer -> high-cut damped and/or reversed copy, cached per shape. */
     getShapedBuffer(irId, shape) {
         const base = this.getBuffer(irId);
-        const { damp, reverse } = normalizeIrShape(shape);
-        if (!base || (damp >= MAX_DAMP_HZ && !reverse)) return base;
-        const key = `${irId}|d${damp}|r${reverse ? 1 : 0}`;
+        const { damp, reverse, decay, size } = normalizeIrShape(shape);
+        const sizeScale = size === null ? 1 : computeAcousticSizeScale(size);
+        if (!base || (damp >= MAX_DAMP_HZ && !reverse && !decay && sizeScale === 1)) return base;
+        let key = `${irId}|d${damp}|r${reverse ? 1 : 0}`;
+        if (decay || size !== null) key += `|e${decay}|s${size === null ? 'n' : size}`;
         const hit = this.irBufferCache.get(key);
-        if (hit) return hit;
-        const out = this.audioCtx.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
-        const alpha = damp >= MAX_DAMP_HZ ? 1 : 1 - Math.exp(-2 * Math.PI * damp / base.sampleRate);
+        if (hit) {
+            if (this._shapedKeys) {
+                const at = this._shapedKeys.indexOf(key);
+                if (at >= 0) { this._shapedKeys.splice(at, 1); this._shapedKeys.push(key); }
+            }
+            return hit;
+        }
+        // SIZE: scale the time axis of the impulse (linear-interpolated resample), capped in length
+        const sr = base.sampleRate;
+        const outLen = Math.max(32, Math.min(Math.floor(base.length * sizeScale), Math.floor(sr * MAX_SHAPED_SEC)));
+        const out = this.audioCtx.createBuffer(base.numberOfChannels, outLen, sr);
+        const alpha = damp >= MAX_DAMP_HZ ? 1 : 1 - Math.exp(-2 * Math.PI * damp / sr);
         for (let c = 0; c < base.numberOfChannels; c++) {
             const src = base.getChannelData(c);
             const dst = out.getChannelData(c);
             let y = 0;
-            for (let i = 0; i < src.length; i++) {
-                y += alpha * (src[i] - y);
-                dst[i] = y;
+            for (let i = 0; i < outLen; i++) {
+                let s;
+                if (sizeScale === 1) {
+                    s = src[i] || 0;
+                } else {
+                    const p = i / sizeScale;
+                    const i0 = Math.floor(p);
+                    const f = p - i0;
+                    s = (src[i0] || 0) * (1 - f) + (src[Math.min(src.length - 1, i0 + 1)] || 0) * f;
+                }
+                y += alpha * (s - y);
+                // DECAY: exponential envelope e^(-3t / decaySec) (-26 dB at t = decaySec)
+                dst[i] = decay ? y * Math.exp((-3 * (i / sr)) / decay) : y;
             }
             if (reverse) dst.reverse();
         }
         this.irBufferCache.set(key, out);
+        if (!this._shapedKeys) this._shapedKeys = [];
+        this._shapedKeys.push(key);
+        while (this._shapedKeys.length > MAX_SHAPED_CACHE) this.irBufferCache.delete(this._shapedKeys.shift());
         return out;
     }
 
@@ -295,7 +332,14 @@ export class IREngine {
 
         source.connect(preDelayNode);
         preDelayNode.connect(convolver);
-        convolver.connect(offlineCtx.destination);
+        // LOW CUT: offline high-pass on the wet path keeps the committed low end clear
+        const lowCutHz = Math.max(20, Math.min(1000, Number(shape?.lowCut ?? 150) || 150));
+        const lowCutFilter = offlineCtx.createBiquadFilter();
+        lowCutFilter.type = 'highpass';
+        lowCutFilter.frequency.value = lowCutHz;
+
+        convolver.connect(lowCutFilter);
+        lowCutFilter.connect(offlineCtx.destination);
 
         source.start(0);
 

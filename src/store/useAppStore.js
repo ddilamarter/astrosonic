@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
 import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
+import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
+import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 
 // Safe dataset for tracks whose custom_ vault record no longer exists
 const CUSTOM_FALLBACK_DATA_TYPE = 'pulsar-vela';
@@ -14,6 +16,24 @@ const pickProvenanceMeta = (m) => {
     if (typeof m?.[k] === 'string' && m[k].trim()) out[k] = m[k];
   });
   return out;
+};
+
+const DEFAULT_LAB_RECTS = {
+  REVERB: { x: 140, y: 70, w: 740, h: 680 },
+  INGEST: { x: 220, y: 100, w: 840, h: 580 },
+  PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
+  OBSERVATORY: { x: 180, y: 80, w: 840, h: 580 },
+  MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
+};
+
+// Resolve an explicit lab key, or fall back to the top-most open lab (highest zIndex).
+const resolveLabKey = (labs, type) => {
+  if (typeof type === 'string' && labs[type]) return type;
+  let best = null;
+  Object.keys(labs).forEach((k) => {
+    if (labs[k].open && (best === null || labs[k].zIndex >= labs[best].zIndex)) best = k;
+  });
+  return best;
 };
 
 export const TRACK_PALETTE = [
@@ -69,6 +89,37 @@ export const computeMetricBar = (bpm, totalBars) => {
   };
 };
 
+// Pure scrub snap: normalized phrase ratio -> nearest 1/4 note (or 1/16 note when fineSnap) offset.
+export function computeScrubSnap(ratio, bpm, totalBars, fineSnap = false) {
+  const metric = computeMetricBar(bpm, totalBars);
+  const phraseSeconds = metric.phraseSeconds || 8;
+  const safeBpm = Number(bpm) > 0 ? Number(bpm) : 120;
+  const beatSec = 60 / safeBpm;
+  const gridSec = fineSnap ? beatSec / 4 : beatSec; // 1/16 note vs 1/4 note beat
+
+  const safeRatio = Number.isFinite(ratio) ? ratio : 0;
+  const rawSec = Math.max(0, Math.min(phraseSeconds, safeRatio * phraseSeconds));
+  let snappedSec = Math.round(rawSec / gridSec) * gridSec;
+  if (snappedSec >= phraseSeconds) snappedSec = 0; // Wrap at loop end
+
+  return {
+    snappedSec,
+    snappedRatio: snappedSec / phraseSeconds,
+    phraseSeconds,
+  };
+}
+
+// Perceptual room-size taper: fader 0..100 -> room scale multiplier.
+// First 2/3 of the throw is biased to tight rooms (0.2x -> 1.0x, linear);
+// the last 1/3 accelerates (quadratic) from 1.0x up to 2.5x.
+export function computeAcousticSizeScale(faderVal) {
+  const v = Number.isFinite(Number(faderVal)) ? Math.max(0, Math.min(100, Number(faderVal))) : 0;
+  const knee = 100 * (2 / 3);
+  if (v <= knee) return 0.2 + 0.8 * (v / knee);
+  const t = (v - knee) / (100 - knee);
+  return 1.0 + 1.5 * t * t;
+}
+
 // Derived selectors. Primitive-returning selectors are safe for useAppStore(selector).
 export const selectMetricBar = (s) => computeMetricBar(s.bpm, s.totalBars);
 export const selectPhraseSeconds = (s) => computeMetricBar(s.bpm, s.totalBars).phraseSeconds;
@@ -93,6 +144,7 @@ const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
   toneName: TRACK_PALETTE_NAMES[(toneIndex - 1) % TRACK_PALETTE.length],
   color: TRACK_PALETTE[(toneIndex - 1) % TRACK_PALETTE.length],
   dataType,
+  modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, mute: false, solo: false },
   mappingModules: {
     pitch: { enabled: true, coarse: 0, fine: 0 },
@@ -103,7 +155,7 @@ const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
     pan: { enabled: true, spread: 50 },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 },
     density: { enabled: true, rate: 4 },
-    reverb: { enabled: true, decay: 2.5, damping: 6000, mix: 35, mode: 'freeverb', preDelay: 0 }
+    reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
   },
   dataSculpting: {
     slew: { enabled: true, amount: 20 },
@@ -112,7 +164,119 @@ const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
   }
 });
 
+const MOD_SOURCE_IDS = ['telemetry', 'lfo1', 'lfo2', 'macro'];
+const deepClone = (v) => JSON.parse(JSON.stringify(v));
+
+// Deep-clones a matrix and guarantees telemetry.vectorId exists in the target dataset's vector list.
+const cloneMatrixForDataType = (matrix, dataType) => {
+  const cfg = getDatasetVectorConfig(dataType);
+  const next = deepClone(matrix || cfg.defaultMatrix);
+  MOD_SOURCE_IDS.forEach((sid) => {
+    if (!next[sid]) next[sid] = deepClone(cfg.defaultMatrix[sid]);
+    if (!Array.isArray(next[sid].targets)) next[sid].targets = [];
+  });
+  if (!cfg.vectors.some((v) => v.id === next.telemetry.vectorId)) {
+    next.telemetry.vectorId = cfg.defaultMatrix.telemetry.vectorId;
+  }
+  return next;
+};
+
+// Push every attenuverter depth of a track's matrix straight to the live audio graph (no-op when silent).
+const syncLiveModDepths = (trackId, matrix) => {
+  const synth = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
+  if (!synth || typeof synth.updateLiveModDepth !== 'function' || !matrix) return;
+  MOD_SOURCE_IDS.forEach((sid) => {
+    (matrix[sid]?.targets || []).forEach((t) => {
+      synth.updateLiveModDepth(trackId, t.dest, t.muted ? 0 : (Number(t.depth) || 0), sid);
+    });
+  });
+};
+
+const readUserGlobalPresets = () => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(GLOBAL_USER_PRESETS_KEY) : null;
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+};
+
+// Build a full track list from a preset snapshot (merged over fresh createTrack defaults).
+const buildTracksFromSnapshot = (snapTracks) => snapTracks.map((t, i) => {
+  const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || i + 1, t?.dataType || CUSTOM_FALLBACK_DATA_TYPE);
+  const mm = { ...base.mappingModules };
+  Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
+  const dataType = t?.dataType || base.dataType;
+  return {
+    ...base,
+    ...deepClone(t),
+    dataType,
+    mixer: { ...base.mixer, ...(t?.mixer || {}) },
+    mappingModules: mm,
+    dataSculpting: { ...base.dataSculpting, ...(t?.dataSculpting || {}) },
+    modulationMatrix: cloneMatrixForDataType(t?.modulationMatrix, dataType),
+  };
+});
+
 export const useAppStore = create(persist((set, get) => ({
+  // --- GLOBAL CONSOLE PRESETS (C0.6b) ---
+  globalPresetKey: DEFAULT_GLOBAL_PRESET_KEY,
+  userGlobalPresets: readUserGlobalPresets(),
+  applyGlobalPreset: (presetKey) => {
+    const user = readUserGlobalPresets();
+    const preset = FACTORY_GLOBAL_PRESETS[presetKey] || user[presetKey];
+    if (!preset || !Array.isArray(preset.tracks) || preset.tracks.length === 0) return;
+    const gt = preset.globalTransport || {};
+    const mb = preset.masterBus || {};
+    const s0 = get();
+    const known = new Set((s0.customDatasets || []).map((c) => c.id));
+    const tracks = buildTracksFromSnapshot(preset.tracks).map((t) => (
+      isCustomId(t.dataType) && !known.has(t.dataType)
+        ? { ...t, dataType: CUSTOM_FALLBACK_DATA_TYPE, modulationMatrix: cloneMatrixForDataType(t.modulationMatrix, CUSTOM_FALLBACK_DATA_TYPE) }
+        : t
+    ));
+    const selected = tracks.find((t) => t.id === s0.selectedTrackId) || tracks[0];
+    set({
+      tracks,
+      selectedTrackId: selected.id,
+      currentDataType: selected.dataType,
+      bpm: Math.max(40, Math.min(240, Number(gt.bpm) || s0.bpm)),
+      totalBars: Number(gt.totalBars) || s0.totalBars,
+      scale: gt.scale || s0.scale,
+      masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s0.masterVolume)),
+      masterLimiterMode: normalizeLimiterMode(mb.masterLimiterMode ?? s0.masterLimiterMode),
+      globalPresetKey: presetKey,
+      userGlobalPresets: user,
+    });
+    if (s0.isPlaying) tracks.forEach((t) => syncLiveModDepths(t.id, t.modulationMatrix));
+  },
+  saveGlobalUserPreset: (presetName) => {
+    const name = String(presetName || '').trim();
+    if (!name) return;
+    const s = get();
+    const key = `user-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset'}`;
+    const snapshot = {
+      name,
+      globalTransport: { bpm: s.bpm, totalBars: s.totalBars, scale: s.scale, masterVolume: s.masterVolume },
+      masterBus: { masterLimiterMode: s.masterLimiterMode },
+      tracks: deepClone(s.tracks),
+    };
+    const updated = { ...readUserGlobalPresets(), [key]: snapshot };
+    try { localStorage.setItem(GLOBAL_USER_PRESETS_KEY, JSON.stringify(updated)); } catch (e) { /* storage unavailable */ }
+    set({ userGlobalPresets: updated, globalPresetKey: key });
+  },
+
+  copyModulationMatrix: (sourceTrackId, targetTrackId) => {
+    const s = get();
+    const source = s.tracks.find((t) => String(t.id) === String(sourceTrackId));
+    const target = s.tracks.find((t) => String(t.id) === String(targetTrackId));
+    if (!source || !target || source.id === target.id) return;
+    const cloned = cloneMatrixForDataType(source.modulationMatrix, target.dataType);
+    set({ tracks: s.tracks.map((t) => (t.id === target.id ? { ...t, modulationMatrix: cloned } : t)) });
+    if (s.isPlaying) syncLiveModDepths(target.id, cloned);
+  },
+
   // --- MULTI-TRACK STATE ---
   selectedTrackId: 1,
   tracks: [createTrack(1, 1)],
@@ -122,6 +286,9 @@ export const useAppStore = create(persist((set, get) => ({
   // Global Rack Bypass (RAW / FX): volatile, never persisted (resets on reload)
   rackBypassed: false,
   toggleRackBypass: () => set((s) => ({ rackBypassed: !s.rackBypassed })),
+  // Amalgamation Lab master A/B bypass for all kinetic CV modulation: volatile, never persisted
+  amalgamationEnabled: true,
+  toggleAmalgamationEnabled: () => set((state) => ({ amalgamationEnabled: !state.amalgamationEnabled })),
   bpm: INITIAL_BOOT_STATE.bpm,
   totalBars: INITIAL_BOOT_STATE.totalBars,
   scale: INITIAL_BOOT_STATE.scale,
@@ -207,17 +374,63 @@ export const useAppStore = create(persist((set, get) => ({
   openModal: (modalType) => set({ activeModal: modalType }),
   closeModal: () => set({ activeModal: null }),
   // Non-blocking floating lab window (volatile: excluded from persistence, resets on reload)
-  floatingLab: { open: false, labType: null, isMaximized: false, rect: { x: 140, y: 70, w: 840, h: 580 } },
-  openFloatingLab: (type) => set((s) => ({ floatingLab: { ...s.floatingLab, open: true, labType: type } })),
-  toggleFloatingLab: (type) =>
-    set((s) =>
-      s.floatingLab.open && s.floatingLab.labType === type
-        ? { floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false } }
-        : { floatingLab: { ...s.floatingLab, open: true, labType: type } }
-    ),
-  closeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false } })),
-  toggleMaximizeFloatingLab: () => set((s) => ({ floatingLab: { ...s.floatingLab, isMaximized: !s.floatingLab.isMaximized } })),
-  setFloatingLabRect: (rect) => set((s) => ({ floatingLab: { ...s.floatingLab, rect: { ...s.floatingLab.rect, ...rect } } })),
+  // Multi-window: each lab type owns an independent entry; labZCounter is monotonic.
+  floatingLabs: {
+    REVERB: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.REVERB } },
+    INGEST: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.INGEST } },
+    PROVENANCE: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.PROVENANCE } },
+    OBSERVATORY: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.OBSERVATORY } },
+    MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
+  },
+  labZCounter: 50,
+  openFloatingLab: (type) => set((s) => {
+    const cur = s.floatingLabs[type];
+    if (!cur) return {};
+    const z = s.labZCounter + 1;
+    return {
+      labZCounter: z,
+      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z } },
+    };
+  }),
+  toggleFloatingLab: (type) => set((s) => {
+    const cur = s.floatingLabs[type];
+    if (!cur) return {};
+    if (cur.open) {
+      return { floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: false, isMaximized: false } } };
+    }
+    const z = s.labZCounter + 1;
+    return {
+      labZCounter: z,
+      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z } },
+    };
+  }),
+  // Without a valid type (legacy callers inside lab views), targets the top-most open lab.
+  closeFloatingLab: (type) => set((s) => {
+    const key = resolveLabKey(s.floatingLabs, type);
+    if (!key) return {};
+    return { floatingLabs: { ...s.floatingLabs, [key]: { ...s.floatingLabs[key], open: false, isMaximized: false } } };
+  }),
+  focusFloatingLab: (type) => set((s) => {
+    const cur = s.floatingLabs[type];
+    if (!cur || !cur.open) return {};
+    const maxZ = Math.max(...Object.values(s.floatingLabs).map((l) => l.zIndex));
+    if (cur.zIndex === maxZ && cur.zIndex === s.labZCounter) return {};
+    const z = s.labZCounter + 1;
+    return {
+      labZCounter: z,
+      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, zIndex: z } },
+    };
+  }),
+  toggleMaximizeFloatingLab: (type) => set((s) => {
+    const key = resolveLabKey(s.floatingLabs, type);
+    if (!key) return {};
+    return { floatingLabs: { ...s.floatingLabs, [key]: { ...s.floatingLabs[key], isMaximized: !s.floatingLabs[key].isMaximized } } };
+  }),
+  setFloatingLabRect: (type, rect) => set((s) => {
+    const cur = s.floatingLabs[type];
+    if (!cur) return {};
+    return { floatingLabs: { ...s.floatingLabs, [type]: { ...cur, rect: { ...cur.rect, ...rect } } } };
+  }),
   theme: 'default',
   visMode: 'timeline', // 'timeline' | 'spectrum' | 'spectrogram'
   searchQuery: '',
@@ -341,7 +554,9 @@ export const useAppStore = create(persist((set, get) => ({
       isPlaying: false,
       activeModal: null,
       rackBypassed: false,
-      floatingLab: { ...s.floatingLab, open: false, labType: null, isMaximized: false },
+      floatingLabs: Object.fromEntries(
+        Object.entries(s.floatingLabs).map(([k, l]) => [k, { ...l, open: false, isMaximized: false }])
+      ),
       tracks,
       selectedTrackId: selected.id,
       currentDataType: selected.dataType,
@@ -400,15 +615,25 @@ export const useAppStore = create(persist((set, get) => ({
   setDataType: (currentDataType) => set((s) => ({
     currentDataType,
     tracks: s.tracks.map((t) =>
-      t.id === s.selectedTrackId ? { ...t, dataType: currentDataType } : t
+      t.id === s.selectedTrackId
+        ? { ...t, dataType: currentDataType, modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix }
+        : t
     ),
   })),
   setTrackDataType: (trackId, dataType) => set((s) => ({
     currentDataType: s.selectedTrackId === trackId ? dataType : s.currentDataType,
     tracks: s.tracks.map((t) =>
-      t.id === trackId ? { ...t, dataType } : t
+      t.id === trackId
+        ? { ...t, dataType, modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix }
+        : t
     ),
   })),
+  setTrackModulationMatrix: (trackId, matrix) =>
+    set((state) => ({
+      tracks: state.tracks.map((t) =>
+        t.id === trackId ? { ...t, modulationMatrix: matrix } : t
+      ),
+    })),
 
   registerCustomDataset: (metadata) => set((s) => {
     if (!metadata || !isCustomId(metadata.id)) return {};
@@ -589,7 +814,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, rackBypassed, floatingLab, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, userGlobalPresets, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration

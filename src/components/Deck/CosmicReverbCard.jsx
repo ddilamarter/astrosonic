@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { Tooltip } from '../Common/Tooltip.jsx';
+import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
 import { getSharedIREngine, describeIr } from '../../dsp/ir-engine.js';
@@ -18,12 +19,14 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
 
   const reverbState = activeTrack?.mappingModules?.reverb || {
     enabled: false,
-    mode: 'freeverb',
+    mode: 'conv',
+    irId: 'observatory',
     preset: 'station',
-    decay: 2.0,
-    damping: 6000,
-    preDelay: 0,
-    mix: 30,
+    decay: 1.4,
+    size: 35,
+    lowCut: 150,
+    preDelay: 12,
+    mix: 25,
     irName: 'Deep Space Void (4.8s)',
   };
 
@@ -33,10 +36,11 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   const [algPreset, setAlgPreset] = useState(resolveAlgPresetKey(reverbState.preset));
   const [convPreset, setConvPreset] = useState(CONV_PRESETS[0].id);
   const [irFileName, setIrFileName] = useState(reverbState.irName || CONV_PRESETS[0].name);
-  const [decay, setDecay] = useState(reverbState.decay ?? 2.0);
-  const [damping, setDamping] = useState(reverbState.damping ?? 6000);
-  const [preDelay, setPreDelay] = useState(reverbState.preDelay ?? 0);
-  const [mix, setMix] = useState(reverbState.mix ?? 30);
+  const [decay, setDecay] = useState(reverbState.decay ?? 1.4);
+  const [size, setSize] = useState(reverbState.size ?? 35);
+  const [lowCut, setLowCut] = useState(reverbState.lowCut ?? 150);
+  const [preDelay, setPreDelay] = useState(reverbState.preDelay ?? 12);
+  const [mix, setMix] = useState(reverbState.mix ?? 25);
 
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
@@ -46,12 +50,20 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   useEffect(() => {
     if (!activeTrack?.mappingModules?.reverb) return;
     const r = activeTrack.mappingModules.reverb;
-    setDecay(r.decay ?? 2.0);
-    setDamping(r.damping ?? 6000);
-    setPreDelay(r.preDelay ?? 0);
-    setMix(r.mix ?? 30);
+    setDecay(r.decay ?? 1.4);
+    setSize(r.size ?? 35);
+    setLowCut(r.lowCut ?? 150);
+    setPreDelay(r.preDelay ?? 12);
+    setMix(r.mix ?? 25);
     if (r.irName) setIrFileName(r.irName);
-  }, [activeTrack?.id]);
+  }, [
+    activeTrack?.id,
+    activeTrack?.mappingModules?.reverb?.decay,
+    activeTrack?.mappingModules?.reverb?.size,
+    activeTrack?.mappingModules?.reverb?.lowCut,
+    activeTrack?.mappingModules?.reverb?.preDelay,
+    activeTrack?.mappingModules?.reverb?.mix,
+  ]);
 
   // Render impulse waveform canvas
   useEffect(() => {
@@ -115,9 +127,19 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
   };
 
   const readouts = [
-    ['DECAY', `${Number(decay).toFixed(1)}s`],
-    ['DAMP', `${Math.round(damping / 100) / 10}k`],
-    ['MIX', `${mix}%`],
+    ['PRE', `${Math.round(preDelay)}ms`, 'preDelay'],
+    ['DECAY', `${Number(decay).toFixed(1)}s`, 'decay'],
+    ['SIZE', `${Math.round(size)}%`, 'size'],
+    ['LOCUT', `${Math.round(lowCut)}Hz`, 'lowCut'],
+    ['MIX', `${Math.round(mix)}%`, 'mix'],
+  ];
+
+  const drawerFaders = [
+    { key: 'preDelay', label: 'PRE', min: 0, max: 250, step: 1, value: preDelay, reset: 12, set: setPreDelay, fmt: (v) => `${Math.round(v)}ms` },
+    { key: 'decay', label: 'DECAY', min: 0.5, max: 10, step: 0.1, value: decay, reset: 1.4, set: setDecay, fmt: (v) => `${Number(v).toFixed(1)}s` },
+    { key: 'size', label: 'SIZE', min: 0, max: 100, step: 1, value: size, reset: 35, set: setSize, fmt: (v) => `${Math.round(v)}%` },
+    { key: 'lowCut', label: 'LOCUT', min: 20, max: 1000, step: 5, value: lowCut, reset: 150, set: setLowCut, fmt: (v) => `${Math.round(v)}Hz` },
+    { key: 'mix', label: 'MIX', min: 0, max: 100, step: 1, value: mix, reset: 25, set: setMix, fmt: (v) => `${Math.round(v)}%` },
   ];
 
   const handleFileUpload = (file) => {
@@ -241,11 +263,11 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         </div>
 
         {/* TIER 2: real-time readouts */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', opacity: isEnabled ? 1 : 0.5 }}>
-          {readouts.map(([label, value]) => (
-            <div key={label} style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-              <span data-slot="c2-readout-label" className="text-[0.78rem] uppercase tracking-wider text-[var(--text-dim)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))' }}>{label}</span>
-              <span data-slot="c2-readout-value" className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', overflow: 'visible', opacity: isEnabled ? 1 : 0.8 }}>
+          {readouts.map(([label, value, paramKey]) => (
+            <div key={label} style={{ display: 'flex', flex: 1, minWidth: 'max-content', alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.78rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{label}</span>
+              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -269,146 +291,56 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           borderColor: `${activeColor}70`,
         }}
       >
-      {/* Bay Z3.1 - canonical Mode Dropdown Bar */}
-      <div className="engine-toggle-group" role="group" aria-label="Reverb engine">
-        {[['alg', 'ALGORITHMIC'], ['conv', 'CONVOLUTION']].map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={mode === key}
-            className={`engine-toggle-btn${mode === key ? ' active' : ''}`}
-            onClick={() => {
-              updateTrackModule(activeTrack.id, 'reverb', 'mode', key);
-              if (key === 'conv') openFloatingLab('REVERB');
-            }}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Top row: Reverb Lab launcher (unified layout for both engine modes) */}
+      <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border)] min-h-[28px]">
+        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] leading-none">
+          REVERB PROCESSOR
+        </span>
+        <LabLauncher
+          dataSlot="c2-reverb-lab-btn"
+          icon="flask"
+          labId="REVERB"
+          label="Reverb Lab"
+          tone="emerald"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle?.();
+          }}
+        />
       </div>
 
       {/* Control Body (dimmed when bypassed) */}
       <div className={`flex-1 flex flex-col justify-between transition-opacity ${isEnabled ? '' : 'opacity-50 pointer-events-none'}`}>
-      {/* Parameter Controls */}
-      <div className="my-3 space-y-3">
-        {mode === 'alg' ? (
-          <div className="space-y-2">
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Preset</span>
-              <select value={algPreset} onChange={(e) => handleAlgPresetChange(e.target.value)}>
-                {ALG_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">DECAY</span>
-              <input
-                type="range"
-                min="0.5"
-                max="10.0"
-                step="0.1"
-                value={decay}
-                style={{ accentColor: activeColor }}
-                onDoubleClick={() => {
-                  setDecay(2.5);
-                  updateTrackModule(activeTrack.id, 'reverb', 'decay', 2.5);
-                }}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setDecay(val);
-                  updateTrackModule(activeTrack.id, 'reverb', 'decay', val);
-                }}
-                className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-              />
-              <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-10 text-right">
-                {decay.toFixed(1)}s
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">DAMP</span>
-              <input
-                type="range"
-                min="1000"
-                max="16000"
-                step="250"
-                value={damping}
-                style={{ accentColor: activeColor }}
-                onDoubleClick={() => {
-                  setDamping(6000);
-                  updateTrackModule(activeTrack.id, 'reverb', 'damping', 6000);
-                }}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setDamping(val);
-                  updateTrackModule(activeTrack.id, 'reverb', 'damping', val);
-                }}
-                className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-              />
-              <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-muted,#94a3b8)] w-10 text-right">
-                {Math.round(damping / 100) / 10}k
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <span
-              className="text-xs font-mono font-semibold truncate rounded border border-[var(--border,#2d3748)] px-2 py-1"
-              style={{ color: activeColor }}
-              title={spaceInfo.name}
-            >
-              [ 🌌 Convolution Active: {spaceInfo.name} ]
+      <div className="space-y-2">
+        {drawerFaders.map(({ key, label, min, max, step, value, reset, set, fmt }) => (
+          <div key={key} className="flex items-center gap-2">
+            <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-muted)] font-medium w-11">{label}</span>
+            <input
+              type="range"
+              data-slot="c2-drawer-fader"
+              data-param-key={key}
+              min={min}
+              max={max}
+              step={step}
+              value={value}
+              style={{ accentColor: activeColor }}
+              onDoubleClick={() => {
+                set(reset);
+                updateTrackModule(activeTrack.id, 'reverb', key, reset);
+              }}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                set(val);
+                updateTrackModule(activeTrack.id, 'reverb', key, val);
+              }}
+              className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
+            />
+            <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-14 text-right">
+              {fmt(value)}
             </span>
-            <button
-              type="button"
-              onClick={() => toggleFloatingLab('REVERB')}
-              className="shrink-0 px-2 h-7 rounded border text-xs font-mono font-semibold cursor-pointer hover:bg-white/10"
-              style={{ borderColor: activeColor, color: activeColor }}
-            >
-              [ 🧪 Open Lab ]
-            </button>
           </div>
-        )}
+        ))}
       </div>
-
-      {mode === 'alg' && (<>
-      {/* Waveform Display */}
-      <div className="my-1">
-        <canvas
-          ref={canvasRef}
-          width={220}
-          height={64}
-          className="w-full h-16 rounded border border-[var(--border,#2d3748)]/50 bg-[var(--bg-color,#0d0f12)]/80"
-        />
-      </div>
-
-      {/* Mix Slider */}
-      <div className="flex items-center gap-2 pt-2 border-t border-[var(--border,#2d3748)]/40">
-        <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-dim)] font-medium w-11">MIX</span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          value={mix}
-          style={{ accentColor: activeColor }}
-          onDoubleClick={() => {
-            setMix(30);
-            updateTrackModule(activeTrack.id, 'reverb', 'mix', 30);
-          }}
-          onChange={(e) => {
-            const val = Number(e.target.value);
-            setMix(val);
-            updateTrackModule(activeTrack.id, 'reverb', 'mix', val);
-          }}
-          className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-        />
-        <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-10 text-right">
-          {mix}%
-        </span>
-      </div>
-      </>)}
       </div>
       </div>
       )}

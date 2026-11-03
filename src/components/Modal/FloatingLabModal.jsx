@@ -5,13 +5,14 @@ import { ReverbLabView } from './ReverbLabView.jsx';
 import { IngestLabView } from './IngestLabView.jsx';
 import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
 import { ObservatoryModal } from './ObservatoryModal.jsx';
+import { ModulationLabView } from './ModulationLabView.jsx';
 
 function IngestLabFloatingView() {
   const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
   return (
     <div className="h-full overflow-y-auto">
-      <IngestLabView onInducted={closeFloatingLab} />
+      <IngestLabView onInducted={() => closeFloatingLab("INGEST")} />
     </div>
   );
 }
@@ -24,7 +25,8 @@ const LAB_REGISTRY = {
   REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
   INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
   PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
-  OBSERVATORY: { title: 'Observatory', icon: '🔭', View: ObservatoryModal }
+  OBSERVATORY: { title: 'Observatory', icon: '🔭', View: ObservatoryModal },
+  MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)
@@ -41,29 +43,20 @@ const HANDLES = [
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-export function FloatingLabModal() {
-  const floatingLab = useAppStore((s) => s.floatingLab);
-  const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
-  const toggleMaximize = useAppStore((s) => s.toggleMaximizeFloatingLab);
-  const setFloatingLabRect = useAppStore((s) => s.setFloatingLabRect);
+function LabWindow({ type, entry }) {
+  const closeFloatingLabStore = useAppStore((s) => s.closeFloatingLab);
+  const focusFloatingLab = useAppStore((s) => s.focusFloatingLab);
+  const toggleMaximizeStore = useAppStore((s) => s.toggleMaximizeFloatingLab);
+  const setFloatingLabRectStore = useAppStore((s) => s.setFloatingLabRect);
+  const closeFloatingLab = () => closeFloatingLabStore(type);
+  const toggleMaximize = () => toggleMaximizeStore(type);
+  const setFloatingLabRect = (r) => setFloatingLabRectStore(type, r);
 
   const dragRef = useRef(null);
 
-  // Global Escape closes whichever floating lab is open.
-  const isOpen = Boolean(floatingLab?.open);
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') closeFloatingLab();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, closeFloatingLab]);
-
-  if (!floatingLab?.open) return null;
-  const lab = LAB_REGISTRY[floatingLab.labType];
+  const lab = LAB_REGISTRY[type];
   if (!lab) return null;
-  const { rect, isMaximized } = floatingLab;
+  const { rect, isMaximized } = entry;
   const View = lab.View;
 
   // ---- Dragging (title bar, native pointer capture) ----
@@ -130,11 +123,13 @@ export function FloatingLabModal() {
       };
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-50">
       <div
         className="pointer-events-auto absolute flex flex-col rounded-lg overflow-hidden"
+        data-lab-type={type}
+        onPointerDownCapture={() => focusFloatingLab(type)}
         style={{
           ...panelStyle,
+          zIndex: entry.zIndex,
           minWidth: MIN_W,
           minHeight: MIN_H,
           color: 'var(--text-main)',
@@ -184,6 +179,39 @@ export function FloatingLabModal() {
           </div>
         ))}
       </div>
+  );
+}
+
+export function FloatingLabModal() {
+  const floatingLabs = useAppStore((s) => s.floatingLabs);
+  const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
+
+  const openTypes = Object.keys(floatingLabs).filter((t) => floatingLabs[t]?.open && LAB_REGISTRY[t]);
+  const anyOpen = openTypes.length > 0;
+
+  // Global Escape closes only the top-most (highest zIndex) open lab.
+  useEffect(() => {
+    if (!anyOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      const labs = useAppStore.getState().floatingLabs;
+      let top = null;
+      Object.keys(labs).forEach((t) => {
+        if (labs[t].open && (top === null || labs[t].zIndex >= labs[top].zIndex)) top = t;
+      });
+      if (top) closeFloatingLab(top);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [anyOpen, closeFloatingLab]);
+
+  if (!anyOpen) return null;
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-50">
+      {openTypes.map((type) => (
+        <LabWindow key={type} type={type} entry={floatingLabs[type]} />
+      ))}
     </div>
   );
 }

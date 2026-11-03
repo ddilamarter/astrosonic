@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { useAppStore } from '../../store/useAppStore.js';
+import { useAppStore, computeScrubSnap } from '../../store/useAppStore.js';
 import { nerdBlurbs } from '../../dsp/data-generators.js';
 import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import { SpectralVisualizer } from '../../ui/spectral-visualizer.js';
@@ -109,6 +109,48 @@ export function VisualizerDeck({ synth }) {
       visualizerRef.current.setAccentColor(accentColor);
     }
   }, [accentColor]);
+
+  // --- Silent transport jog (Phrase Waveform only): drag to scrub, snap to beat grid on release ---
+  const scrubRef = useRef({ active: false, snap: null });
+
+  const resolveScrub = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const width = rect && rect.width > 0 ? rect.width : canvas.offsetWidth || 1;
+    const ratio = Math.max(0, Math.min(1, ((e.clientX || 0) - (rect?.left || 0)) / width));
+    const s = useAppStore.getState();
+    return computeScrubSnap(ratio, s.bpm, s.totalBars, Boolean(e.shiftKey));
+  };
+
+  const handleScrubDown = (e) => {
+    if (visMode !== 'timeline' || visualizerSource === 'master') return;
+    const snap = resolveScrub(e);
+    if (!snap) return;
+    try { e.currentTarget?.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    scrubRef.current = { active: true, snap };
+    synth?.beginScrub?.();
+    visualizerRef.current?.setScrubRatio?.(snap.snappedRatio);
+  };
+
+  const handleScrubMove = (e) => {
+    if (!scrubRef.current.active) return;
+    const snap = resolveScrub(e);
+    if (!snap) return;
+    scrubRef.current.snap = snap;
+    visualizerRef.current?.setScrubRatio?.(snap.snappedRatio);
+  };
+
+  const endScrub = (e, commit) => {
+    const st = scrubRef.current;
+    if (!st.active) return;
+    scrubRef.current = { active: false, snap: null };
+    try { e?.currentTarget?.releasePointerCapture?.(e.pointerId); } catch (err) { /* noop */ }
+    const snap = commit ? (resolveScrub(e) || st.snap) : null;
+    if (snap) synth?.commitSeek?.(snap.snappedSec);
+    else synth?.commitSeek?.(synth?.audioCtx ? ((synth.audioCtx.currentTime - synth.playStartTime) % (synth.phraseDurationSec || 1)) : 0);
+    visualizerRef.current?.setScrubRatio?.(null);
+  };
 
   return (
     <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0">
@@ -240,7 +282,11 @@ export function VisualizerDeck({ synth }) {
         ref={canvasRef}
         id="astroVisualizer"
         title="Real-time spectral monitor"
-        style={{ width: '100%', height: '180px', display: 'block', background: '#0f172a' }}
+        onPointerDown={handleScrubDown}
+        onPointerMove={handleScrubMove}
+        onPointerUp={(e) => endScrub(e, true)}
+        onPointerCancel={(e) => endScrub(e, false)}
+        style={{ width: '100%', height: '180px', display: 'block', background: '#0f172a', touchAction: 'none' }}
       />
     </div>
   );

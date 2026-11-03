@@ -35,6 +35,11 @@ export function useSynthEngine() {
   const trackRenderKey = (tracks || []).map((t) => t.id).join('|');
   const trackMixerKey = JSON.stringify((tracks || []).map((t) => ({ id: t.id, mixer: t.mixer })));
 
+  // Last voice-structure signature handed to synth.start() while playing (guards the mixer sync effect)
+  const playbackStructureRef = useRef(null);
+  // Last mixer key pushed via syncMixer (depth edits must never re-trigger a mixer sync)
+  const mixerSyncedKeyRef = useRef(null);
+
   // Initialize SynthEngine & IREngine singletons on mount
   if (!synthRef.current) {
     synthRef.current = new SynthEngine();
@@ -45,6 +50,9 @@ export function useSynthEngine() {
   }
   const synth = synthRef.current;
   const irEngine = irEngineRef.current;
+
+  // Expose the engine so the Modulation Lab can dispatch live CV depth (synth.updateLiveModDepth)
+  if (typeof window !== 'undefined') window.__astroSonicSynth = synth;
 
   // 1. Live Master Volume Update (No buffer regeneration required)
   useEffect(() => {
@@ -110,6 +118,7 @@ export function useSynthEngine() {
       synth.totalBars = config.timeStretch;
       const metric = selectMetricBar(state);
       synth.barDuration = metric.phraseSeconds;
+      synth.phraseDurationSec = metric.phraseSeconds;
       synth.audioDataSize = metric.bufferSamples;
 
       try {
@@ -175,6 +184,7 @@ export function useSynthEngine() {
       synth.totalBars = config.timeStretch;
       const metric = selectMetricBar(state);
       synth.barDuration = metric.phraseSeconds;
+      synth.phraseDurationSec = metric.phraseSeconds;
       synth.audioDataSize = metric.bufferSamples;
 
       const targets = (state.tracks || []).filter((t) => ids.includes(t.id));
@@ -208,6 +218,15 @@ export function useSynthEngine() {
           if (!next || next === prev) return;
           const changedKeys = Object.keys(next).filter((k) => !prev || prev[k] !== next[k]);
           if (changedKeys.length === 0) return;
+
+          // Module 05 drawer faders also drive the live strip filter (the CV detune is anchored to it)
+          if (moduleName === 'filter') {
+            ['cutoff', 'resonance'].forEach((paramKey) => {
+              if (changedKeys.includes(paramKey) && next[paramKey] !== undefined) {
+                synth.updateLiveParam(track.id, 'filter', paramKey, next[paramKey]);
+              }
+            });
+          }
 
           if (REGEN_MODULES.includes(moduleName)) {
             pendingRegen.add(track.id);
@@ -258,9 +277,27 @@ export function useSynthEngine() {
   useEffect(() => {
     if (!synth.audioCtx) return;
     if (synth.isPlaying) {
+      // Only act when the voice structure changed: track set / mixer (mute, solo, volume, pan) or the CV routing
+      // structure (vector / destinations). Mod Lab depth faders and drawer edits never reach synth.start().
+      const structureKey = trackRenderKey + '#' + trackMixerKey + '#' +
+        (tracks || []).map((t) => synth._modSignature(t.modulationMatrix)).join(';');
+      if (playbackStructureRef.current === structureKey) {
+        // Non-structural edit: sync strip params ONLY when mixer props changed (never for modulationMatrix depth edits)
+        if (mixerSyncedKeyRef.current !== trackMixerKey) {
+          mixerSyncedKeyRef.current = trackMixerKey;
+          synth.syncMixer(tracks);
+        }
+        return;
+      }
+      playbackStructureRef.current = structureKey;
+      mixerSyncedKeyRef.current = trackMixerKey;
       synth.start(tracks); // re-triggers voices only when the audible (mute/solo) set changed
     } else {
-      synth.syncMixer(tracks);
+      playbackStructureRef.current = null;
+      if (mixerSyncedKeyRef.current !== trackMixerKey) {
+        mixerSyncedKeyRef.current = trackMixerKey;
+        synth.syncMixer(tracks);
+      }
     }
   }, [synth, tracks, trackMixerKey]);
 

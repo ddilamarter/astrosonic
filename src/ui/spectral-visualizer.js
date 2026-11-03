@@ -34,6 +34,7 @@ export class SpectralVisualizer {
     this._specColumn = null;
     this._specLut = SpectralVisualizer._buildSpectrogramLut();
     this._listening = false;
+    this._scrubRatio = null;
 
     this.resize = this.resize.bind(this);
     this.render = this.render.bind(this);
@@ -83,6 +84,13 @@ export class SpectralVisualizer {
     return this.analyserSource === 'master'
       ? this.synth.getAnalyser('mix')
       : this.synth.getAnalyser('track', this.trackId);
+  }
+
+  /** Pin the playhead needle to a normalized 0..1 ratio; null / non-finite releases it. */
+  setScrubRatio(ratio) {
+    this._scrubRatio = typeof ratio === 'number' && Number.isFinite(ratio)
+      ? Math.max(0, Math.min(1, ratio))
+      : null;
   }
 
   setAccentColor(color) {
@@ -231,7 +239,11 @@ export class SpectralVisualizer {
 
     // Playhead is independent of peak state (never blocked by early returns)
     const synth = this.synth;
-    if (synth && synth.isPlaying && synth.audioCtx) {
+    if (this._scrubRatio !== null && this._scrubRatio !== undefined) {
+      // Scrub override: needle tracks the cursor whether transport is playing or stopped
+      const sx = Math.round(Math.max(0, Math.min(1, this._scrubRatio)) * w) + 0.5;
+      this._drawPlayhead(ctx, sx, h);
+    } else if (synth && synth.isPlaying && synth.audioCtx) {
       const duration = this.synth.phraseDurationSec || (this.synth.barDuration * (this.synth.totalBars || 1)) || 4;
       const rawElapsed = synth.audioCtx.currentTime - synth.playStartTime;
       const elapsed = (Number.isFinite(rawElapsed) ? Math.max(0, rawElapsed) : 0) % duration;
