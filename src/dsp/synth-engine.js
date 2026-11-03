@@ -21,6 +21,8 @@ const DSP_STATE_TEMPLATE = Object.freeze({
     slewDecay: 500
 });
 
+// Live channel-strip delay (10 DELAY) is the sole delay source; offline PCM never bakes echoes.
+const OFFLINE_DELAY_BYPASS = true;
 const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'sculpt'];
 
 /**
@@ -52,6 +54,64 @@ export function resolveTrackFlags(track, globalConfig) {
     // mapVelocity is part of the bypass set: identity gain 1.0 when off or bypassed
     flags.mapVelocity = flags.velocity;
     return flags;
+}
+
+const PCM_SR = 44100;
+export const DELAY_FB_CEILING = 0.88;
+
+/**
+ * Sculpt Bite parity (live `sculptBite` peaking filter @ 3.8 kHz): high-frequency transient
+ * pre-emphasis followed by tanh soft-clip saturation. amount 0..1; amount <= 0 is a no-op.
+ */
+export function applySculptBitePCM(buf, size, amount) {
+    const a = Math.max(0, Math.min(1, Number(amount) || 0));
+    if (a <= 0) return;
+    const lpCoef = 1 - Math.exp(-2 * Math.PI * 3800 / PCM_SR);
+    let lp = 0;
+    for (let i = 0; i < size; i++) {
+        const x = buf[i];
+        lp += (x - lp) * lpCoef;
+        const emphasized = x + a * 1.5 * (x - lp);
+        buf[i] = Math.tanh(emphasized * (1 + a)) / Math.tanh(1 + a);
+    }
+}
+
+/**
+ * Kinetic gate parity (live `gateNode` VCA): 8th-note rhythmic envelope, 50% duty cycle,
+ * 4 ms linear anti-click slew, floor 0.3 / ceiling 1.0. Applied to the mono PCM before panning.
+ */
+export function applyKineticGatePCM(buf, size, bpm, floor = 0.3, ceiling = 1.0) {
+    const b = Number(bpm) > 0 ? Number(bpm) : 120;
+    const period = Math.max(2, Math.round((30 / b) * PCM_SR)); // one 8th note
+    const half = period / 2;
+    const step = (ceiling - floor) / Math.max(1, 0.004 * PCM_SR);
+    let g = ceiling;
+    for (let i = 0; i < size; i++) {
+        const target = (i % period) < half ? ceiling : floor;
+        if (g < target) g = Math.min(target, g + step);
+        else if (g > target) g = Math.max(target, g - step);
+        buf[i] *= g;
+    }
+}
+
+/**
+ * Dynamics parity (live `dynComp`): linked-stereo feed-forward compressor, 4:1 above threshold,
+ * 10 ms attack / 100 ms release envelope smoothing. Threshold in dBFS.
+ */
+export function applyDynCompPCM(bufL, bufR, size, thresholdDb = -12, ratio = 4) {
+    const atk = Math.exp(-1 / (0.010 * PCM_SR));
+    const rel = Math.exp(-1 / (0.100 * PCM_SR));
+    let env = 0;
+    for (let i = 0; i < size; i++) {
+        const level = Math.max(Math.abs(bufL[i]), Math.abs(bufR ? bufR[i] : 0));
+        env = level > env ? atk * env + (1 - atk) * level : rel * env + (1 - rel) * level;
+        const envDb = 20 * Math.log10(Math.max(env, 1e-9));
+        const over = envDb - thresholdDb;
+        const gr = over > 0 ? -over * (1 - 1 / ratio) : 0;
+        const gain = Math.pow(10, gr / 20);
+        bufL[i] *= gain;
+        if (bufR) bufR[i] *= gain;
+    }
 }
 
 let activeSynthEngine = null;
@@ -569,6 +629,10 @@ export class SynthEngine {
             filterNode.Q.value = 0.7;
         }
 
+        const now = ctx.currentTime;
+        const preDriveGain = ctx.createGain();
+        preDriveGain.gain.setValueAtTime(1.0, now);
+
         const driveNode = ctx.createWaveShaper();
         driveNode.curve = null;
         driveNode.oversample = '2x';
@@ -597,6 +661,37 @@ export class SynthEngine {
         eqHigh.frequency.value = 12000;
         eqHigh.gain.value = 0;
 
+        // 01 SCULPT VCA + 03 DYNAMICS compressor (post-EQ, pre-delay); transparent at rest
+        const sculptBite = ctx.createBiquadFilter();
+        sculptBite.type = 'peaking';
+        sculptBite.frequency.setValueAtTime(3800, now);
+        sculptBite.Q.setValueAtTime(1.2, now);
+        sculptBite.gain.setValueAtTime(0, now);
+        const sculptVca = ctx.createGain();
+        sculptVca.gain.setValueAtTime(1.0, now);
+        const dynComp = ctx.createDynamicsCompressor();
+        dynComp.threshold.setValueAtTime(-12, now); // base -12 dBFS
+        dynComp.knee.setValueAtTime(0, now);        // hard knee for instant bite
+        dynComp.ratio.setValueAtTime(1, now);       // transparent at rest
+        dynComp.attack.setValueAtTime(0.002, now);  // 2ms punch
+        dynComp.release.setValueAtTime(0.08, now);  // 80ms groove snap
+
+        // Inline delay send-return (between EQ and Reverb): dry | delay line with feedback loop -> wet
+        const delayIn = ctx.createGain();
+        const delayDry = ctx.createGain();
+        delayDry.gain.setValueAtTime(1.0, now);
+        const delayNode = ctx.createDelay(2.0);
+        delayNode.delayTime.setValueAtTime(0.375, now); // dotted 8th feel at 120 BPM
+        const delayFeedback = ctx.createGain();
+        const rawFb = Number(track?.mappingModules?.delay?.feedback ?? 0.25);
+        const baseFb = Math.max(0, Math.min(0.88, rawFb > 1 ? rawFb / 100 : rawFb)); // hard ceiling 0.88
+        delayFeedback.gain.setValueAtTime(baseFb, now);
+        const delayWet = ctx.createGain();
+        const rawMix = Number(track?.mappingModules?.delay?.mix);
+        const baseWet = Number.isFinite(rawMix) ? Math.max(0, Math.min(1, rawMix > 1 ? rawMix / 100 : rawMix)) : 0.25;
+        delayWet.gain.setValueAtTime(baseWet, now);
+        const delayOut = ctx.createGain();
+
         // Reverb stage: dry path + convolver wet send (wet = 0 until a live send is dialed in)
         const reverbIn = ctx.createGain();
         const reverbDry = ctx.createGain();
@@ -616,13 +711,25 @@ export class SynthEngine {
         const gainNode = ctx.createGain();
         gainNode.gain.value = 1;
 
-        filterNode.connect(driveNode);
+        filterNode.connect(preDriveGain);
+        preDriveGain.connect(driveNode);
         driveNode.connect(eqLow);
         eqLow.connect(eqLowMid);
         eqLowMid.connect(eqMid);
         eqMid.connect(eqHighMid);
         eqHighMid.connect(eqHigh);
-        eqHigh.connect(reverbIn);
+        eqHigh.connect(sculptBite);
+        sculptBite.connect(sculptVca);
+        sculptVca.connect(dynComp);
+        dynComp.connect(delayIn);
+        delayIn.connect(delayDry);
+        delayDry.connect(delayOut);
+        delayIn.connect(delayNode);
+        delayNode.connect(delayWet);
+        delayWet.connect(delayOut);
+        delayNode.connect(delayFeedback);
+        delayFeedback.connect(delayNode); // feedback loop
+        delayOut.connect(reverbIn);
         reverbIn.connect(reverbDry);
         reverbDry.connect(reverbOut);
         reverbIn.connect(reverbConvolver);
@@ -642,7 +749,12 @@ export class SynthEngine {
         const channelStrip = {
             trackId,
             inputNode: filterNode,
-            filterNode, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            filterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            sculptBite,
+            sculptVca,
+            dynComp,
+            delayIn, delayDry, delayNode, delayFeedback, delayWet, delayOut,
+            baseDelayFb: delayFeedback.gain.value,
             eqNodes: {
                 low: eqLow,
                 lowMid: eqLowMid,
@@ -686,7 +798,7 @@ export class SynthEngine {
      * @param {string} [dataType] owning dataset id (reserved for dataset-specific shaping)
      * @param {number} [cycles] sine cycles per loop for the default / LFO shape
      */
-    _buildCvBuffer(audioCtx, duration, vectorId, dataType, cycles = 1) {
+    _buildCvBuffer(audioCtx, duration, vectorId, dataType, cycles = 1, slewMs = 0) {
         const sr = audioCtx.sampleRate;
         const length = Math.max(1, Math.floor(sr * duration));
         const buffer = audioCtx.createBuffer(1, length, sr);
@@ -760,6 +872,18 @@ export class SynthEngine {
             const n = Math.max(1, Math.round(cycles));
             for (let i = 0; i < length; i++) data[i] = Math.sin(TWO_PI * n * (i / length));
         }
+
+        // Slew (0-100 ms): single-pole exponential smoothing rounds square clicks into soft swells
+        const slew = Math.max(0, Math.min(100, Number(slewMs) || 0));
+        if (slew > 0 && length > 1) {
+            const dt = 1 / sr;
+            const alpha = dt / ((slew / 1000) + dt);
+            let prev = data[0];
+            for (let i = 1; i < length; i++) {
+                prev = prev + alpha * (data[i] - prev);
+                data[i] = prev;
+            }
+        }
         return buffer;
     }
 
@@ -767,10 +891,28 @@ export class SynthEngine {
     _modDestInfo(voice, dest) {
         const d = String(dest || '');
         if (!voice) return null;
+        if (/SCU\s*Transient/i.test(d) && voice.sculptVca) {
+            return { param: voice.sculptVca.gain, scale: 0.5, type: 'sculpt-gain' };
+        }
+        if (/DYN\s*Threshold/i.test(d) && voice.dynComp) {
+            return { param: voice.dynComp.threshold, scale: 36.0, type: 'comp-threshold' };
+        }
         if (d.includes('FLT Cutoff')) return { param: voice.filterNode.detune, scale: 3600, type: 'filter-detune' };
         if (d.includes('FLT Reso')) return { param: voice.filterNode.Q, scale: 8.0, type: 'filter-q' };
         if (d.includes('PAN')) return { param: voice.pannerNode.pan, scale: 0.95, type: 'pan' };
         if (d.includes('RHYTHM') || d.includes('DENSITY') || d.includes('Gate')) return { param: voice.gateNode.gain, scale: 1, type: 'gate' };
+        if (/OVD|DRIVE|^06\b/i.test(d) && voice.preDriveGain) {
+            return { param: voice.preDriveGain.gain, scale: 1.0, type: 'drive-gain' };
+        }
+        if (/DLY\s*Time|DELAY\s*Time/i.test(d) && voice.delayNode) {
+            return { param: voice.delayNode.delayTime, scale: 0.25, type: 'delay-time' };
+        }
+        if (/DLY\s*(FB|Feedback)|DELAY\s*Feedback/i.test(d) && voice.delayFeedback) {
+            return { param: voice.delayFeedback.gain, scale: 0.35, type: 'delay-fb' };
+        }
+        if (/PIT|PITCH|DETUNE/i.test(d) && voice.sourceNode && voice.sourceNode.detune) {
+            return { param: voice.sourceNode.detune, scale: 400, type: 'pitch-cents' };
+        }
         if (/RVB|REVERB/i.test(d)) {
             // Wet reverb send gain (swelling bloom)
             const reverbParam = voice.reverbGain?.gain || voice.wetGain?.gain;
@@ -804,7 +946,11 @@ export class SynthEngine {
     _buildSourceCvBuffer(sourceId, src, track, duration) {
         const ctx = this.audioCtx;
         if (sourceId === 'telemetry') {
-            return this._buildCvBuffer(ctx, duration, (src && src.vectorId) || 'pulse-profile', track ? track.dataType : 'pulsar-vela');
+            // Live vector from the track's telemetry source (hot-swap), plus its Slew in ms (default 10)
+            const tel = (track && track.modulationMatrix && track.modulationMatrix.telemetry) || src || {};
+            const slewRaw = tel.slew;
+            const slewMs = slewRaw !== undefined && slewRaw !== null && Number.isFinite(Number(slewRaw)) ? Number(slewRaw) : 10;
+            return this._buildCvBuffer(ctx, duration, tel.vectorId || 'pulse-profile', track ? track.dataType : 'pulsar-vela', 1, slewMs);
         }
         if (sourceId === 'macro') {
             const m = /^(\d+)/.exec(String((src && src.cycle) || '4 bars'));
@@ -836,13 +982,13 @@ export class SynthEngine {
     _modSignature(matrix) {
         if (!matrix) return '';
         const pick = (src) => (src ? (src.targets || [])
-            .filter((t) => t && /FLT Cutoff|FLT Reso|PAN|RHYTHM|DENSITY|Gate|RVB|REVERB|\bEQ\b|FORMANT/i.test(String(t.dest)))
+            .filter((t) => t && /FLT Cutoff|FLT Reso|PAN|RHYTHM|DENSITY|Gate|RVB|REVERB|\bEQ\b|FORMANT|OVD|DRIVE|DLY|DELAY|PIT|DETUNE|SCU|DYN/i.test(String(t.dest)))
             .map((t) => t.dest).join(',') : '');
         const tel = matrix.telemetry || {};
         const l1 = matrix.lfo1 || {};
         const l2 = matrix.lfo2 || {};
         const mc = matrix.macro || {};
-        return [tel.vectorId, tel.polarity, pick(tel), l1.rate, l1.polarity, pick(l1),
+        return [tel.vectorId, tel.slew, tel.polarity, pick(tel), l1.rate, l1.polarity, pick(l1),
             l1.waveform, l2.rate, l2.waveform, l2.polarity, pick(l2), mc.cycle, mc.shape, mc.polarity, pick(mc)].join('|');
     }
 
@@ -1025,6 +1171,34 @@ export class SynthEngine {
         // Slew (ms) from the Lab -> smoothing time constant for every depth transition
         const tau = this._modSlewTau(voice.trackId, sourceId);
 
+        // 00. DYNAMICS THRESHOLD (duck punch) / SCULPT VCA (transient shaping)
+        if (info.type === 'comp-threshold') {
+            // Sweeps threshold from -12 dB down to -48 dB at +100% depth
+            const aDb = -(depthEff / 100) * info.scale;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(aDb, now, tau);
+            if (voice.dynComp) {
+                // Aggressive 16:1 ratio when modulation is active
+                const targetRatio = Math.abs(depthNum) > 2 ? 16 : 1;
+                voice.dynComp.ratio.cancelScheduledValues(now);
+                voice.dynComp.ratio.setTargetAtTime(targetRatio, now, tau);
+            }
+            return true;
+        }
+        if (info.type === 'sculpt-gain') {
+            const norm = Math.max(-1, Math.min(1, depthEff / 100));
+            // Positive: bite up to +12 dB and transient VCA up to 1.8x; negative: bite down to -14 dB, VCA floor 0.25x
+            const biteGain = norm >= 0 ? norm * 12.0 : norm * 14.0;
+            const vcaGain = norm >= 0 ? 1.0 + (norm * 0.8) : Math.max(0.25, 1.0 + (norm * 0.75));
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(vcaGain - 1.0, now, tau);
+            if (voice.sculptBite) {
+                voice.sculptBite.gain.cancelScheduledValues(now);
+                voice.sculptBite.gain.setTargetAtTime(biteGain, now, tau);
+            }
+            return true;
+        }
+
         // 0. REVERB WET BLOOM / EQ MID PRESENCE
         if (info.type === 'reverb-wet') {
             const targetGain = Math.max(0, Math.min(1.0, depthEff / 100));
@@ -1037,6 +1211,38 @@ export class SynthEngine {
             const targetDb = (depthEff / 100) * 12.0;
             attNode.gain.cancelScheduledValues(now);
             attNode.gain.setTargetAtTime(targetDb, now, tau);
+            return true;
+        }
+
+        // 0b. OVERDRIVE DRIVE / DELAY / PITCH: additive CV around the strip's baseline values
+        if (info.type === 'drive-gain') {
+            // Baseline 1.0; positive depth pushes gain up to +1.5
+            const driveAdd = (depthEff / 100) * 1.5;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(driveAdd, now, tau);
+            return true;
+        }
+        if (info.type === 'delay-fb') {
+            // Scaled and clamped: base + CV peak never exceeds 0.88 (no runaway self-oscillation)
+            const fbAdd = Math.max(-0.4, Math.min(0.4, (depthEff / 100) * 0.35));
+            const baseFb = Number.isFinite(voice.baseDelayFb) ? voice.baseDelayFb : 0.25;
+            const fbBase = Math.max(0, Math.min(baseFb, 0.88 - Math.abs(fbAdd)));
+            voice.delayFeedback.gain.cancelScheduledValues(now);
+            voice.delayFeedback.gain.setTargetAtTime(fbBase, now, tau);
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(fbAdd, now, tau);
+            return true;
+        }
+        if (info.type === 'delay-time') {
+            const timeMod = (depthEff / 100) * 0.25;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(timeMod, now, tau);
+            return true;
+        }
+        if (info.type === 'pitch-cents') {
+            const centsMod = (depthEff / 100) * 400;
+            attNode.gain.cancelScheduledValues(now);
+            attNode.gain.setTargetAtTime(centsMod, now, tau);
             return true;
         }
 
@@ -1086,10 +1292,13 @@ export class SynthEngine {
     _disposeVoice(voice) {
         this._stopVoiceSource(voice);
         [
-            voice.filterNode, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
+            voice.filterNode, voice.preDriveGain, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
+            voice.sculptBite, voice.sculptVca, voice.dynComp,
+            voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
             voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
         ].filter(Boolean).forEach((n) => { try { n.disconnect(); } catch (e) {} });
+        ['preDriveGain', 'sculptBite', 'sculptVca', 'dynComp', 'delayIn', 'delayDry', 'delayNode', 'delayFeedback', 'delayWet', 'delayOut'].forEach((k) => { voice[k] = null; });
     }
 
     /** Pushes volume / pan / mute / solo of the given tracks onto their strips (no buffer regeneration). */
@@ -1444,7 +1653,7 @@ export class SynthEngine {
         const dlm = mm.delay;
         const delayBeatMap = { '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 };
         cfg.delayBeats = delayBeatMap[dlm?.time] ?? 0.5;
-        cfg.delayFeedback = Math.min(0.85, Math.max(0, Number(dlm?.feedback ?? 30) / 100));
+        cfg.delayFeedback = Math.min(0.88, Math.max(0, Number(dlm?.feedback ?? 30) / 100));
         cfg.delayMix = Math.max(0, Math.min(1, Number(dlm?.mix ?? 0) / 100));
 
         // Stereo field: trajectory mode + depth are rendered into the PCM. The static offset is applied
@@ -1487,6 +1696,13 @@ export class SynthEngine {
         cfg.mapPan = flags.pan;
         cfg.sculptSlew = flags.sculptSlew;
         cfg.sculptInvert = flags.sculptInvert;
+
+        // Opt-in live-strip parity stages (off unless a module field / global config enables them,
+        // so existing renders are unchanged). All forced off while the rack is bypassed.
+        const bite = Number(mm.sculpt?.bite ?? cfg.sculptBite ?? 0);
+        cfg.sculptBite = flags.isBypassed ? 0 : Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0));
+        cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
+        cfg.dynComp = !flags.isBypassed && Boolean(mm.dynamics?.enabled ?? cfg.dynComp);
 
         // Pitch gate: when disabled / bypassed the native dataset frequency is untouched
         // (no octave multiplier, snap, glide, coarse / fine detune or depth bend).
@@ -2545,6 +2761,11 @@ export class SynthEngine {
             for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;
         }
 
+        // Sculpt Bite (attack stage): HF transient pre-emphasis + soft-clip, opt-in via config.sculptBite
+        if (config && config.sculptBite > 0) {
+            applySculptBitePCM(audioData, audioDataSize, config.sculptBite);
+        }
+
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness
         if (config && config.enableOverdrive) {
             this._applyRMSAnchor(audioData, null, (buf) => applyOverdrive(buf, audioDataSize, config));
@@ -2554,12 +2775,13 @@ export class SynthEngine {
         // The delay line wraps modulo the loop length, so echoes cross the metric loop boundary
         // seamlessly. Playback and WAV export both read this buffer, so they are identical.
         // The whole block (including its internal peak re-normalisation) sits inside the RMS anchor.
-        if (config && config.enableDelay && config.delayMix > 0.001) {
+        if (!OFFLINE_DELAY_BYPASS && config && config.enableDelay && config.delayMix > 0.001) {
           this._applyRMSAnchor(audioData, null, (audioData) => {
             const N = audioDataSize;
             const bpmNow = Number(config.tempo) || this.currentBpm || 120;
             const D = Math.round((60 / bpmNow) * (config.delayBeats || 0.5) * 44100);
-            const fb = Math.min(0.85, Math.max(0, config.delayFeedback || 0));
+            const clampedFeedback = Math.min(Number(config.delayFeedback) || 0, DELAY_FB_CEILING);
+            const fb = Math.max(0, clampedFeedback);
             const mix = Math.min(1, Math.max(0, config.delayMix));
             if (D >= 1 && N > 1) {
                 const dry = new Float32Array(audioData);
@@ -2590,6 +2812,11 @@ export class SynthEngine {
                 }
             }
           });
+        }
+
+        // Kinetic gate VCA (live gateNode sits post-reverb / pre-pan): rhythmic 8th-note chop, pre-pan on mono PCM
+        if (config && config.kineticGate) {
+            applyKineticGatePCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120);
         }
 
         this.applyStereoPan(st, config);
@@ -2644,6 +2871,11 @@ export class SynthEngine {
 
         // WYSIWYG 5-band EQ (post-Reverb, pre tail-wrap): same curve for live playback and WAV export
         this._applyPCMEq(st.audioDataL, st.audioDataR, st.audioDataSize, config);
+
+        // Dynamics compressor (live dynComp sits post-EQ): 4:1, 10 ms attack / 100 ms release
+        if (config && config.dynComp) {
+            applyDynCompPCM(st.audioDataL, st.audioDataR, st.audioDataSize);
+        }
 
         // Phrase Tail Wrapping for Seamless Loop
         const M = Math.min(1024, Math.floor(st.audioDataSize / 4));

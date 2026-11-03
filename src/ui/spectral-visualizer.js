@@ -231,8 +231,12 @@ export class SpectralVisualizer {
     this._ensurePeaks(w);
     const peaks = this._peaks;
 
-    // Static peak layer: rendered once into an offscreen canvas, then blitted every frame
-    if (peaks && this._peakBuffer) {
+    // Live Amalgamation CV deformation (gates, chops, sweeps) when the track has active CV + targets
+    const cv = peaks && this._peakBuffer ? this._getActiveCv() : null;
+    if (cv) {
+      this._drawDeformedPeaks(ctx, w, h, cv);
+    } else if (peaks && this._peakBuffer) {
+      // Static peak layer: rendered once into an offscreen canvas, then blitted every frame
       this._ensurePeakLayer(w, h);
       if (this._peakLayer) ctx.drawImage(this._peakLayer, 0, 0);
     }
@@ -250,6 +254,67 @@ export class SpectralVisualizer {
       const playheadX = Math.round((Math.max(0, elapsed) / duration) * w) + 0.5;
       if (Number.isFinite(playheadX)) this._drawPlayhead(ctx, playheadX, h);
     }
+  }
+
+  /**
+   * Resolves the live CV buffer + effective depth (-1..1) of the active track, or null when
+   * no CV source with an unmuted target is running (static peak layer is used instead).
+   */
+  _getActiveCv() {
+    const synth = this.synth;
+    const voice = synth?.trackVoices?.get?.(this.trackId);
+    const activeMod = voice?.modNodes;
+    const cvBySource = activeMod?.cvBySource;
+    if (!cvBySource || Object.keys(cvBySource).length === 0) return null;
+    if (typeof synth._isAmalgamationEnabled === 'function' && !synth._isAmalgamationEnabled()) return null;
+
+    const track = typeof synth._getModTrack === 'function' ? synth._getModTrack(voice.trackId) : null;
+    const matrix = track?.modulationMatrix;
+    const order = ['telemetry', 'lfo1', 'lfo2', 'macro'];
+    for (let s = 0; s < order.length; s++) {
+      const id = order[s];
+      const src = cvBySource[id];
+      const data = src?.buffer?.getChannelData?.(0);
+      const targets = matrix?.[id]?.targets;
+      if (!data || !data.length || !Array.isArray(targets)) continue;
+      const live = targets.filter((t) => t && !t.muted && (Number(t.depth) || 0) !== 0);
+      if (live.length === 0) continue;
+      const polarity = matrix[id].polarity === 'invert' ? -1 : 1;
+      const avg = live.reduce((a, t) => a + (Number(t.depth) || 0), 0) / live.length;
+      const depth = Math.max(-1, Math.min(1, (polarity * avg) / 100));
+      return { data, depth };
+    }
+    return null;
+  }
+
+  /** Draws min/max peak columns scaled per-column by (1 + cv * depth * 0.65). */
+  _drawDeformedPeaks(ctx, w, h, cv) {
+    const peaks = this._peaks;
+    const { data, depth } = cv;
+    const gain = 1.5;
+    const halfHeight = h / 2;
+    const centerY = h / 2;
+    const cols = Math.min(w, this._peakWidth);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.strokeStyle = this.accentColor;
+    ctx.lineWidth = 1;
+    ctx.shadowColor = this.accentColor;
+    ctx.shadowBlur = 2;
+    for (let i = 0; i < cols; i++) {
+      const cvSample = data[Math.min(data.length - 1, Math.floor((i / w) * data.length))] ?? 0;
+      const deformation = Math.max(0, 1 + (cvSample * depth * 0.65));
+      const peakMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
+      const peakMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
+      const yMin = centerY - (peakMax * halfHeight * deformation);
+      const yMax = centerY - (peakMin * halfHeight * deformation);
+      const x = i + 0.5;
+      ctx.moveTo(x, Math.max(0, Math.min(h, yMin)));
+      ctx.lineTo(x, Math.max(0, Math.min(h, yMax)));
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** Luminous 2px needle: white core with a subtle accent glow. */

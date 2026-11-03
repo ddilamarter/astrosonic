@@ -182,39 +182,6 @@ export function VisualizerDeck({ synth }) {
         </div>
 
         <div className="deck-controls">
-          <div
-            data-slot="c2-vis-source"
-            role="group"
-            aria-label="Visualizer Source"
-            style={{ display: 'inline-flex', gap: '2px', marginRight: '8px', fontFamily: 'monospace' }}
-          >
-            {[
-              { id: 'track', label: 'TRACK' },
-              { id: 'master', label: 'MASTER' }
-            ].map((o) => (
-              <button
-                key={o.id}
-                data-vis-source={o.id}
-                aria-pressed={visualizerSource === o.id}
-                onClick={() => setVisualizerSource(o.id)}
-                title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
-                style={{
-                  background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                  color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
-                  border: '1px solid var(--border)',
-                  padding: '2px 8px',
-                  borderRadius: '4px',
-                  fontSize: '0.75rem',
-                  fontFamily: 'monospace',
-                  fontWeight: visualizerSource === o.id ? 900 : 600,
-                  letterSpacing: '0.08em',
-                  cursor: 'pointer'
-                }}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
           <span
             className="audio-status-badge"
             id="loopSyncBadge"
@@ -235,47 +202,83 @@ export function VisualizerDeck({ synth }) {
         className="visualizer-mode-bar"
         style={{
           display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
           gap: '6px',
           padding: '6px 12px',
           background: 'rgba(0, 0, 0, 0.35)',
           borderBottom: '1px solid var(--border)',
-          alignItems: 'center'
         }}
       >
-        <span
-          style={{
-            fontSize: '0.75rem',
-            color: 'var(--text-dim, var(--text-muted))',
-            fontWeight: 700,
-            letterSpacing: '0.08em',
-            fontFamily: 'monospace'
-          }}
-        >
-          MODE:
-        </span>
-        {[
-          { id: 'timeline', label: 'Phrase Waveform' },
-          { id: 'spectrum', label: 'FFT Spectrum' },
-          { id: 'spectrogram', label: 'Spectrogram' }
-        ].map((m) => (
-          <button
-            key={m.id}
-            className={`vis-mode-btn ${visMode === m.id ? 'active' : ''}`}
-            onClick={() => setVisMode(m.id)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span
             style={{
-              background: visMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-              color: visMode === m.id ? '#000000' : 'var(--text-muted)',
-              border: 'none',
-              padding: '4px 12px',
-              borderRadius: '4px',
-              fontSize: '0.8rem',
-              fontWeight: visMode === m.id ? 900 : 600,
-              cursor: 'pointer'
+              fontSize: '0.75rem',
+              color: 'var(--text-dim, var(--text-muted))',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              fontFamily: 'monospace'
             }}
           >
-            {m.label}
-          </button>
-        ))}
+            MODE:
+          </span>
+          {[
+            { id: 'timeline', label: 'Phrase Waveform' },
+            { id: 'spectrum', label: 'FFT Spectrum' },
+            { id: 'spectrogram', label: 'Spectrogram' }
+          ].map((m) => (
+            <button
+              key={m.id}
+              className={`vis-mode-btn ${visMode === m.id ? 'active' : ''}`}
+              onClick={() => setVisMode(m.id)}
+              style={{
+                background: visMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
+                color: visMode === m.id ? '#000000' : 'var(--text-muted)',
+                border: 'none',
+                padding: '4px 12px',
+                borderRadius: '4px',
+                fontSize: '0.8rem',
+                fontWeight: visMode === m.id ? 900 : 600,
+                cursor: 'pointer'
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div
+          data-slot="c2-vis-source"
+          role="group"
+          aria-label="Visualizer Source"
+          style={{ display: 'inline-flex', gap: '2px', fontFamily: 'monospace' }}
+        >
+          {[
+            { id: 'track', label: 'TRACK' },
+            { id: 'master', label: 'MASTER' }
+          ].map((o) => (
+            <button
+              key={o.id}
+              data-vis-source={o.id}
+              aria-pressed={visualizerSource === o.id}
+              onClick={() => setVisualizerSource(o.id)}
+              title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
+              style={{
+                background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
+                color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
+                border: '1px solid var(--border)',
+                padding: '2px 8px',
+                borderRadius: '4px',
+                fontSize: '0.75rem',
+                fontFamily: 'monospace',
+                fontWeight: visualizerSource === o.id ? 900 : 600,
+                letterSpacing: '0.08em',
+                cursor: 'pointer'
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <canvas
@@ -286,7 +289,7 @@ export function VisualizerDeck({ synth }) {
         onPointerMove={handleScrubMove}
         onPointerUp={(e) => endScrub(e, true)}
         onPointerCancel={(e) => endScrub(e, false)}
-        style={{ width: '100%', height: '180px', display: 'block', background: '#0f172a', touchAction: 'none' }}
+        style={{ width: '100%', height: '120px', display: 'block', background: '#0f172a', touchAction: 'none' }}
       />
     </div>
   );

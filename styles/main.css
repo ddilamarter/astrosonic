@@ -27,7 +27,7 @@ body[data-theme] {
     --panel-radius: 8px;
     --panel-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.7);
     --panel-glow: 0 2px 6px rgba(0, 0, 0, 0.5);
-    --panel-padding: 16px;
+    --panel-padding: 8px;
 }
 
 /* TIER 2: ATOMIC CHASSIS PRIMITIVE */
@@ -198,8 +198,8 @@ body {
 
 /* Zone C0 Conductor overrides */
 .app-header { padding-top: 0; padding-bottom: 0; padding-left: 16px; padding-right: 16px; height: 56px; flex-wrap: nowrap; }
-.app-header .play-btn { font-size: 0.875rem; font-weight: 700; padding: 6px 14px; min-width: 84px; }
-.app-header .user-menu { gap: 14px; }
+.app-header .play-btn { font-size: 0.8rem; font-weight: 700; padding: 5px 10px; min-width: 68px; }
+.app-header .user-menu { gap: 10px; }
 .mode-dropdown-select {
     background: rgba(0,0,0,0.4);
     color: var(--text-main);
@@ -288,7 +288,7 @@ body[data-theme="orbital"] .settings-link:hover { color: #fff; }
 
 /* Column 1: Library */
 .col-left {
-    width: 390px;
+    width: 350px;
     flex-shrink: 0;
     box-sizing: border-box;
     background-color: var(--panel-bg);
@@ -348,7 +348,7 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     min-width: 0;
     max-width: none; 
     width: 100%;
-    padding: 20px 16px; 
+    padding: 12px 12px; 
     display: flex; 
     flex-direction: column; 
     gap: 16px; 
@@ -362,7 +362,7 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     background: var(--panel-sheen), var(--panel-bg);
     border: 1px solid var(--panel-border);
     border-radius: var(--panel-radius);
-    padding: 14px 18px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -488,10 +488,13 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 /* Scrollable Pane for Parameter Cards */
 .cards-scroll-container {
     flex: 1;
+    min-height: 0;
+    min-width: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 6px;
     width: 100%;
     box-sizing: border-box;
     padding-right: 0;
@@ -499,7 +502,7 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 
 /* Column 3: Output & Global */
 .col-right {
-    width: 390px; background-color: var(--panel-bg);
+    width: 350px; background-color: var(--panel-bg);
     scrollbar-width: thin;
     box-sizing: border-box;
     border-left: 1px solid var(--border); padding: var(--panel-padding);
@@ -516,17 +519,18 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     padding: var(--panel-padding);
     transition: border-color 0.2s ease, background-color 0.2s ease;
 }
-h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--text-main);}
+h2 { margin-top: 0; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: var(--text-main);}
 .section-desc { font-size: 0.90rem; color: var(--text-muted); line-height: 1.45; margin-top: 8px; margin-bottom: 14px;}
 
-.mapping-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+
+.mapping-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; min-width: 0; }
 
 /* Global Rack Bypass (RAW / FX) tactile pill. The sticky header row owns the divider, so the inner h2 rule is dropped. */
 .cyber-panel .sticky > h2 { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
 .rack-bypass-btn {
     cursor: pointer;
-    font-size: 0.75rem;
-    padding: 4px 12px;
+    font-size: 0.625rem;
+    padding: 2px 8px;
     border-radius: 999px;
     border: 1px solid var(--border);
     color: var(--text-main);
@@ -548,7 +552,7 @@ h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); 
     align-items: stretch; 
     gap: 8px; 
     background: rgba(128,128,128,0.08); 
-    padding: 14px 16px; 
+    padding: 8px;
     border-radius: 6px; 
     border: 1px solid var(--border); 
     transition: border-color 0.2s, background-color 0.3s;
@@ -556,7 +560,7 @@ h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); 
 .param-card:hover { border-color: var(--accent); }
 .param-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .param-title-group { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
-.param-title { font-weight: 600; font-size: 0.95rem; color: var(--text-main); }
+.param-title { font-weight: 600; font-size: 0.75rem; color: var(--text-main); }
 .param-desc { font-size: 0.75rem; color: var(--text-muted); margin-left: 24px; line-height: 1.3;}
 input[type="checkbox"] { accent-color: var(--accent); transform: scale(1.1); margin:0; cursor: pointer;}
 
@@ -580,13 +584,13 @@ input[type="checkbox"] { accent-color: var(--accent); transform: scale(1.1); mar
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 0.8rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     color: var(--text-muted);
 }
 .slider-meta span.val-badge {
     color: var(--accent);
-    font-size: 0.8rem;
+    font-size: 0.6875rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
@@ -607,7 +611,7 @@ input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 6px; /* 4px trough + 1px border each side (drawn on the track pseudo-element) */
+    height: 5px; /* 3px trough + 1px border each side (drawn on the track pseudo-element) */
     margin: 4px 0;
     background: transparent;
     border: 0;
@@ -617,7 +621,7 @@ input[type="range"] {
 /* Shared trough (identical in Column 1 and Column 3) */
 .mixer-fader::-webkit-slider-runnable-track,
 .mixer-fader-group input[type="range"]::-webkit-slider-runnable-track {
-    height: 4px;
+    height: 3px;
     border-radius: 8px;
     background: var(--bg-color);
     border: 1px solid rgba(255, 255, 255, 0.06);
@@ -626,7 +630,7 @@ input[type="range"] {
 }
 .mixer-fader::-moz-range-track,
 .mixer-fader-group input[type="range"]::-moz-range-track {
-    height: 4px;
+    height: 3px;
     border-radius: 8px;
     background: var(--bg-color);
     border: 1px solid rgba(255, 255, 255, 0.06);
@@ -637,9 +641,9 @@ input[type="range"] {
 .mixer-fader-group input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 12px;
-    height: 12px;
-    margin-top: -4px; /* center 12px thumb (incl. 1px border) on the 6px trough */
+    width: 10px;
+    height: 10px;
+    margin-top: -3px; /* center 10px thumb (incl. 1px border) on the 5px trough */
     border-radius: 50%;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(0, 0, 0, 0.25) 100%), var(--fader-accent, var(--text-muted));
     border: 1px solid rgba(0, 0, 0, 0.6);
@@ -647,8 +651,8 @@ input[type="range"] {
 }
 .mixer-fader::-moz-range-thumb,
 .mixer-fader-group input[type="range"]::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     background: var(--fader-accent, var(--text-muted));
     border: 1px solid rgba(0, 0, 0, 0.6);
@@ -706,7 +710,7 @@ input[type="range"] {
 .eq-band input[type="range"] {
     -webkit-appearance: slider-vertical;
     writing-mode: bt-lr;
-    width: 20px; height: 90px; margin: 0;
+    width: 20px; height: 72px; margin: 0;
 }
 .eq-band span { font-size: 0.65rem; color: var(--text-muted); font-weight: bold;}
 
@@ -1005,10 +1009,13 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
 
 
 
+.eq-module-wrapper { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.eq-module-wrapper .eq-strip { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.eq-module-wrapper .eq-strip .jewel-led { width: 14px; height: 14px; }
+
 /* ==========================================================================
    EQ STRIP FACEPLATE & TOPOLOGY SKINS (scoped via data-topology)
    ========================================================================== */
-.eq-module-wrapper .eq-strip .jewel-led { width: 18px; height: 18px; }
 .eq-module-wrapper .eq-strip .jewel-led.on {
   box-shadow: 0 0 8px var(--track-accent, var(--accent)),
               0 0 16px var(--track-accent, var(--accent)),

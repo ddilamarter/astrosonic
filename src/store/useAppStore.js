@@ -219,6 +219,10 @@ const buildTracksFromSnapshot = (snapTracks) => snapTracks.map((t, i) => {
   };
 });
 
+// Flagship default preset hydrates tracks / transport on a fresh boot (persisted sessions still override).
+const FLAGSHIP_PRESET = FACTORY_GLOBAL_PRESETS[DEFAULT_GLOBAL_PRESET_KEY];
+const FLAGSHIP_TRANSPORT = (FLAGSHIP_PRESET && FLAGSHIP_PRESET.globalTransport) || {};
+
 export const useAppStore = create(persist((set, get) => ({
   // --- GLOBAL CONSOLE PRESETS (C0.6b) ---
   globalPresetKey: DEFAULT_GLOBAL_PRESET_KEY,
@@ -273,13 +277,29 @@ export const useAppStore = create(persist((set, get) => ({
     const target = s.tracks.find((t) => String(t.id) === String(targetTrackId));
     if (!source || !target || source.id === target.id) return;
     const cloned = cloneMatrixForDataType(source.modulationMatrix, target.dataType);
-    set({ tracks: s.tracks.map((t) => (t.id === target.id ? { ...t, modulationMatrix: cloned } : t)) });
+    // Full insert rack (sculpt, pitch, velocity, reverb, filter, overdrive, eq, pan, density, delay) + data sculpting.
+    const clonedModules = {};
+    Object.keys(source.mappingModules || {}).forEach((k) => {
+      if (source.mappingModules[k]) clonedModules[k] = deepClone(source.mappingModules[k]);
+    });
+    const clonedSculpt = source.dataSculpting ? deepClone(source.dataSculpting) : undefined;
+    // Fresh object identities everywhere so Zustand subscribers (useSynthEngine live sync) see the change.
+    set({
+      tracks: s.tracks.map((t) => (t.id === target.id
+        ? {
+          ...t,
+          modulationMatrix: cloned,
+          mappingModules: { ...t.mappingModules, ...clonedModules },
+          ...(clonedSculpt ? { dataSculpting: clonedSculpt } : {}),
+        }
+        : t)),
+    });
     if (s.isPlaying) syncLiveModDepths(target.id, cloned);
   },
 
   // --- MULTI-TRACK STATE ---
   selectedTrackId: 1,
-  tracks: [createTrack(1, 1)],
+  tracks: FLAGSHIP_PRESET ? buildTracksFromSnapshot(FLAGSHIP_PRESET.tracks) : [createTrack(1, 1)],
 
   // --- GLOBAL TRANSPORT STATE ---
   isPlaying: false,
@@ -289,13 +309,13 @@ export const useAppStore = create(persist((set, get) => ({
   // Amalgamation Lab master A/B bypass for all kinetic CV modulation: volatile, never persisted
   amalgamationEnabled: true,
   toggleAmalgamationEnabled: () => set((state) => ({ amalgamationEnabled: !state.amalgamationEnabled })),
-  bpm: INITIAL_BOOT_STATE.bpm,
-  totalBars: INITIAL_BOOT_STATE.totalBars,
-  scale: INITIAL_BOOT_STATE.scale,
-  masterVolume: INITIAL_BOOT_STATE.masterVolume,
+  bpm: FLAGSHIP_TRANSPORT.bpm ?? INITIAL_BOOT_STATE.bpm,
+  totalBars: FLAGSHIP_TRANSPORT.totalBars ?? INITIAL_BOOT_STATE.totalBars,
+  scale: FLAGSHIP_TRANSPORT.scale ?? INITIAL_BOOT_STATE.scale,
+  masterVolume: FLAGSHIP_TRANSPORT.masterVolume ?? INITIAL_BOOT_STATE.masterVolume,
   visualizerSource: INITIAL_BOOT_STATE.visualizerSource,
-  masterLimiterMode: DEFAULT_LIMITER_MODE, // Event Horizon Ceiling: 'clean' | 'warm' | 'brickwall'
-  currentDataType: 'pulsar-vela', // mirrors the selected track's dataType
+  masterLimiterMode: normalizeLimiterMode(FLAGSHIP_PRESET?.masterBus?.masterLimiterMode ?? DEFAULT_LIMITER_MODE), // Event Horizon Ceiling: 'clean' | 'warm' | 'brickwall'
+  currentDataType: FLAGSHIP_PRESET?.tracks?.[0]?.dataType || 'pulsar-vela', // mirrors the selected track's dataType
 
   // --- CUSTOM INGESTS (metadata only; Float32Array payloads live in IndexedDB 'AstroSonicVault') ---
   // Item shape: { id, title, desc, category: 'Custom Ingests', points, format, dateAdded }
@@ -578,11 +598,17 @@ export const useAppStore = create(persist((set, get) => ({
   updateTrackMixer: (id, key, val) => set((s) => ({
     tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: val } } : t)
   })),
-  updateTrackModule: (trackId, moduleName, paramKey, val) => set((s) => ({
+  updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
+    // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
+    const val = (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
+      ? Math.max(0, Math.min(88, Number(rawVal)))
+      : rawVal;
+    return {
     tracks: s.tracks.map((t) => (t.id === trackId && t.mappingModules[moduleName])
       ? { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], [paramKey]: val } } }
       : t)
-  })),
+    };
+  }),
   toggleTrackModulePower: (trackId, moduleName) => set((s) => ({
     tracks: s.tracks.map((t) => {
       if (t.id !== trackId) return t;

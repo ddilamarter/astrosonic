@@ -66,8 +66,8 @@ export const DATASET_VECTORS = {
         slew: 20,
         polarity: 'norm',
         targets: [
-          { id: 't1', dest: '02 PITCH Slew', depth: 65, muted: false },
-          { id: 't2', dest: '06 OVERDRIVE Drive', depth: 50, muted: false },
+          { id: 't1', dest: '02 PIT Detune', depth: 65, muted: false },
+          { id: 't2', dest: '06 OVD Drive', depth: 50, muted: false },
         ],
       },
       lfo1: { rate: '1 bar', waveform: 'Triangle', polarity: 'norm', targets: [] },

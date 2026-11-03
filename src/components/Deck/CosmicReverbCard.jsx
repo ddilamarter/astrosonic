@@ -237,18 +237,18 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
               }
             }}
           />
-          <span className="param-title eq-strip-title font-bold tracking-wide" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{MODULE_REGISTRY.reverb.title}</span>
+          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{MODULE_REGISTRY.reverb.title}</span>
           <Tooltip
             physics={`[${reverbNarrative.targetName}] ${reverbNarrative.physics}`}
             utility={reverbNarrative.utility}
           />
-          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
+          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
             {mode === 'conv' ? 'CONV' : 'ALG'}
           </span>
           <span
             className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default"
             title="Post-insert aux send: sits after Pan at the end of the chain"
-            style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
+            style={{ fontSize: '0.625rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
           >
             [ POST-FX ]
           </span>
@@ -256,7 +256,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             type="button"
             className="cyber-badge font-mono font-bold px-2 py-0.5"
             aria-expanded={isOpen}
-            style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
+            style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
           >
             {isOpen ? 'CLOSE \u25B2' : 'EDIT \u25BC'}
           </button>
@@ -266,8 +266,8 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', overflow: 'visible', opacity: isEnabled ? 1 : 0.8 }}>
           {readouts.map(([label, value, paramKey]) => (
             <div key={label} style={{ display: 'flex', flex: 1, minWidth: 'max-content', alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.78rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{label}</span>
+              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -314,7 +314,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
       <div className="space-y-2">
         {drawerFaders.map(({ key, label, min, max, step, value, reset, set, fmt }) => (
           <div key={key} className="flex items-center gap-2">
-            <span className="text-[0.72rem] uppercase tracking-wider text-[var(--text-muted)] font-medium w-11">{label}</span>
+            <span className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-medium w-11">{label}</span>
             <input
               type="range"
               data-slot="c2-drawer-fader"
@@ -335,7 +335,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
               }}
               className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
             />
-            <span className="text-[0.82rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-14 text-right">
+            <span className="text-[0.7rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-14 text-right">
               {fmt(value)}
             </span>
           </div>

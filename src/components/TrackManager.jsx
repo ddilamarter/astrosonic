@@ -119,6 +119,7 @@ export default function TrackManager() {
   const updateTrackMixer = useAppStore((state) => state.updateTrackMixer);
   const setTrackDataType = useAppStore((state) => state.setTrackDataType);
   const renameTrack = useAppStore((state) => state.renameTrack);
+  const copyModulationMatrix = useAppStore((state) => state.copyModulationMatrix);
 
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
@@ -153,6 +154,36 @@ export default function TrackManager() {
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [pickerState]);
+
+  // "Clone To..." popover state (modeless micro-popover anchored to the clone button).
+  const [cloneState, setCloneState] = useState(null); // { sourceId, rect }
+  const clonePopoverRef = useRef(null);
+
+  const handleClone = (sourceId, targetId) => {
+    copyModulationMatrix(sourceId, targetId);
+    setSelectedTrackId(targetId);
+    setCloneState(null);
+  };
+
+  useEffect(() => {
+    if (!cloneState) return undefined;
+    const close = () => setCloneState(null);
+    const onMouseDown = (e) => {
+      if (clonePopoverRef.current && clonePopoverRef.current.contains(e.target)) return;
+      // Let the trigger button handle its own toggle
+      if (e.target.closest && e.target.closest('[data-clone-trigger]')) return;
+      close();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [cloneState]);
 
   // Inline track rename (double-click the name). Empty input reverts to the default label.
   const [editingId, setEditingId] = useState(null);
@@ -195,7 +226,7 @@ export default function TrackManager() {
       </div>
 
       {/* Dynamic Scrollable Track List */}
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
         {tracks.map((track) => {
           const isSelected = track.id === selectedTrackId;
           const toneIndex = track.toneIndex || 1;
@@ -225,7 +256,7 @@ export default function TrackManager() {
                     }
                   : undefined
               }
-              className={`track-card p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-2 ${
+              className={`track-card p-2 rounded-lg border transition-all cursor-pointer flex flex-col gap-1.5 ${
                 isSelected
                   ? ''
                   : 'border-[var(--border,#2d3748)] hover:brightness-125'
@@ -234,14 +265,14 @@ export default function TrackManager() {
               {/* Top handle bar: safe target for cursor selection */}
               <div
                 onClick={() => setSelectedTrackId(track.id)}
-                className="-mx-2.5 -mt-2.5 h-3 flex items-center justify-center cursor-pointer group"
+                className="-mx-2 -mt-2 h-3 flex items-center justify-center cursor-pointer group"
                 title="Select track"
               >
                 <span className="w-8 h-0.5 rounded-full bg-[var(--border,#2d3748)] opacity-60 group-hover:opacity-100 transition-opacity" />
               </div>
 
               {/* Row 1: Track Label, Tone Chip, and Delete Action */}
-              <div className="group flex items-center justify-between gap-2">
+              <div className="group flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-2 h-2 rounded-full flex-shrink-0 shrink-0"
@@ -266,7 +297,7 @@ export default function TrackManager() {
                         if (e.key === 'Enter') commitRename(track, e.currentTarget.value);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="text-[0.95rem] font-bold tracking-tight min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
+                      className="text-sm font-bold tracking-tight min-w-0 w-full px-1 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-main,#e2e8f0)] border border-[var(--accent,#00e5ff)]/50 outline-none"
                     />
                   ) : (
                     <div
@@ -280,7 +311,7 @@ export default function TrackManager() {
                     >
                       <span
                         data-slot="c1-track-name"
-                        className={`text-[0.95rem] font-bold tracking-tight truncate ${
+                        className={`text-sm font-bold tracking-tight truncate ${
                           isSelected
                             ? 'text-[var(--text-main)]'
                             : 'text-[var(--text-muted,#94a3b8)]'
@@ -323,6 +354,23 @@ export default function TrackManager() {
                   </button>
                 </div>
 
+                <button
+                  type="button"
+                  data-slot="c1-track-clone-btn"
+                  data-clone-trigger
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setCloneState((prev) =>
+                      prev?.sourceId === track.id ? null : { sourceId: track.id, rect }
+                    );
+                  }}
+                  className="text-[12px] text-[var(--text-muted,#94a3b8)] hover:text-[var(--accent,#00e5ff)] px-1 transition-colors leading-none"
+                  title="Clone To..."
+                >
+                  ⧉
+                </button>
+
                 {tracks.length > 1 && (
                   <button
                     onClick={(e) => {
@@ -339,14 +387,14 @@ export default function TrackManager() {
 
 
               {/* Row 2: Mixer Controls (M/S Buttons + VOL & PAN Sliders) */}
-              <div className="grid grid-cols-[auto_1fr] gap-2.5 items-center pt-1.5 border-t border-white/10">
-                <div className="flex flex-col gap-1">
+              <div className="grid grid-cols-[auto_1fr] gap-2 items-center pt-0.5 border-t border-white/10">
+                <div className="flex flex-col gap-0.5">
                   <button
                     onClick={(e) => {
                       setSelectedTrackId(track.id);
                       updateTrackMixer(track.id, 'mute', !mixer.mute);
                     }}
-                    className={`w-7 h-6 text-xs font-bold tracking-wider px-2 py-1 rounded flex items-center justify-center transition-colors ${
+                    className={`w-4.5 h-4.5 text-[9px] font-bold tracking-wider p-0 rounded flex items-center justify-center transition-colors ${
                       mixer.mute
                         ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -370,7 +418,7 @@ export default function TrackManager() {
                           }
                         : undefined
                     }
-                    className={`w-7 h-6 text-xs font-bold tracking-wider px-2 py-1 rounded flex items-center justify-center transition-colors ${
+                    className={`w-4.5 h-4.5 text-[9px] font-bold tracking-wider p-0 rounded flex items-center justify-center transition-colors ${
                       mixer.solo
                         ? 'border'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -382,9 +430,9 @@ export default function TrackManager() {
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-center gap-0.5">
+                    <span className="text-[9px] font-medium text-[var(--text-muted,#94a3b8)] w-7 shrink-0">
                       VOL
                     </span>
                     <input
@@ -404,13 +452,13 @@ export default function TrackManager() {
                       }}
                       className="mixer-fader w-full"
                     />
-                    <span className="text-[0.82rem] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
+                    <span className="text-[9px] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {mixer.volume}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-medium text-[var(--text-muted,#94a3b8)] w-8 shrink-0">
+                  <div className="flex items-center gap-0.5">
+                    <span className="text-[9px] font-medium text-[var(--text-muted,#94a3b8)] w-7 shrink-0">
                       PAN
                     </span>
                     <input
@@ -430,7 +478,7 @@ export default function TrackManager() {
                       }}
                       className="mixer-fader w-full"
                     />
-                    <span className="text-[0.82rem] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
+                    <span className="text-[9px] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {formatPan(mixer.pan)}
                     </span>
                   </div>
@@ -440,6 +488,50 @@ export default function TrackManager() {
           );
         })}
       </div>
+
+      {cloneState &&
+        createPortal(
+          <div
+            ref={clonePopoverRef}
+            data-slot="c1-clone-popover"
+            style={{
+              top: Math.max(12, cloneState.rect.bottom + 4),
+              left: Math.max(12, Math.min(window.innerWidth - 212, cloneState.rect.left)),
+              color: 'var(--text-main)',
+              background: 'var(--lab-surface, #161b26)',
+              border: '1px solid var(--border)',
+              boxShadow: '0 12px 28px -8px rgba(0,0,0,0.6), 0 0 1px var(--border)',
+            }}
+            className="fixed z-[9999] w-[200px] max-h-[240px] overflow-y-auto rounded-lg p-1.5 flex flex-col gap-1"
+          >
+            <div
+              className="text-xs font-mono font-bold tracking-widest uppercase px-1 pb-1 border-b border-[var(--border)]"
+              style={{ color: 'var(--accent)' }}
+            >
+              Clone To...
+            </div>
+            {tracks
+              .filter((t) => t.id !== cloneState.sourceId)
+              .map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-slot="c1-clone-target-btn"
+                  data-target-id={t.id}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    console.log('[CLONE TRIGGER]', { sourceId: cloneState?.sourceId, targetId: t.id });
+                    handleClone(cloneState.sourceId, t.id);
+                  }}
+                  className="text-left text-xs font-mono px-2 py-1 rounded truncate transition-colors text-[var(--text-muted,#94a3b8)] hover:text-[var(--accent,#00e5ff)] hover:bg-white/5"
+                >
+                  {`[ Track ${t.id}: ${t.name && t.name !== `Track ${t.id}` ? t.name + ' / ' : ''}${getDatasetLabel(t.dataType)} ]`}
+                </button>
+              ))}
+          </div>,
+          document.body
+        )}
 
       {pickerState &&
         createPortal(

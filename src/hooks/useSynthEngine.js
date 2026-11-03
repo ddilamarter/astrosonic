@@ -211,6 +211,14 @@ export function useSynthEngine() {
           if (frame === null) frame = requestAnimationFrame(flushRegen);
         }
 
+        // CV routing change on ANY track (e.g. clone onto a background track): re-render that track so its
+        // filter / kinetic-gate / VCA chain rebinds; the post-render synth.start() restarts only changed voices.
+        if (track.modulationMatrix !== before.modulationMatrix &&
+            synth._modSignature(track.modulationMatrix) !== synth._modSignature(before.modulationMatrix)) {
+          pendingRegen.add(track.id);
+          if (frame === null) frame = requestAnimationFrame(flushRegen);
+        }
+
         const modules = track.mappingModules || {};
         Object.keys(modules).forEach((moduleName) => {
           const next = modules[moduleName];

@@ -54,6 +54,24 @@ export const SIGNAL_FLOW_LABELS = Object.freeze([
 // Zone C0: Header / Conductor transport. Cataloged by the real DOM ids in Header.jsx.
 export const ZONE_C0 = HEADER_ELEMENTS;
 
+// Zone C0 data-slot coordinates (Global Conductor preset controls).
+export const ZONE_C0_SLOTS = Object.freeze({
+  presetSelect: 'c0-preset-select',
+  presetSave: 'c0-preset-save'
+});
+
+// Zone C1 track-level clone control (rendered once per track strip).
+export const ZONE_C1_CLONE_SLOT = 'c1-track-clone-btn';
+
+// Canonical Module 10 (Delay) feedback ceiling (gain) and its percent-scale equivalent.
+export const DELAY_FEEDBACK_MAX = 0.88;
+export const DELAY_FEEDBACK_MAX_PCT = 88;
+
+// The 10 canonical module destination prefixes (each must be reachable via LIVE_TARGET_DESTINATIONS).
+export const CANONICAL_DESTINATION_PREFIXES = Object.freeze([
+  '01 SCU', '02 PIT', '03 DYN', '04 RVB', '05 FLT', '06 OVD', '07 EQ', '08 PAN', '09 RHYTHM', '10 DLY'
+]);
+
 // Zone C1: Track Manager. Every rendered track strip must contain all required child slots.
 export const ZONE_C1 = Object.freeze({
   strip: 'c1-track-strip',

@@ -2,6 +2,7 @@
 import { useAppStore } from '../../store/useAppStore.js';
 import { combineDatasetGroups, useDatasetCatalog } from '../../constants/datasetCatalog.js';
 import { LabLauncher } from '../Primitives/LabLauncher.jsx';
+import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 
 // Immutable built-in catalog. Always combine with customDatasets via combineDatasetGroups().
 export const STATIC_DATASET_GROUPS = [
@@ -93,7 +94,7 @@ export function DatasetLibrary() {
     <div className="cyber-panel col-sources w-full min-w-0 flex flex-col overflow-hidden flex-shrink-0 p-4">
       {/* Header */}
       <div className="w-full min-w-0 flex items-center justify-between mb-3 pb-3 border-b border-space-border">
-        <h3 className="text-sm font-semibold text-space-text truncate">Telemetry &amp; Observatory</h3>
+        <SectionHeader as="h3" className="truncate">Telemetry &amp; Observatory</SectionHeader>
         <span className="text-xs px-2 py-1 rounded bg-space-accent/10 text-space-accent font-medium">
           {totalSets} Sets
         </span>

@@ -13,12 +13,18 @@ const SOURCE_OPTIONS = [
 
 // Verified live Web Audio destinations (the only options offered in the dropdown).
 export const LIVE_TARGET_DESTINATIONS = [
+  { value: '01 SCU Transient', label: '01 SCULPT Transient [ATTACK SHAPE]' },
+  { value: '03 DYN Threshold', label: '03 DYNAMICS Threshold [DUCK PUNCH]' },
   { value: '09 RHYTHM Gate', label: '09 RHYTHM Gate [HARD CHOP]' },
   { value: '05 FLT Cutoff', label: '05 FILTER Cutoff [WIDE SWEEP]' },
   { value: '05 FLT Reso', label: '05 FILTER Reso [RESONANCE PEAK]' },
   { value: '08 PAN Offset', label: '08 PAN Offset [STEREO SWEEP]' },
   { value: '04 RVB Space', label: '04 REVERB Space (Wet Bloom)' },
   { value: '07 EQ Formant', label: '07 EQ Formant (Mid Presence)' },
+  { value: '02 PIT Detune', label: '02 PITCH Detune (Cosmic Vibrato)' },
+  { value: '06 OVD Drive', label: '06 OVERDRIVE Drive (Harmonic Grit)' },
+  { value: '10 DLY Time', label: '10 DELAY Time (Time Warp)' },
+  { value: '10 DLY Feedback', label: '10 DELAY Feedback (Echo Wash)' },
 ];
 
 const SOURCES = [

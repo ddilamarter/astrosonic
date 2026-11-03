@@ -79,23 +79,23 @@ export function Header({ triggerBufferUpdate } = {}) {
   ];
 
   return (
-    <div className="app-header h-14 px-4 bg-[#0d1117] border-b border-white/10 gap-3 flex-nowrap">
+    <div className="app-header h-14 px-4 bg-[#0d1117] border-b border-white/10 gap-2 flex-nowrap w-full max-w-full">
       {/* C0.1 Brand Hub */}
-      <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
+      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
         <div className="logo text-base font-bold tracking-widest text-white">
           🪐 ASTROSONIC <span className="text-xs text-[var(--text-dim)] font-mono" style={{ fontWeight: 'normal' }}>V0.50 (React)</span>
         </div>
       </div>
 
       {/* C0.2 Transport Cluster */}
-      <div className="flex items-center gap-2 shrink-0" id="conductorTransport">
+      <div className="flex items-center gap-1.5 shrink-0" id="conductorTransport">
         <button
-          className={`play-btn text-sm font-bold tracking-wider px-2.5 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
+          className={`play-btn text-sm font-bold tracking-tight px-2 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
           id="playBtn"
           onClick={togglePlayback}
           aria-label="Toggle Transport"
         >
-          <svg className="transport-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <svg className="transport-icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
             {isPlaying ? <path d="M6 6h12v12H6z" /> : <path d="M8 5v14l11-7z" />}
           </svg>
           <span id="playBtnText">{isPlaying ? 'Stop' : 'Play'}</span>
@@ -144,7 +144,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
         <select
           id="scaleSelect"
-          className="mode-dropdown-select text-sm font-semibold py-1 px-2"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
           value={scale}
           onChange={(e) => setScale(e.target.value)}
           title="Key / Scale"
@@ -166,7 +166,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">BARS</span>
         <select
           id="loopLengthSelect"
-          className="mode-dropdown-select text-sm font-mono font-semibold py-1 px-2"
+          className="mode-dropdown-select text-xs font-mono font-semibold py-1 px-2"
           value={totalBars}
           onChange={(e) => setTotalBars(e.target.value)}
           title="Phrase Length"
@@ -187,7 +187,7 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.6 Master Output */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0">
         <span className="text-xs font-semibold text-[var(--text-dim)]" title="Master Volume">🔊</span>
         <input
           type="range"
@@ -197,7 +197,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           value={masterVolume}
           onChange={(e) => setMasterVolume(e.target.value)}
           onDoubleClick={() => setMasterVolume(80)}
-          className="w-20" style={{ width: '80px', margin: 0, cursor: 'pointer' }}
+          className="w-16" style={{ width: '64px', margin: 0, cursor: 'pointer' }}
           title="Master Volume"
         />
         <span
@@ -249,12 +249,12 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.7 Session */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           id="openSessionBtn"
           type="button"
           onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
-          className="font-mono text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-[11px] font-bold uppercase tracking-tight px-1.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Open .astrosonic session (or drop a file anywhere)"
         >
           Open
@@ -263,7 +263,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="saveSessionBtn"
           type="button"
           onClick={handleSaveSession}
-          className="font-mono text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-[11px] font-bold uppercase tracking-tight px-1.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
           title="Save .astrosonic session"
         >
           Save

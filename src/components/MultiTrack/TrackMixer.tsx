@@ -86,7 +86,7 @@ export function TrackMixer() {
                 step="0.01"
                 value={track.gain}
                 onChange={(e) => updateTrackGain(track.id, parseFloat(e.target.value))}
-                className="h-32 w-8"
+                className="h-24 w-8"
                 style={{
                   writingMode: 'bt-lr',
                   WebkitAppearance: 'slider-vertical',

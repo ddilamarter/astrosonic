@@ -2,6 +2,7 @@ import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { LabLauncher } from '../Primitives/LabLauncher.jsx';
+import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 import { SliderRow } from '../Common/SliderRow.jsx';
 import { LIMITER_MODES } from '../../dsp/master-limiter.js';
 import { downloadManifest } from '../../export/manifest-export.js';
@@ -21,16 +22,16 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
   };
 
   return (
-    <div className="col-right w-[390px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
+    <div className="col-right w-[350px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
       {/* 2. MASTER SPATIAL FIELD */}
       <div data-slot="c3-master-rack" className="cyber-panel col-master section-box">
-        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">
+        <SectionHeader>
           Master Spatial Field
           <Tooltip
             physics="Mid/Side matrix expanding high-frequency side phase while centering low frequencies."
             utility="Creates wide ambient soundstages with mono club sub stability."
           />
-        </h2>
+        </SectionHeader>
         <p className="section-desc">
           Sculpt the stereo image. Expand high frequencies past the speakers while anchoring low-end sub frequencies dead center.
         </p>
@@ -63,13 +64,13 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
 
       {/* 3. EVENT HORIZON CEILING */}
       <div data-slot="c3-limiter-mode" className="cyber-panel col-master section-box">
-        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">
+        <SectionHeader>
           Event Horizon Ceiling
           <Tooltip
             physics="Master-bus ceiling: clean -3 dBFS clamp, warm tanh saturation, or brickwall hard clamp."
             utility="Protects playback and the exported WAV from overs; warm adds gentle harmonic glue."
           />
-        </h2>
+        </SectionHeader>
         <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
           {LIMITER_MODES.map((m) => (
             <button
@@ -88,10 +89,10 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
 
       {/* 4. EXPORT & RENDER */}
       <div className="cyber-panel col-master section-box">
-        <h2 className="text-[0.95rem] font-bold uppercase tracking-wider text-white">Export & Render</h2>
+        <SectionHeader>Export & Render</SectionHeader>
         <button
           data-slot="c3-export-wav"
-          className="export-trigger mb-3 text-sm font-bold tracking-wider py-2.5"
+          className="export-trigger mb-3 text-xs font-bold tracking-wider py-2.5"
           onClick={() => { onExportWav?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export Audio (.wav) ]
@@ -102,7 +103,7 @@ export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
         </button>
         <button
           data-slot="c3-export-midi"
-          className="export-trigger text-sm font-bold tracking-wider py-2.5"
+          className="export-trigger text-xs font-bold tracking-wider py-2.5"
           onClick={() => { onExportMidi?.(); bundleIfEnabled(); }}
         >
           [ ⤓ Export MIDI (.mid) ]

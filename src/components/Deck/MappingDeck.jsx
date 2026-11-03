@@ -16,7 +16,7 @@ function DrawerFader({ paramKey, ...props }) {
   );
 }
 
-// Unified 74px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
+// Unified 56px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
 function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activePopover, setActivePopover, activeColor, children }) {
   const open = activePopover === id;
   const toggleOpen = () => setActivePopover((p) => (p === id ? null : id));
@@ -43,13 +43,13 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
           }
         }}
         style={{
-          height: '74px',
-          minHeight: '74px',
+          height: '56px',
+          minHeight: '56px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '8px 12px',
+          padding: '6px 10px',
           borderRadius: '6px',
           borderColor: `${activeColor}35`,
           borderLeftWidth: '3px',
@@ -90,16 +90,16 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
             }}
           />
           </div>
-          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{title}</span>
+          <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{title}</span>
           <Tooltip physics={physics} utility={utility} />
-          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
+          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
             {badge}
           </span>
           <button
             type="button"
             className="cyber-badge font-mono font-bold px-2 py-0.5"
             aria-expanded={open}
-            style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
+            style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
           >
             {open ? 'CLOSE ▲' : 'EDIT ▼'}
           </button>
@@ -122,15 +122,15 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
               style={{
                 display: 'flex',
                 flex: 1,
-                minWidth: 'max-content',
+                minWidth: 0,
                 alignItems: 'baseline',
                 justifyContent: 'center',
                 gap: '4px',
                 whiteSpace: 'nowrap'
               }}
             >
-              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.78rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>{value}</span>
+              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{label}</span>
+              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>{value}</span>
             </div>
           ))}
         </div>
@@ -227,7 +227,7 @@ export function MappingDeck() {
 
   return (
     <div
-      className="cards-scroll-container flex-1 flex flex-col overflow-y-auto"
+      className="cards-scroll-container flex-1 min-h-0 flex flex-col overflow-y-auto"
       style={{
         '--track-accent': activeColor,
         '--track-module-bg': `${activeColor}1a`,
@@ -236,7 +236,7 @@ export function MappingDeck() {
     >
       {/* 1. MAPPING ENGINE */}
       <div className="cyber-panel col-inspector section-box">
-        <div className="sticky top-0 z-20 grid grid-cols-2 gap-[15px] items-center pt-2 pb-3 mb-2 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[90px]">
+        <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 items-center pt-2 pb-3 mb-2 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[68px]">
           <div className="flex flex-col items-start gap-1.5 pl-3">
             <h2>Rule The Cosmos</h2>
             <button
@@ -246,7 +246,7 @@ export function MappingDeck() {
               data-slot="c2-master-bypass"
               aria-label="Toggle Master FX Bypass"
               onClick={toggleRackBypass}
-              className={`rack-bypass-btn cyber-badge text-[0.75rem] font-mono font-bold tracking-wider px-2.5 py-1 ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
+              className={`rack-bypass-btn cyber-badge text-[0.625rem] font-mono font-bold tracking-wider px-2.5 py-1 ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
             >
               {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
             </button>
@@ -268,10 +268,10 @@ export function MappingDeck() {
                 }
               }}
               style={{
-                height: '74px',
-                minHeight: '74px',
+                height: '56px',
+                minHeight: '56px',
                 boxSizing: 'border-box',
-                padding: '8px 12px',
+                padding: '6px 10px',
                 borderRadius: '6px',
                 borderColor: `${activeColor}35`,
                 borderLeftWidth: '3px',
@@ -309,7 +309,7 @@ export function MappingDeck() {
                     className={`jewel-led ${amalgamationEnabled ? 'on' : 'off'}`}
                   />
                   </div>
-                  <span className="param-title eq-strip-title font-bold tracking-wide text-white text-[0.95rem] font-mono whitespace-nowrap min-w-0">
+                  <span className="param-title eq-strip-title font-bold tracking-wide text-white text-[0.75rem] font-mono whitespace-nowrap min-w-0">
                     AMALGAMATION LAB
                   </span>
                 </div>
@@ -366,19 +366,6 @@ export function MappingDeck() {
             setActivePopover={setActivePopover}
             activeColor={activeColor}
           >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Slew Limiting</span>
-              <button
-                type="button"
-                className="cyber-badge"
-                role="switch"
-                aria-checked={sculpt.slewEnabled}
-                onClick={() => updateSculpt({ slewEnabled: !sculpt.slewEnabled })}
-                style={{ cursor: 'pointer', color: sculpt.slewEnabled ? activeColor : 'var(--text-muted)' }}
-              >
-                {sculpt.slewEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
             <DrawerFader paramKey="slewAttack"
               label="Attack Smoothing"
               value={sculpt.slewAttack}
@@ -696,13 +683,13 @@ export function MappingDeck() {
                 }
               }}
               style={{
-                height: '74px',
-                minHeight: '74px',
+                height: '56px',
+                minHeight: '56px',
                 boxSizing: 'border-box',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                padding: '8px 12px',
+                padding: '6px 10px',
                 borderRadius: '6px',
                 borderColor: `${activeColor}35`,
                 borderLeftWidth: '3px',
@@ -743,18 +730,18 @@ export function MappingDeck() {
                 }}
               />
               </div>
-              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '1.05rem' }}>{MODULE_REGISTRY.eq.title}</span>
+              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{MODULE_REGISTRY.eq.title}</span>
               <Tooltip
                 {...narrativeFor('eq')}
               />
-              <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.78rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
+              <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
                 {EQ_TOPOLOGY_LABELS[eqState.topology]?.badge || String(eqState.topology).toUpperCase()}
               </span>
               <button
                 type="button"
                 className="cyber-badge font-mono font-bold px-2 py-0.5"
                 aria-expanded={activePopover === 'eq'}
-                style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-main)' }}
+                style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
               >
                 {activePopover === 'eq' ? 'CLOSE ▲' : 'EDIT ▼'}
               </button>
@@ -777,15 +764,15 @@ export function MappingDeck() {
                     style={{
                       display: 'flex',
                       flex: 1,
-                      minWidth: 'max-content',
+                      minWidth: 0,
                       alignItems: 'baseline',
                       justifyContent: 'center',
                       gap: '4px',
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    <span data-slot="c2-readout-label" data-param-key={bandKey} className="font-mono text-[0.78rem] font-semibold text-[var(--text-muted)]" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{freq}</span>
-                    <span data-slot="c2-readout-value" data-param-key={bandKey} className="text-[0.90rem] font-mono font-semibold" style={{ fontSize: '0.90rem', fontWeight: 600, color: activeColor }}>
+                    <span data-slot="c2-readout-label" data-param-key={bandKey} className="font-mono text-[0.625rem] font-semibold text-[var(--text-muted)]" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{freq}</span>
+                    <span data-slot="c2-readout-value" data-param-key={bandKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>
                       {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)}
                     </span>
                   </div>
@@ -867,10 +854,10 @@ export function MappingDeck() {
                           }}
                         />
                       </div>
-                      <span className="font-mono text-[0.78rem] text-[var(--text-dim)]" style={{ fontSize: '0.78rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
+                      <span className="font-mono text-[0.625rem] text-[var(--text-dim)]" style={{ fontSize: '0.625rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
                         {freq}
                       </span>
-                      <span className="cyber-badge font-mono text-[0.78rem] font-semibold" style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
+                      <span className="cyber-badge font-mono text-[0.625rem] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
                         {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)} dB
                       </span>
                     </div>
@@ -916,7 +903,7 @@ export function MappingDeck() {
               label="Feedback"
               value={delayState.feedback}
               min={0}
-              max={85}
+              max={88}
               defaultValue={30}
               unit="%"
               onChange={(feedback) => updateTrackModule(activeTrack?.id, 'delay', 'feedback', feedback)}

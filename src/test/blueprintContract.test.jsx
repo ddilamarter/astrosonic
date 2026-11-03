@@ -1,18 +1,21 @@
-﻿import React from 'react';
+import React from 'react';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import { Header } from '../components/Header/Header.jsx';
 import TrackManager from '../components/TrackManager.jsx';
-import { ModulationLabView } from '../components/Modal/ModulationLabView.jsx';
+import { ModulationLabView, LIVE_TARGET_DESTINATIONS } from '../components/Modal/ModulationLabView.jsx';
 import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
 import { useAppStore, computeScrubSnap, computeMetricBar } from '../store/useAppStore.js';
-import { SynthEngine } from '../dsp/synth-engine.js';
+import { SynthEngine, applySculptBitePCM, applyKineticGatePCM, applyDynCompPCM, DELAY_FB_CEILING } from '../dsp/synth-engine.js';
 import { SpectralVisualizer } from '../ui/spectral-visualizer.js';
 import { buildManifestMarkdown } from '../export/manifest-export.js';
 import { ObservatoryModal } from '../components/Modal/ObservatoryModal.jsx';
 import { ProvenanceLabView } from '../components/Lab/ProvenanceLabView.jsx';
+import { DatasetLibrary } from '../components/Library/DatasetLibrary.jsx';
+import { SectionHeader } from '../components/Primitives/SectionHeader.jsx';
+import { Tooltip } from '../components/Common/Tooltip.jsx';
 
 import { serializeSessionBundle, parseSessionFile, float32ToBase64, base64ToFloat32 } from '../export/session-file.js';
 import { DATASET_PROVENANCE, getProvenanceForDataset, DEFAULT_SIZZLE } from '../constants/datasetProvenance.js';
@@ -27,7 +30,12 @@ import {
   C2_FACEPLATE_SCHEMA,
   MODULE_BOM,
   getModulePhysicsNarrative,
-  ARCHETYPE_DSP_MAPPING
+  ARCHETYPE_DSP_MAPPING,
+  ZONE_C0_SLOTS,
+  ZONE_C1_CLONE_SLOT,
+  DELAY_FEEDBACK_MAX,
+  DELAY_FEEDBACK_MAX_PCT,
+  CANONICAL_DESTINATION_PREFIXES
 } from '../constants/blueprintManifest.js';
 
 const bySlot = (root, slot) => [...root.querySelectorAll(`[data-slot="${slot}"]`)];
@@ -420,6 +428,122 @@ describe('Blueprint contract: Zone C3 Master Bus', () => {
   });
 });
 
+describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () => {
+  it('SectionHeader primitive renders strict All-Caps compact typography classes', () => {
+    const { container } = render(<SectionHeader>Hello World</SectionHeader>);
+    const el = container.firstChild;
+    expect(el.tagName.toLowerCase()).toBe('h2');
+    expect(el.className).toContain('text-xs');
+    expect(el.className).toContain('font-bold');
+    expect(el.className).toContain('tracking-widest');
+    expect(el.className).toContain('uppercase');
+    // CSS uppercase transforms text visually; the source text itself is left intact
+    expect(el.textContent).toBe('Hello World');
+  });
+
+  it('SectionHeader supports an alternate tag via the `as` prop (DatasetLibrary uses h3)', () => {
+    const { container } = render(<SectionHeader as="h3">Scoped</SectionHeader>);
+    expect(container.firstChild.tagName.toLowerCase()).toBe('h3');
+  });
+
+  it.each([
+    ['Telemetry & Observatory', () => render(<DatasetLibrary />)],
+    ['Master Spatial Field', () => render(<MasterRack />)],
+    ['Event Horizon Ceiling', () => render(<MasterRack />)],
+    ['Export & Render', () => render(<MasterRack />)]
+  ])('renders the "%s" header as the shared uppercase SectionHeader primitive', (label, renderFn) => {
+    const { container } = renderFn();
+    // Case-insensitive match reflects the CSS `uppercase` transform (source text may be mixed-case).
+    const headers = [...container.querySelectorAll('h2, h3')].filter((h) =>
+      h.textContent.trim().toUpperCase().startsWith(label.toUpperCase())
+    );
+    expect(headers.length, `missing header "${label}"`).toBeGreaterThan(0);
+    headers.forEach((h) => {
+      expect(h.className).toContain('text-xs');
+      expect(h.className).toContain('font-bold');
+      expect(h.className).toContain('tracking-widest');
+      expect(h.className).toContain('uppercase');
+    });
+  });
+
+  it('every C1/C3 section header shares an identical typography class signature', () => {
+    const { container: c1 } = render(<DatasetLibrary />);
+    const { container: c3 } = render(<MasterRack />);
+    const headers = [
+      ...[...c1.querySelectorAll('h2, h3')].filter((h) => /telemetry & observatory/i.test(h.textContent)),
+      ...[...c3.querySelectorAll('h2, h3')].filter((h) =>
+        /master spatial field|event horizon ceiling|export & render/i.test(h.textContent)
+      )
+    ];
+    expect(headers.length).toBeGreaterThanOrEqual(4);
+    const signature = 'text-xs font-bold tracking-widest uppercase';
+    headers.forEach((h) => {
+      signature.split(' ').forEach((cls) => expect(h.className).toContain(cls));
+    });
+  });
+});
+describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, waveform shrink', () => {
+  it('Reverb module title uses the exact same text primitive classes/size as Delay and Sculpt', () => {
+    const { container } = render(<MappingDeck />);
+    const reverbStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
+    const delayStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'delay');
+    const reverbTitle = reverbStrip.querySelector('.param-title.eq-strip-title');
+    const delayTitle = delayStrip.querySelector('.param-title.eq-strip-title');
+    expect(reverbTitle).not.toBeNull();
+    expect(delayTitle).not.toBeNull();
+    expect(reverbTitle.className).toBe(delayTitle.className);
+    expect(reverbTitle.style.fontSize).toBe(delayTitle.style.fontSize);
+    expect(reverbTitle.style.fontSize).toBe('0.75rem');
+  });
+
+  it('removes the redundant internal Slew Limiting ON/OFF toggle from the Sculpt drawer', () => {
+    const { container } = render(<MappingDeck />);
+    const sculptStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'sculpt');
+    fireEvent.click(sculptStrip.querySelector('[role="button"][aria-expanded]'));
+    const labels = [...sculptStrip.querySelectorAll('.mode-dropdown-label')].map((n) => n.textContent);
+    expect(labels).not.toContain('Slew Limiting');
+    expect(labels).toContain('Invert Curve');
+    expect(sculptStrip.querySelector('[data-param-key="invert"]')).not.toBeNull();
+  });
+
+  it('C2 waveform canvas height is shrunk by 15-20% from the prior 150px baseline', () => {
+    const { container } = render(<VisualizerDeck synth={null} />);
+    const canvas = container.querySelector('#astroVisualizer');
+    const height = parseInt(canvas.style.height, 10);
+    expect(height).toBeGreaterThan(0);
+    expect(height).toBeLessThanOrEqual(150 * 0.85);
+    expect(height).toBeGreaterThanOrEqual(150 * 0.80 - 1);
+  });
+});
+
+describe('EOSS Layer 5: dynamic Tooltip contract (no static fallback overrides dynamic dataset strings)', () => {
+  it('renders a dynamic dataset string passed via `physics` prop', () => {
+    const { container } = render(<Tooltip physics="Test-Nova" utility="Dynamic utility payload" />);
+    const hint = container.querySelector('.tooltip-hint');
+    expect(hint).not.toBeNull();
+    act(() => { fireEvent.mouseEnter(hint); });
+    const tooltip = document.body.querySelector('.tooltip-floating');
+    expect(tooltip).not.toBeNull();
+    expect(tooltip).toHaveTextContent('Test-Nova');
+    act(() => { fireEvent.mouseLeave(hint); });
+  });
+
+  it('re-renders with a different dynamic dataset string and reflects it with no stale/static text', () => {
+    const { container, rerender } = render(<Tooltip physics="Dataset-Alpha" utility="u" />);
+    const hint = container.querySelector('.tooltip-hint');
+    act(() => { fireEvent.mouseEnter(hint); });
+    expect(document.body.querySelector('.tooltip-floating')).toHaveTextContent('Dataset-Alpha');
+    act(() => { fireEvent.mouseLeave(hint); });
+
+    rerender(<Tooltip physics="Dataset-Omega" utility="u" />);
+    act(() => { fireEvent.mouseEnter(hint); });
+    const tooltip = document.body.querySelector('.tooltip-floating');
+    expect(tooltip).toHaveTextContent('Dataset-Omega');
+    expect(tooltip.textContent).not.toContain('Dataset-Alpha');
+    act(() => { fireEvent.mouseLeave(hint); });
+  });
+});
+
 describe('Provenance & track naming', () => {
   it('renameTrack updates only the targeted track name', () => {
     const { tracks } = useAppStore.getState();
@@ -709,6 +833,317 @@ describe('Silent transport jog: metric snap', () => {
       fireEvent.pointerUp(canvas, { clientX: 20, pointerId: 1 });
       fireEvent.pointerCancel(canvas, { pointerId: 1 });
     }).not.toThrow();
+  });
+});
+
+
+describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE destinations, delay clamp)', () => {
+  it('LIVE_TARGET_DESTINATIONS covers all 10 canonical destinations with unique values', () => {
+    const values = LIVE_TARGET_DESTINATIONS.map((d) => d.value);
+    expect(new Set(values).size).toBe(values.length);
+    CANONICAL_DESTINATION_PREFIXES.forEach((prefix) => {
+      expect(values.some((v) => v.startsWith(prefix)), `missing destination ${prefix}`).toBe(true);
+    });
+    expect(CANONICAL_DESTINATION_PREFIXES.length).toBe(10);
+  });
+
+  it('every LIVE destination resolves to a live AudioParam (assignable)', () => {
+    const p = () => ({ gain: {}, detune: {}, Q: {}, pan: {}, threshold: {}, delayTime: {} });
+    const voice = {
+      sculptVca: p(), dynComp: p(), filterNode: p(), pannerNode: p(), gateNode: p(), preDriveGain: p(),
+      delayNode: p(), delayFeedback: p(), sourceNode: p(), reverbGain: p(), eqMid: p()
+    };
+    const synth = new SynthEngine();
+    LIVE_TARGET_DESTINATIONS.forEach(({ value }) => {
+      const info = synth._modDestInfo(voice, value);
+      expect(info, `destination not assignable: ${value}`).not.toBeNull();
+      expect(info.param).toBeTruthy();
+    });
+  });
+
+  it('mounts c0-preset-select and c0-preset-save exactly once in the Header', () => {
+    const { container } = render(<Header />);
+    expect(bySlot(container, ZONE_C0_SLOTS.presetSelect).length).toBe(1);
+    expect(bySlot(container, ZONE_C0_SLOTS.presetSave).length).toBe(1);
+    expect(bySlot(container, ZONE_C0_SLOTS.presetSelect)[0].tagName.toLowerCase()).toBe('select');
+    expect(bySlot(container, ZONE_C0_SLOTS.presetSave)[0].tagName.toLowerCase()).toBe('button');
+  });
+
+  it('mounts c1-track-clone-btn once per track strip and wires it to copyModulationMatrix', () => {
+    if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
+    const original = useAppStore.getState().copyModulationMatrix;
+    const calls = [];
+    useAppStore.setState({ copyModulationMatrix: (a, b) => calls.push([a, b]) });
+    try {
+      const { container } = render(<TrackManager />);
+      const strips = bySlot(container, ZONE_C1.strip);
+      expect(strips.length).toBeGreaterThanOrEqual(2);
+      strips.forEach((strip) => expect(bySlot(strip, ZONE_C1_CLONE_SLOT).length).toBe(1));
+      const first = strips[0];
+      const sourceId = first.getAttribute('data-track-id');
+      expect(document.querySelector('[data-slot="c1-clone-popover"]')).toBeNull();
+      act(() => bySlot(first, ZONE_C1_CLONE_SLOT)[0].click());
+      const popover = document.querySelector('[data-slot="c1-clone-popover"]');
+      expect(popover).not.toBeNull();
+      const targets = Array.from(popover.querySelectorAll('[data-slot="c1-clone-target-btn"]'));
+      const expectedIds = useAppStore.getState().tracks.map((t) => String(t.id)).filter((id) => id !== sourceId);
+      expect(targets.map((b) => b.getAttribute('data-target-id'))).toEqual(expectedIds);
+      expect(calls.length).toBe(0);
+      act(() => targets[0].click());
+      expect(String(calls[0]?.[1])).toBe(expectedIds[0]);
+      expect(document.querySelector('[data-slot="c1-clone-popover"]')).toBeNull();
+      // Escape dismissal
+      act(() => bySlot(first, ZONE_C1_CLONE_SLOT)[0].click());
+      expect(document.querySelector('[data-slot="c1-clone-popover"]')).not.toBeNull();
+      act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(document.querySelector('[data-slot="c1-clone-popover"]')).toBeNull();
+      // Click-outside dismissal
+      act(() => bySlot(first, ZONE_C1_CLONE_SLOT)[0].click());
+      act(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+      expect(document.querySelector('[data-slot="c1-clone-popover"]')).toBeNull();
+      expect(calls.length).toBe(1);
+      expect(String(calls[0][0])).toBe(first.getAttribute('data-track-id'));
+      expect(calls[0][1]).not.toBe(calls[0][0]);
+    } finally {
+      useAppStore.setState({ copyModulationMatrix: original });
+    }
+  });
+  it('UI click flow: clone popover on Track 1 -> Track 3 target copies mappingModules and selects Track 3', () => {
+    while (useAppStore.getState().tracks.length < 3) useAppStore.getState().addTrack();
+    const [t1, , t3] = useAppStore.getState().tracks;
+    const marker = { enabled: true, uiCloneMarker: 0.4242 };
+    act(() => {
+      useAppStore.setState({
+        selectedTrackId: t1.id,
+        tracks: useAppStore.getState().tracks.map((t) => (t.id === t1.id
+          ? { ...t, mappingModules: { ...t.mappingModules, reverb: { ...(t.mappingModules?.reverb || {}), ...marker } } }
+          : t)),
+      });
+    });
+    const { container } = render(<TrackManager />);
+    const strip1 = bySlot(container, ZONE_C1.strip).find((s) => s.getAttribute('data-track-id') === String(t1.id));
+    expect(strip1).toBeTruthy();
+    fireEvent.click(bySlot(strip1, ZONE_C1_CLONE_SLOT)[0]);
+    const popover = document.querySelector('[data-slot="c1-clone-popover"]');
+    expect(popover).not.toBeNull();
+    const target = Array.from(popover.querySelectorAll('[data-slot="c1-clone-target-btn"]'))
+      .find((b) => b.getAttribute('data-target-id') === String(t3.id));
+    expect(target).toBeTruthy();
+    fireEvent.click(target);
+    const state = useAppStore.getState();
+    const dst = state.tracks.find((t) => t.id === t3.id);
+    const src = state.tracks.find((t) => t.id === t1.id);
+    expect(dst.mappingModules.reverb.uiCloneMarker).toBe(0.4242);
+    expect(dst.mappingModules).toEqual(expect.objectContaining(JSON.parse(JSON.stringify(src.mappingModules))));
+    expect(dst.mappingModules.reverb).not.toBe(src.mappingModules.reverb);
+    expect(state.selectedTrackId).toBe(t3.id);
+    expect(document.querySelector('[data-slot="c1-clone-popover"]')).toBeNull();
+  });
+
+
+
+  it('copyModulationMatrix deep-clones modulation routing without mutating target identity', () => {
+    if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
+    const [src, dst] = useAppStore.getState().tracks;
+    const marker = { id: 'tz', dest: '05 FLT Cutoff', depth: 33, muted: false };
+    const srcMatrix = JSON.parse(JSON.stringify(src.modulationMatrix));
+    srcMatrix.telemetry.polarity = 'inv';
+    srcMatrix.telemetry.slew = 77;
+    srcMatrix.telemetry.targets = [marker];
+    useAppStore.setState({
+      tracks: useAppStore.getState().tracks.map((t) => (t.id === src.id ? { ...t, modulationMatrix: srcMatrix } : t)),
+    });
+    const dstBefore = useAppStore.getState().tracks.find((t) => t.id === dst.id);
+    act(() => useAppStore.getState().copyModulationMatrix(src.id, dst.id));
+    const dstAfter = useAppStore.getState().tracks.find((t) => t.id === dst.id);
+    const srcAfter = useAppStore.getState().tracks.find((t) => t.id === src.id);
+    expect(dstAfter.modulationMatrix.telemetry.targets).toEqual([marker]);
+    expect(dstAfter.modulationMatrix.telemetry.polarity).toBe('inv');
+    expect(dstAfter.modulationMatrix.telemetry.slew).toBe(77);
+    expect(dstAfter.modulationMatrix).not.toBe(srcAfter.modulationMatrix);
+    expect(dstAfter.modulationMatrix.telemetry.targets[0]).not.toBe(srcAfter.modulationMatrix.telemetry.targets[0]);
+    expect(dstAfter.dataType).toBe(dstBefore.dataType);
+    expect(dstAfter.name).toBe(dstBefore.name);
+    expect(dstAfter.mixer).toEqual(dstBefore.mixer);
+    expect(dstAfter.mixer.volume).toBe(dstBefore.mixer.volume);
+    expect(dstAfter.mixer.pan).toBe(dstBefore.mixer.pan);
+  });
+
+  it('copyModulationMatrix replicates full modulation state (matrix, filter, density, sculpt) and leaves mixer/dataset untouched', () => {
+    if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
+    const [t1, t2] = useAppStore.getState().tracks;
+    const matrix = JSON.parse(JSON.stringify(t1.modulationMatrix));
+    matrix.lfo1.targets = [{ id: 'c1', dest: '05 FLT Cutoff', depth: 42, muted: false }];
+    useAppStore.setState({
+      tracks: useAppStore.getState().tracks.map((t) => (t.id === t1.id
+        ? {
+          ...t,
+          modulationMatrix: matrix,
+          mappingModules: {
+            ...t.mappingModules,
+            filter: { ...t.mappingModules.filter, cutoff: 1234, resonance: 9 },
+            density: { ...t.mappingModules.density, gate: 77, grid: 16 },
+          },
+          dataSculpting: { ...t.dataSculpting, slew: { enabled: true, amount: 61 } },
+        }
+        : t)),
+    });
+    const before = useAppStore.getState().tracks.find((t) => t.id === t2.id);
+    act(() => useAppStore.getState().copyModulationMatrix(t1.id, t2.id));
+    const src = useAppStore.getState().tracks.find((t) => t.id === t1.id);
+    const dst = useAppStore.getState().tracks.find((t) => t.id === t2.id);
+    expect(dst.modulationMatrix.lfo1).toEqual(src.modulationMatrix.lfo1);
+    expect(dst.modulationMatrix.macro).toEqual(src.modulationMatrix.macro);
+    expect(dst.mappingModules.filter).toEqual(src.mappingModules.filter);
+    expect(dst.mappingModules.density).toEqual(src.mappingModules.density);
+    expect(dst.dataSculpting).toEqual(src.dataSculpting);
+    expect(dst.mappingModules.filter).not.toBe(src.mappingModules.filter);
+    expect(dst.dataSculpting).not.toBe(src.dataSculpting);
+    expect(dst.mixer.volume).toBe(before.mixer.volume);
+    expect(dst.mixer.pan).toBe(before.mixer.pan);
+    expect(dst.dataType).toBe(before.dataType);
+    expect(dst.id).toBe(before.id);
+  });
+  it('copyModulationMatrix immutably clones the full 10-module rack and preserves target identity', () => {
+    if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
+    const [t1, t2] = useAppStore.getState().tracks;
+    const RACK = ['sculpt', 'pitch', 'velocity', 'reverb', 'filter', 'overdrive', 'eq', 'pan', 'density', 'delay'];
+    useAppStore.setState({
+      tracks: useAppStore.getState().tracks.map((t) => {
+        if (t.id !== t1.id) return t;
+        const mm = { ...t.mappingModules, sculpt: { slewEnabled: true, slewAttack: 11, invert: true } };
+        RACK.forEach((k) => { mm[k] = { ...mm[k], marker: `src-${k}` }; });
+        return { ...t, mappingModules: mm };
+      }),
+    });
+    const tracksBefore = useAppStore.getState().tracks;
+    const before = tracksBefore.find((t) => t.id === t2.id);
+    act(() => useAppStore.getState().copyModulationMatrix(t1.id, t2.id));
+    const tracksAfter = useAppStore.getState().tracks;
+    const src = tracksAfter.find((t) => t.id === t1.id);
+    const dst = tracksAfter.find((t) => t.id === t2.id);
+    expect(tracksAfter).not.toBe(tracksBefore);
+    expect(dst).not.toBe(before);
+    expect(RACK).toHaveLength(10);
+    RACK.forEach((k) => {
+      expect(dst.mappingModules[k]).toEqual(src.mappingModules[k]);
+      expect(dst.mappingModules[k]).not.toBe(src.mappingModules[k]);
+    });
+    // telemetry.vectorId is intentionally remapped to a vector valid for the target's dataset
+    const norm = (m) => ({ ...m, telemetry: { ...m.telemetry, vectorId: undefined } });
+    expect(norm(dst.modulationMatrix)).toEqual(norm(src.modulationMatrix));
+    expect(dst.dataSculpting).toEqual(src.dataSculpting);
+    expect(dst.id).toBe(before.id);
+    expect(dst.name).toBe(before.name);
+    expect(dst.dataType).toBe(before.dataType);
+    expect(dst.mixer.volume).toBe(before.mixer.volume);
+    expect(dst.mixer.pan).toBe(before.mixer.pan);
+  });
+
+
+
+  it('delay feedback is hard-clamped to 0.88 (store, drawer fader, DSP)', () => {
+    expect(DELAY_FEEDBACK_MAX).toBe(0.88);
+    expect(DELAY_FEEDBACK_MAX_PCT).toBe(88);
+    const { selectedTrackId, updateTrackModule } = useAppStore.getState();
+    const read = () => useAppStore.getState().tracks.find((t) => t.id === selectedTrackId).mappingModules.delay.feedback;
+    act(() => updateTrackModule(selectedTrackId, 'delay', 'feedback', 100));
+    expect(read()).toBe(88);
+    act(() => updateTrackModule(selectedTrackId, 'delay', 'feedback', 9999));
+    expect(read()).toBeLessThanOrEqual(88);
+    act(() => updateTrackModule(selectedTrackId, 'delay', 'feedback', -20));
+    expect(read()).toBe(0);
+    act(() => updateTrackModule(selectedTrackId, 'delay', 'feedback', 60));
+    expect(read()).toBe(60);
+  });
+});
+describe('Blueprint contract: Phase 3 PCM live-strip parity (delay clamp, gate, bite, dynComp)', () => {
+  const SIZE = 44100 * 2;
+  const finiteAll = (buf) => buf.every((v) => Number.isFinite(v));
+
+  async function renderWith(overrides = {}, track = {}) {
+    const synth = new SynthEngine();
+    synth.audioDataSize = SIZE;
+    synth.totalBars = 1;
+    synth.currentBpm = 120;
+    const t = { id: 'p3', dataType: 'pulsar-vela', mixer: {}, mappingModules: {}, ...track };
+    const cfg = { ...synth._buildTrackConfig(t, useAppStore.getState().getConfigSnapshot()), tempo: 120, ...overrides };
+    const st = synth._getRenderState(t.id);
+    st.dspState = JSON.parse(JSON.stringify({
+      pitchDepth: 0, filtCutoff: 200, filtDepth: 1, panDepth: 1, panOffset: 0, stereoWidth: 1, monoBass: 140, slewAttack: 100, slewDecay: 500
+    }));
+    st.currentDataType = t.dataType;
+    await synth._renderTrackPCM(st, cfg);
+    return { st, cfg, synth };
+  }
+
+  it('_renderTrackPCM completes with every parity stage active and emits no NaN / Infinity', async () => {
+    const { st } = await renderWith({
+      sculptBite: 0.8, kineticGate: true, dynComp: true, enableDelay: true, delayMix: 0.5, delayFeedback: 5, enableReverb: false
+    });
+    expect(st.audioDataL.length).toBe(SIZE);
+    expect(finiteAll(st.audioDataL)).toBe(true);
+    expect(finiteAll(st.audioDataR)).toBe(true);
+    expect(finiteAll(st.telemetryData)).toBe(true);
+  });
+
+  it('delay feedback ceiling is 0.88 and _buildTrackConfig clamps it', () => {
+    expect(DELAY_FB_CEILING).toBe(0.88);
+    const synth = new SynthEngine();
+    const cfg = synth._buildTrackConfig({ id: 'x', mappingModules: { delay: { enabled: true, feedback: 500, mix: 50 } } }, {});
+    expect(cfg.delayFeedback).toBeLessThanOrEqual(0.88);
+  });
+
+  it('bypassed parity stages are identity pass-through (rack bypass forces them off)', () => {
+    const synth = new SynthEngine();
+    const track = { id: 'b', mappingModules: { sculpt: { enabled: true, bite: 1 }, density: { enabled: true, kineticGate: true }, dynamics: { enabled: true } } };
+    const on = synth._buildTrackConfig(track, {});
+    expect(on.sculptBite).toBe(1);
+    expect(on.kineticGate).toBe(true);
+    expect(on.dynComp).toBe(true);
+    const off = synth._buildTrackConfig(track, { rackBypassed: true });
+    expect(off.sculptBite).toBe(0);
+    expect(off.kineticGate).toBe(false);
+    expect(off.dynComp).toBe(false);
+    const dflt = synth._buildTrackConfig({ id: 'd', mappingModules: {} }, {});
+    expect(dflt.sculptBite).toBe(0);
+    expect(dflt.kineticGate).toBe(false);
+    expect(dflt.dynComp).toBe(false);
+  });
+
+  it('bite = 0 leaves the buffer untouched', () => {
+    const buf = Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i / 7) * 0.5);
+    const copy = Float32Array.from(buf);
+    applySculptBitePCM(buf, buf.length, 0);
+    expect([...buf]).toEqual([...copy]);
+    applySculptBitePCM(buf, buf.length, 1);
+    expect(finiteAll(buf)).toBe(true);
+    expect(buf.some((v, i) => v !== copy[i])).toBe(true);
+  });
+
+  it('kinetic gate: 8th-note 50% duty, floor 0.3, ceiling 1.0, 4 ms slew', () => {
+    const n = 44100;
+    const buf = new Float32Array(n).fill(1);
+    applyKineticGatePCM(buf, n, 120);
+    const period = Math.round((30 / 120) * 44100);
+    expect(buf[Math.floor(period * 0.25)]).toBeCloseTo(1.0, 5);
+    expect(buf[Math.floor(period * 0.9)]).toBeCloseTo(0.3, 5);
+    expect(Math.min(...buf)).toBeGreaterThanOrEqual(0.3 - 1e-6);
+    expect(Math.max(...buf)).toBeLessThanOrEqual(1.0 + 1e-6);
+    const slew = (1 - 0.3) / (0.004 * 44100);
+    for (let i = 1; i < n; i++) expect(Math.abs(buf[i] - buf[i - 1])).toBeLessThanOrEqual(slew + 1e-6);
+  });
+
+  it('dynComp: 4:1 reduction above threshold, transparent below', () => {
+    const n = 44100;
+    const loud = new Float32Array(n).fill(1.0); // 0 dBFS, 12 dB over -12
+    applyDynCompPCM(loud, null, n);
+    // steady state: 12 dB over -> 9 dB reduction (4:1) => ~0.355; envelope smoothing makes it settle
+    expect(loud[n - 1]).toBeCloseTo(Math.pow(10, -9 / 20), 1);
+    expect(loud[n - 1]).toBeLessThan(0.5);
+    const quiet = new Float32Array(n).fill(0.1); // -20 dBFS
+    applyDynCompPCM(quiet, null, n);
+    expect(quiet[n - 1]).toBeCloseTo(0.1, 6);
   });
 });
 
