@@ -4,8 +4,30 @@ import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
-import { conditionedValueToHz } from './conditioning.js';
+import { conditionedValueToHz, tonicFreqForScale } from './conditioning.js';
+import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
+
+/**
+ * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
+ * Lowpass / highpass `qParam` is in dB (Web Audio semantics); bandpass `qParam` is linear.
+ */
+export function biquadMagnitude(type, f, fc, qParam, sampleRate = 44100) {
+    const w0 = 2 * Math.PI * Math.min(fc, sampleRate / 2 - 1) / sampleRate;
+    const cosW0 = Math.cos(w0);
+    const q = type === 'bandpass' ? Math.max(1e-4, qParam) : Math.pow(10, qParam / 20);
+    const alpha = Math.sin(w0) / (2 * q);
+    let b0, b1, b2;
+    if (type === 'highpass') { b0 = (1 + cosW0) / 2; b1 = -(1 + cosW0); b2 = b0; }
+    else if (type === 'bandpass') { b0 = alpha; b1 = 0; b2 = -alpha; }
+    else { b0 = (1 - cosW0) / 2; b1 = 1 - cosW0; b2 = b0; }
+    const a0 = 1 + alpha, a1 = -2 * cosW0, a2 = 1 - alpha;
+    const w = 2 * Math.PI * f / sampleRate;
+    const c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2);
+    const dr = a0 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+    return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+}
 
 // Pristine per-render DSP state. Every track render deep-clones this so no smoothed parameter
 // (20 ms slews, filter / pan / width state) can leak between tracks or between regenerations.
@@ -558,7 +580,7 @@ export class SynthEngine {
     }
 
     /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
-    _syncVoiceFromTrack(voice, track) {
+    _syncVoiceFromTrack(voice, track, globalConfig = null) {
         voice.mixer = {
             volume: this._trackVolume(track),
             mute: this._isTrackMuted(track),
@@ -587,14 +609,42 @@ export class SynthEngine {
                 voice.filterNode.Q.setValueAtTime(Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5), now);
             } else {
                 voice.filterNode.frequency.setValueAtTime(20000, now);
-                voice.filterNode.Q.setValueAtTime(0.7, now);
+                voice.filterNode.Q.setValueAtTime(0, now);
             }
         }
+        this._applyDelayGate(voice, track, globalConfig);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
         voice.panOffset = (pm && pm.enabled !== false) ? this._panToNode((Number(pm.offset) || 0) / 2) : 0;
         this._applyVoicePan(voice);
+    }
+
+    /**
+     * Delay hard-clamp for the live channel strip. Enabled only when the module is on AND the rack is not
+     * bypassed (resolveTrackFlags, the single source of truth). Otherwise the wet bus is zeroed, the feedback
+     * loop is zeroed (and the CV baseline disabled via voice.delayEnabled) so no echo can bleed through.
+     */
+    _applyDelayGate(voice, track, globalConfig = null) {
+        if (globalConfig) this._lastGlobalConfig = globalConfig;
+        const flags = resolveTrackFlags(track, globalConfig || this._lastGlobalConfig || {});
+        voice.delayEnabled = Boolean(flags.delay);
+        if (!this.audioCtx) return;
+        const now = this.audioCtx.currentTime;
+        if (!voice.delayEnabled) {
+            if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(now); voice.delayWet.gain.setValueAtTime(0, now); }
+            if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(now); voice.delayFeedback.gain.setValueAtTime(0, now); }
+            voice.baseDelayFb = 0;
+            return;
+        }
+        const dlm = track?.mappingModules?.delay || {};
+        const rawFb = Number(dlm.feedback ?? 30);
+        const baseFb = Math.max(0, Math.min(0.88, rawFb > 1 ? rawFb / 100 : rawFb)); // hard ceiling 0.88
+        const rawMix = Number(dlm.mix ?? 0);
+        const baseWet = Math.max(0, Math.min(1, rawMix > 1 ? rawMix / 100 : rawMix));
+        voice.baseDelayFb = baseFb;
+        if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(now); voice.delayFeedback.gain.setValueAtTime(baseFb, now); }
+        if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(now); voice.delayWet.gain.setValueAtTime(baseWet, now); }
     }
 
     /** Strip position = mixer pan + pan-module offset, clamped to the StereoPannerNode range. */
@@ -626,7 +676,7 @@ export class SynthEngine {
             filterNode.Q.value = Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5);
         } else {
             filterNode.frequency.value = 20000; // transparent bypass
-            filterNode.Q.value = 0.7;
+            filterNode.Q.value = 0; // no resonance bump while bypassed
         }
 
         const now = ctx.currentTime;
@@ -1353,7 +1403,7 @@ export class SynthEngine {
                 const on = val !== false && val !== 'false' && val !== 0;
                 voice.filterEnabled = on;
                 voice.filterNode.frequency.setTargetAtTime(on ? (voice.drawerCutoff || 2500) : 20000, this.audioCtx.currentTime, 0.02);
-                voice.filterNode.Q.setTargetAtTime(on ? Math.max(1.2, voice.filterNode.Q.value) : 0.7, this.audioCtx.currentTime, 0.02);
+                voice.filterNode.Q.setTargetAtTime(on ? Math.max(1.2, voice.filterNode.Q.value) : 0, this.audioCtx.currentTime, 0.02);
                 return true;
             }
             if (paramKey === 'cutoff') {
@@ -1622,6 +1672,9 @@ export class SynthEngine {
             cfg.filtCutoff = 20000; // wide open: the drawer cutoff is applied by the live strip filter only
             cfg.filtRes = Number(fm.resonance ?? 1.5) * 10; // renderer divides by 10 -> Q
             cfg.filtDepth = 0; // offline PCM filtering bypassed: the live channel strip owns 100% of filtering
+            // Live strip filter settings, used only to calibrate passband makeup gain (unity on engagement)
+            cfg.filtDrawerCutoff = Math.max(20, Math.min(20000, Number(fm.cutoff ?? 2500) || 2500));
+            cfg.filtDrawerQ = Math.max(1.2, Number(fm.resonance ?? 1.5) || 1.5);
         }
 
         // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
@@ -1735,14 +1788,17 @@ export class SynthEngine {
         // Custom ingests: hydrate the normalized samples from the IndexedDB vault before rendering.
         // Failure (missing record / vault unavailable) leaves customSamples null -> safe drone fallback.
         st.customSamples = null;
-        st.customRecipe = { register: 'sub', quantize: 'continuous' };
+        st.customRecipe = { register: 'mid', quantize: 'continuous' };
         if (st.currentDataType.startsWith('custom_')) {
             try {
-                const rec = await getCustomDataset(st.currentDataType);
+                const rec = await getCustomDataset(track.dataType || st.currentDataType);
                 st.customSamples = rec && rec.samples && rec.samples.length ? rec.samples : null;
-                st.customRecipe = rec?.metadata?.recipe || { register: 'sub', quantize: 'continuous' };
+                st.customRecipe = rec?.metadata?.recipe || { register: 'mid', quantize: 'continuous' };
+                if (!st.customSamples) {
+                    console.error(`[SynthEngine] Dataset fetch failed: ${st.currentDataType} has no samples in the vault`);
+                }
             } catch (err) {
-                console.warn('[SynthEngine] custom dataset hydrate failed:', err);
+                console.error('[SynthEngine] Dataset fetch error:', err, 'dataType:', st.currentDataType);
             }
         }
 
@@ -1824,14 +1880,54 @@ export class SynthEngine {
         const fresh = await this.generateTrackBuffer(track, globalConfig);
 
         const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
-        if (voice.buffer && voice.buffer.length === fresh.length) {
-            voice.buffer.copyToChannel(fresh.getChannelData(0), 0);
-            voice.buffer.copyToChannel(fresh.getChannelData(1), 1);
-        } else {
-            voice.buffer = fresh;
+
+        // ANTI-POP: mid-playback, micro-fade this track's gain to silence (20 ms), hot-swap the PCM
+        // while it is inaudible, then ramp back up. Never a hard cut and never a synth.start().
+        const fadeLive = this.isPlaying && this.audioCtx && voice.gainNode;
+        if (fadeLive) {
+            const FADE_S = 0.02;
+            const g = voice.gainNode.gain;
+            const t0 = this.audioCtx.currentTime;
+            g.cancelScheduledValues(t0);
+            g.setValueAtTime(g.value, t0);
+            g.linearRampToValueAtTime(0, t0 + FADE_S);
+            await new Promise((resolve) => setTimeout(resolve, FADE_S * 1000 + 2));
         }
-        this._syncVoiceFromTrack(voice, track);
-        this._refreshVoiceGains();
+
+        try {
+            if (voice.buffer && voice.buffer.length === fresh.length) {
+                voice.buffer.copyToChannel(fresh.getChannelData(0), 0);
+                voice.buffer.copyToChannel(fresh.getChannelData(1), 1);
+            } else {
+                voice.buffer = fresh;
+            }
+            this._syncVoiceFromTrack(voice, track, globalConfig);
+        } finally {
+            // Never strand the strip gain at 0 after the fade-down, even if the hot-swap threw.
+            this._restoreFadedVoiceGain(voice, fadeLive);
+        }
+        this._finishRegenerate(track, globalConfig);
+    }
+
+    /** Ramps a faded-down strip back to its audible mixer volume (20 ms), or refreshes every strip gain. */
+    _restoreFadedVoiceGain(voice, fadeLive) {
+        if (fadeLive) {
+            let hasSolo = false;
+            for (const v of this.trackVoices.values()) if (v.mixer.solo) hasSolo = true;
+            const audible = !voice.mixer.mute && (!hasSolo || voice.mixer.solo);
+            const g = voice.gainNode.gain;
+            const t1 = this.audioCtx.currentTime;
+            g.cancelScheduledValues(t1);
+            g.setValueAtTime(0, t1);
+            g.linearRampToValueAtTime(audible ? voice.mixer.volume : 0, t1 + 0.02);
+            this._compositeDirty = true;
+        } else {
+            this._refreshVoiceGains();
+        }
+    }
+
+    /** Post-regeneration bookkeeping: waveform cache bump and legacy single-track mirror refresh. */
+    _finishRegenerate(track, globalConfig) {
         this.waveformVersion++;
 
         // Keep the legacy single-track mirror (visualizer / exporters) current for the selected track
@@ -1875,6 +1971,8 @@ export class SynthEngine {
         const totalBars = st.totalBars;
         const dspState = st.dspState;
         let customNeutralGain = false; // set by the custom_ branch when velocity / density / filter are all off
+        let customFilterMakeup = 1; // passband makeup so engaging the live Filter strip is unity gain (+/-0.5 dB)
+        let customLevelCal = false; // set by the custom_ branch: calibrated output peak applies whether or not Filter is ON
 
         if (config) {
             st.reverbState.enable = config.enableReverb;
@@ -2706,6 +2804,20 @@ export class SynthEngine {
             const sFreq = {val: 40 * octMultiplier}, sVel = {val: 0};
             // Neutral audition gain whenever no dynamics module is shaping the sine (B == C parity)
             customNeutralGain = !isVelMapped && !isDensityMapped && !isFiltMapped;
+            customLevelCal = true;
+            if (isFiltMapped && config && config.filtDrawerCutoff) {
+                // Mean power of the live filter response over the frequencies this dataset actually plays
+                const probes = 64;
+                let power = 0;
+                for (let p = 0; p < probes; p++) {
+                    const sv = samples[Math.min(last, Math.floor((p / probes) * samples.length))];
+                    const hz = conditionedValueToHz(Math.max(0, Math.min(1, sv)), st.customRecipe, tonicFreq) * octMultiplier;
+                    const mag = biquadMagnitude(fMode, hz, config.filtDrawerCutoff, config.filtDrawerQ, 44100);
+                    power += mag * mag;
+                }
+                const meanMag = Math.sqrt(power / probes);
+                customFilterMakeup = Math.max(0.5, Math.min(2, 1 / Math.max(1e-3, meanMag)));
+            }
 
             for (let i = 0; i < audioDataSize; i++) {
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
@@ -2731,9 +2843,14 @@ export class SynthEngine {
                 const freq = baseFreq * octMultiplier * Math.pow(2, (s - 0.5) * bendFactor * 2);
                 phase += (processFreq(freq, sFreq) / 44100) * Math.PI * 2;
 
-                const env = processVelocity(s, sVel);
-                const gate = processDensity(i, env);
-                audioData[i] = applySVF(Math.sin(phase), getCutoffHz(env)) * gate;
+                if (customNeutralGain) {
+                    // Scratchpad-parity continuous wave: pure sine, no dynamics shaping
+                    audioData[i] = Math.sin(phase);
+                } else {
+                    const env = processVelocity(s, sVel);
+                    const gate = processDensity(i, env);
+                    audioData[i] = applySVF(Math.sin(phase), getCutoffHz(env)) * gate;
+                }
             }
         }
         else {
@@ -2755,9 +2872,14 @@ export class SynthEngine {
         for (let i = 0; i < audioDataSize; i++) {
             audioData[i] = (audioData[i] / max) * 0.8;
         }
-        if (customNeutralGain) {
-            // Audition level parity: 0.8 peak * (0.25 / 0.8) = 0.25 (ScratchpadSynth PEAK_GAIN)
-            const rawScale = 0.25 / 0.8;
+        if (customLevelCal) {
+            // Filter-choke fix: custom_ tracks land on the same calibrated peak with Filter OFF or ON, so toggling
+            // the Filter module never produces a ~10 dB level jump (previously only the all-off path was scaled).
+            // Audition level parity: both Lab and Track render a per-channel peak of PREVIEW_BUFFER_PEAK (0.25).
+            // applyStereoPan sends centre-panned audio through cos(pi/4) = 1/sqrt(2) per channel, so the pre-pan
+            // buffer stage compensates by sqrt(2) while the pan module is not mapping (centre position).
+            const panLawComp = (config && config.mapPan) ? 1 : Math.SQRT2;
+            const rawScale = (PREVIEW_BUFFER_PEAK * panLawComp * customFilterMakeup) / 0.8;
             for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;
         }
 

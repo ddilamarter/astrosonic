@@ -94,6 +94,22 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
       });
     });
   });
+
+  it('Enforces the 6-track maximum ceiling to prevent UI/DSP drift', () => {
+    const { addTrack, tracks } = useAppStore.getState();
+    const initialCount = tracks.length;
+    
+    act(() => {
+      // Attempt to add 15 tracks
+      for (let i = 0; i < 15; i++) {
+        useAppStore.getState().addTrack();
+      }
+    });
+
+    const finalCount = useAppStore.getState().tracks.length;
+    expect(finalCount).toBeLessThanOrEqual(6);
+    expect(finalCount).toBeGreaterThan(initialCount); // Ensures at least some were added
+  });
 });
 
 describe('Blueprint contract: Zone C2 Center Column', () => {
@@ -546,20 +562,85 @@ describe('EOSS Layer 5: dynamic Tooltip contract (no static fallback overrides d
 
 describe('Provenance & track naming', () => {
   it('renameTrack updates only the targeted track name', () => {
-    const { tracks } = useAppStore.getState();
-    const id = tracks[0].id;
-    const others = tracks.slice(1).map((t) => t.name);
-    act(() => useAppStore.getState().renameTrack(id, 'Vela Lead'));
-    const after = useAppStore.getState().tracks;
-    expect(after.find((t) => t.id === id).name).toBe('Vela Lead');
-    expect(after.slice(1).map((t) => t.name)).toEqual(others);
+    const prev = useAppStore.getState();
+    const prevTracks = prev.tracks;
+    try {
+      const { tracks } = useAppStore.getState();
+      const id = tracks[0].id;
+      const others = tracks.slice(1).map((t) => t.name);
+      act(() => useAppStore.getState().renameTrack(id, 'Vela Lead'));
+      const after = useAppStore.getState().tracks;
+      expect(after.find((t) => t.id === id).name).toBe('Vela Lead');
+      expect(after.slice(1).map((t) => t.name)).toEqual(others);
+    } finally {
+      act(() => useAppStore.setState({ tracks: prevTracks }));
+    }
+  });
+  it('TrackManager strip header shows the inducted dataset name and follows renameTrack immediately', () => {
+    const prevState = useAppStore.getState();
+    const prevTracks = prevState.tracks;
+    const prevCustom = prevState.customDatasets;
+    const customId = 'custom_strip_header_probe';
+    try {
+      act(() => {
+        useAppStore.setState({ customDatasets: [{ id: customId, title: 'My Seismic Ingest' }] });
+        useAppStore.getState().setTrackDataType(prevTracks[0].id, customId);
+      });
+      const { container, unmount } = render(<TrackManager />);
+      const names = [...container.querySelectorAll('[data-slot="c1-track-name"]')].map((n) => n.textContent);
+      expect(names[0]).toBe('My Seismic Ingest');
+
+      act(() => useAppStore.getState().renameTrack(prevTracks[0].id, 'Renamed Strip'));
+      const after = [...container.querySelectorAll('[data-slot="c1-track-name"]')].map((n) => n.textContent);
+      expect(after[0]).toBe('Renamed Strip');
+      unmount();
+    } finally {
+      act(() => useAppStore.setState({ tracks: prevTracks, customDatasets: prevCustom }));
+    }
+  });
+
+
+
+  it('strip header DOM shows "TRK n" plus the dataset title even when the stored name is still the default "Track n"', () => {
+    const prev = useAppStore.getState();
+    const prevTracks = prev.tracks;
+    const prevCustom = prev.customDatasets;
+    const customId = 'custom_strip_default_name_probe';
+    try {
+      act(() => {
+        useAppStore.setState({
+          customDatasets: [{ id: customId, title: 'Quake Ingest 7' }],
+          tracks: prevTracks.map((t, i) => (i === 0 ? { ...t, name: ` TRACK ${t.id} `, dataType: customId } : t)),
+        });
+      });
+      const { container, unmount } = render(<TrackManager />);
+      const strip = container.querySelector('[data-slot="c1-track-strip"]');
+      expect(strip.querySelector('[data-slot="c1-track-name"]').textContent).toBe('Quake Ingest 7');
+      expect(strip.querySelector('[data-slot="c1-track-index"]').textContent).toMatch(/^TRK 1/);
+      expect(strip.querySelector('[data-slot="c1-track-title"]').textContent).toContain('Quake Ingest 7');
+
+      // Reactive: registering a new dataset title re-renders the header without a remount
+      act(() => useAppStore.setState({ customDatasets: [{ id: customId, title: 'Quake Ingest 8' }] }));
+      expect(container.querySelector('[data-slot="c1-track-name"]').textContent).toBe('Quake Ingest 8');
+      unmount();
+    } finally {
+      act(() => useAppStore.setState({ tracks: prevTracks, customDatasets: prevCustom }));
+    }
   });
 
   it('manifest markdown lists tracks with their provenance', () => {
-    const md = buildManifestMarkdown(useAppStore.getState());
-    expect(md).toContain('# AstroSonic Provenance Manifest');
-    expect(md).toContain('Vela Lead');
-    expect(md).toContain('| Track | Dataset |');
+    const prev = useAppStore.getState();
+    const prevTracks = prev.tracks;
+    try {
+      // Set up a track with a custom name for this test
+      act(() => useAppStore.getState().renameTrack(prevTracks[0].id, 'Vela Lead'));
+      const md = buildManifestMarkdown(useAppStore.getState());
+      expect(md).toContain('# AstroSonic Provenance Manifest');
+      expect(md).toContain('Vela Lead');
+      expect(md).toContain('| Track | Dataset |');
+    } finally {
+      act(() => useAppStore.setState({ tracks: prevTracks }));
+    }
   });
 });
 
@@ -869,11 +950,11 @@ describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE dest
     expect(bySlot(container, ZONE_C0_SLOTS.presetSave)[0].tagName.toLowerCase()).toBe('button');
   });
 
-  it('mounts c1-track-clone-btn once per track strip and wires it to copyModulationMatrix', () => {
+  it('mounts c1-track-clone-btn once per track strip and wires it to overwriteTrack', () => {
     if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
-    const original = useAppStore.getState().copyModulationMatrix;
+    const original = useAppStore.getState().overwriteTrack;
     const calls = [];
-    useAppStore.setState({ copyModulationMatrix: (a, b) => calls.push([a, b]) });
+    useAppStore.setState({ overwriteTrack: (a, b) => calls.push([a, b]) });
     try {
       const { container } = render(<TrackManager />);
       const strips = bySlot(container, ZONE_C1.strip);
@@ -905,7 +986,7 @@ describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE dest
       expect(String(calls[0][0])).toBe(first.getAttribute('data-track-id'));
       expect(calls[0][1]).not.toBe(calls[0][0]);
     } finally {
-      useAppStore.setState({ copyModulationMatrix: original });
+      useAppStore.setState({ overwriteTrack: original });
     }
   });
   it('UI click flow: clone popover on Track 1 -> Track 3 target copies mappingModules and selects Track 3', () => {

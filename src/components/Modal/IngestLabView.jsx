@@ -4,6 +4,7 @@ import { saveCustomDataset } from '../../store/customDatasetDb.js';
 import { parseDatasetBuffer, createCustomDatasetId } from '../../dsp/dataset-intake.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { applyConditioning } from '../../dsp/conditioning.js';
+import { Tooltip } from '../Common/Tooltip.jsx';
 
 const SMOOTHING_OPTIONS = [
   { value: 1, label: 'Off' },
@@ -83,7 +84,7 @@ function StageHeader({ n, title }) {
   );
 }
 
-function Toggle({ checked, onChange, label, hint }) {
+function Toggle({ checked, onChange, label, hint, dataSlot }) {
   return (
     <button
       type="button"
@@ -91,6 +92,7 @@ function Toggle({ checked, onChange, label, hint }) {
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       title={hint}
+      data-slot={dataSlot}
       className="flex items-center gap-2 px-2 py-1.5 rounded text-sm font-mono text-left"
       style={{
         border: `1px solid ${checked ? 'var(--accent)' : 'var(--border)'}`,
@@ -128,6 +130,8 @@ export function IngestLabView({ onInducted }) {
   const [detrend, setDetrend] = useState(false);
   const [smoothing, setSmoothing] = useState(1);
   const [contrast, setContrast] = useState(1);
+  const [sigma, setSigma] = useState(0); // Gaussian smoothing sigma (0 = Off .. 3)
+  const [deltaMode, setDeltaMode] = useState(false); // sonify the rate of change (derivative) instead of absolute values
   const [register, setRegister] = useState('mid');
   const [quantize, setQuantize] = useState('continuous');
   const [auditionMode, setAuditionMode] = useState('B'); // 'A' = raw physics, 'B' = mastered
@@ -155,14 +159,16 @@ export function IngestLabView({ onInducted }) {
   // rawPoints is cached from intake; conditioning re-runs only on recipe changes (no file re-parse).
   const rawPoints = result?.points || null;
   const conditionedPoints = useMemo(
-    () => (rawPoints ? applyConditioning(rawPoints, { detrend, smoothing, contrast }) : null),
-    [rawPoints, detrend, smoothing, contrast]
+    () => (rawPoints ? applyConditioning(rawPoints, { detrend, smoothing, contrast, sigma, deltaMode }) : null),
+    [rawPoints, detrend, smoothing, contrast, sigma, deltaMode]
   );
   const points = conditionedPoints; // induction payload
-  const auditionPoints = auditionMode === 'A' ? rawPoints : conditionedPoints;
+  const isRaw = auditionMode === 'A';
+  const bypassClass = isRaw ? 'opacity-40 pointer-events-none' : '';
+  const auditionPoints = isRaw ? rawPoints : conditionedPoints;
   const recipe = useMemo(
-    () => ({ detrend, smoothing, contrast, register, quantize }),
-    [detrend, smoothing, contrast, register, quantize]
+    () => ({ detrend, smoothing, contrast, sigma, deltaMode, register, quantize }),
+    [detrend, smoothing, contrast, sigma, deltaMode, register, quantize]
   );
   const outlierRatio = diag && diag.originalCount > 0 ? diag.outlierCount / diag.originalCount : 0;
   const highNoise = outlierRatio > NOISE_THRESHOLD;
@@ -201,9 +207,9 @@ export function IngestLabView({ onInducted }) {
 
   // Live re-audition when the data or timbre changes while playing.
   useEffect(() => {
-    if (auditioning && auditionPoints) ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe });
+    if (auditioning && auditionPoints) ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auditionPoints, timbre, recipe]);
+  }, [auditionPoints, timbre, recipe, auditionMode]);
 
   // Never leave preview audio behind.
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
@@ -289,7 +295,7 @@ export function IngestLabView({ onInducted }) {
     if (auditioning) {
       stopAudition();
     } else {
-      ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe });
+      ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode });
       setAuditioning(true);
     }
   };
@@ -305,7 +311,7 @@ export function IngestLabView({ onInducted }) {
         points: points.length,
         format: result.detectedFormat,
         dateAdded: new Date().toISOString(),
-        recipe: { detrend, smoothing, contrast, register, quantize },
+        recipe: { detrend, smoothing, contrast, sigma, deltaMode, register, quantize },
         ...(sizzle.trim() ? { sizzle: sizzle.trim() } : {}),
         ...(facility.trim() ? { facility: facility.trim() } : {})
       };
@@ -410,6 +416,10 @@ export function IngestLabView({ onInducted }) {
         <div className="flex flex-wrap items-center gap-2">
           <Toggle checked={clip} onChange={setClip} label="3σ Sigma-Clipping" hint="Removes cosmic-ray spikes" />
           <Toggle checked={invert} onChange={setInvert} label="Polar Inversion" hint="Flips transit dips into positive peaks" />
+          <div className={`flex flex-col gap-1 ${bypassClass}`} data-slot="ingest-bypass-delta" aria-disabled={isRaw}>
+            <span className="text-xs font-mono uppercase" style={labelStyle}>DERIVATIVE MODE (Δ)</span>
+            <Toggle checked={deltaMode} onChange={setDeltaMode} label="Delta Mode (Δ Rate of Change)" hint="Sonifies derivatives (change between points) instead of absolute values; ideal for slow phenomena like thermal drift" dataSlot="ingest-delta-toggle" />
+          </div>
           <label className="flex items-center gap-2 text-sm font-mono">
             <span style={labelStyle}>Resolution</span>
             <select
@@ -424,10 +434,22 @@ export function IngestLabView({ onInducted }) {
             </select>
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2 mt-3">
-          <Toggle checked={detrend} onChange={setDetrend} label="Auto-Detrend" hint="Subtract least-squares linear drift" />
+        {isRaw && (
+          <div
+            data-slot="ingest-bypass-badge"
+            className="mt-3 inline-block text-xs font-mono font-bold px-2 py-0.5 rounded"
+            style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
+          >
+            BYPASS — RAW: all Ingest DSP muted (C0 Conductor only)
+          </div>
+        )}
+        <div className={`grid grid-cols-2 gap-2 mt-3 ${bypassClass}`} data-slot="ingest-bypass-conditioning" aria-disabled={isRaw}>
           <div className="flex flex-col gap-1 text-sm font-mono">
-            <span style={labelStyle}>Jitter Smoothing</span>
+            <span className="uppercase" style={labelStyle}>AUTO-DETREND</span>
+            <Toggle checked={detrend} onChange={setDetrend} label="Auto-Detrend" hint="Subtract least-squares linear drift" />
+          </div>
+          <div className="flex flex-col gap-1 text-sm font-mono">
+            <span className="uppercase" style={labelStyle}>JITTER SMOOTHING</span>
             <div className="flex gap-1">
               {SMOOTHING_OPTIONS.map((o) => (
                 <button
@@ -447,7 +469,22 @@ export function IngestLabView({ onInducted }) {
             </div>
           </div>
           <label className="flex flex-col gap-1 text-sm font-mono">
-            <span style={labelStyle}>Dynamic Contrast: {contrast.toFixed(1)}x</span>
+            <span className="uppercase" style={labelStyle}>
+              GAUSSIAN SMOOTHING (σ): {sigma.toFixed(1)} <Tooltip tip="Applies σ-weighted Gaussian smoothing to the conditioned data. 0 = Off (no blur); higher values = stronger smoothing (reduces high-frequency noise, creates softer transitions)." />
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="3"
+              step="0.1"
+              value={sigma}
+              data-slot="ingest-sigma-fader"
+              style={{ accentColor: 'var(--accent)' }}
+              onChange={(e) => setSigma(Number(e.target.value))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-mono">
+            <span className="uppercase" style={labelStyle}>DYNAMIC CONTRAST: {contrast.toFixed(1)}x</span>
             <input
               type="range"
               min="1"
@@ -459,7 +496,9 @@ export function IngestLabView({ onInducted }) {
             />
           </label>
           <label className="flex flex-col gap-1 text-sm font-mono">
-            <span style={labelStyle}>Register</span>
+            <span className="uppercase" style={labelStyle}>
+              REGISTER / OCTAVE BAND <Tooltip tip="Maps your data into different frequency ranges: Sub-Bass for deep rumbles, Mid for core melodies, Shimmer for high sparkles." />
+            </span>
             <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={register} onChange={(e) => setRegister(e.target.value)}>
               {REGISTER_OPTIONS.map((o) => (
                 <option key={o.id} value={o.id} style={{ background: 'var(--panel-bg)' }}>{o.label}</option>
@@ -467,7 +506,7 @@ export function IngestLabView({ onInducted }) {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm font-mono">
-            <span style={labelStyle}>Pitch Quantize</span>
+            <span className="uppercase" style={labelStyle}>PITCH QUANTIZATION</span>
             <select className="px-2 py-1 rounded text-sm" style={inputStyle} value={quantize} onChange={(e) => setQuantize(e.target.value)}>
               {QUANTIZE_OPTIONS.map((o) => (
                 <option key={o.id} value={o.id} style={{ background: 'var(--panel-bg)' }}>{o.label}</option>
@@ -496,29 +535,35 @@ export function IngestLabView({ onInducted }) {
               background: auditioning ? 'var(--accent-soft)' : 'transparent',
               opacity: points ? 1 : 0.4
             }}
+            data-slot="ingest-audition-toggle"
             onClick={toggleAudition}
           >
             {auditioning ? '[ \u25a0 STOP ]' : '[ \u25b6 AUDITION ]'}
           </button>
-          <select
-            className="px-2 py-1 rounded text-sm font-mono"
-            style={inputStyle}
-            value={timbre}
-            onChange={(e) => setTimbre(e.target.value)}
-          >
-            {TIMBRES.map((t) => (
-              <option key={t.id} value={t.id} style={{ background: 'var(--panel-bg)' }}>{t.label}</option>
-            ))}
-          </select>
+          <label className={`flex flex-col gap-0.5 text-xs font-mono ${bypassClass}`} data-slot="ingest-bypass-timbre" aria-disabled={isRaw}>
+            <span className="uppercase" style={labelStyle}>TIMBRE PREVIEW</span>
+            <select
+              className="px-2 py-1 rounded text-sm font-mono"
+              style={inputStyle}
+              value={timbre}
+              disabled={isRaw}
+              onChange={(e) => setTimbre(e.target.value)}
+            >
+              {TIMBRES.map((t) => (
+                <option key={t.id} value={t.id} style={{ background: 'var(--panel-bg)' }}>{t.label}</option>
+              ))}
+            </select>
+          </label>
           <div className="flex items-center gap-1 text-xs font-mono" title="Instantly audition raw vs. conditioned audio">
             <span style={labelStyle}>Audition:</span>
             {[
-              { id: 'A', label: '(A) Raw Physics' },
-              { id: 'B', label: '(B) Mastered' }
+              { id: 'A', label: '(A) RAW' },
+              { id: 'B', label: '(B) MASTERED' }
             ].map((m) => (
               <button
                 key={m.id}
                 type="button"
+                data-slot={m.id === 'A' ? 'ingest-audition-a' : 'ingest-audition-b'}
                 className="px-2 py-1 rounded"
                 style={{
                   border: `1px solid ${auditionMode === m.id ? 'var(--accent)' : 'var(--border)'}`,
@@ -629,6 +674,7 @@ export function IngestLabView({ onInducted }) {
               background: 'var(--accent-soft)',
               opacity: points && !inducting ? 1 : 0.4
             }}
+            data-slot="ingest-induct-btn"
             onClick={induct}
           >
             [ INDUCT TO OBSERVATORY ]

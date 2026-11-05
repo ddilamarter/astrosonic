@@ -1,17 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES } from '../store/useAppStore';
+import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES, MAX_TRACKS } from '../store/useAppStore';
 import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
 import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
 const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
 
-const getDatasetLabel = (id) => {
+const getDatasetLabel = (id, customDatasets = []) => {
   if (!id) return '';
-  if (BADGE_OVERRIDES[id]) return BADGE_OVERRIDES[id];
+  if (id.startsWith('custom_')) {
+    const match = customDatasets.find((d) => d.id === id);
+    return match?.title || match?.name || 'CUSTOM';
+  }
+  if (typeof BADGE_OVERRIDES !== 'undefined' && BADGE_OVERRIDES[id]) {
+    return BADGE_OVERRIDES[id];
+  }
   const parts = String(id).split('-');
   return (parts[0] === 'exo' && parts[1] ? parts[1] : parts[0]).toUpperCase();
+};
+
+// Check if a track name is a default/generated name (e.g., "Track 1", "Trk 2", or factory preset names like "01 PULSE CLOCK")
+const isDefaultTrackName = (name) => {
+  if (!name) return true;
+  const trimmed = name.trim().toLowerCase();
+  // Match "Track N", "Trk N" patterns
+  if (/^track\s*\d+$/i.test(trimmed) || /^trk\s*\d+$/i.test(trimmed)) return true;
+  // Match factory preset patterns like "01 PULSE CLOCK", "02 SUB GRAVITY" (two-digit number followed by uppercase name)
+  if (/^\d{2}\s+[a-z\s]+$/i.test(trimmed)) return true;
+  return false;
 };
 
 const getDatasetTitle = (id) => {
@@ -119,7 +136,8 @@ export default function TrackManager() {
   const updateTrackMixer = useAppStore((state) => state.updateTrackMixer);
   const setTrackDataType = useAppStore((state) => state.setTrackDataType);
   const renameTrack = useAppStore((state) => state.renameTrack);
-  const copyModulationMatrix = useAppStore((state) => state.copyModulationMatrix);
+  const overwriteTrack = useAppStore((state) => state.overwriteTrack);
+  const customDatasets = useAppStore((s) => s.customDatasets || []);
 
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
@@ -160,7 +178,7 @@ export default function TrackManager() {
   const clonePopoverRef = useRef(null);
 
   const handleClone = (sourceId, targetId) => {
-    copyModulationMatrix(sourceId, targetId);
+    overwriteTrack(sourceId, targetId);
     setSelectedTrackId(targetId);
     setCloneState(null);
   };
@@ -218,8 +236,13 @@ export default function TrackManager() {
         </div>
         <button
           onClick={addTrack}
-          className="text-xs font-medium px-2 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] hover:bg-[var(--accent,#00e5ff)]/20 text-[var(--accent,#00e5ff)] border border-[var(--border,#2d3748)] hover:border-[var(--accent,#00e5ff)]/50 transition-all flex items-center gap-1"
-          title="Add Track"
+          disabled={tracks.length >= MAX_TRACKS}
+          className={`text-xs font-medium px-2 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] border border-[var(--border,#2d3748)] transition-all flex items-center gap-1 ${
+            tracks.length >= MAX_TRACKS
+              ? 'opacity-50 cursor-not-allowed text-[var(--text-muted,#94a3b8)]'
+              : 'hover:bg-[var(--accent,#00e5ff)]/20 text-[var(--accent,#00e5ff)] hover:border-[var(--accent,#00e5ff)]/50'
+          }`}
+          title={tracks.length >= MAX_TRACKS ? `Maximum of ${MAX_TRACKS} tracks reached` : "Add Track"}
         >
           <span>+</span> Add Track
         </button>
@@ -227,7 +250,7 @@ export default function TrackManager() {
 
       {/* Dynamic Scrollable Track List */}
       <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-        {tracks.map((track) => {
+        {tracks.map((track, index) => {
           const isSelected = track.id === selectedTrackId;
           const toneIndex = track.toneIndex || 1;
           const fallback = getToneFallback(toneIndex);
@@ -271,9 +294,15 @@ export default function TrackManager() {
                 <span className="w-8 h-0.5 rounded-full bg-[var(--border,#2d3748)] opacity-60 group-hover:opacity-100 transition-opacity" />
               </div>
 
-              {/* Row 1: Track Label, Tone Chip, and Delete Action */}
+              {/* Row 1: Track Index, Track Label, Tone Chip, and Delete Action */}
               <div className="group flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 flex-1 min-w-0 pr-2">
+                  <span
+                    data-slot="c1-track-index"
+                    className="text-[10px] font-mono font-semibold text-[var(--text-muted,#94a3b8)] tracking-wider shrink-0 whitespace-nowrap"
+                  >
+                    {`TRK ${index + 1}`}
+                  </span>
                   <span
                     className="w-2 h-2 rounded-full flex-shrink-0 shrink-0"
                     style={{
@@ -286,7 +315,7 @@ export default function TrackManager() {
                       autoFocus
                       type="text"
                       data-slot="c1-track-name-input"
-                      defaultValue={track.name || `Track ${track.id}`}
+                      defaultValue={isDefaultTrackName(track.name) ? getDatasetLabel(track.dataType, customDatasets) : track.name}
                       maxLength={40}
                       onClick={(e) => e.stopPropagation()}
                       onDoubleClick={(e) => e.stopPropagation()}
@@ -311,14 +340,14 @@ export default function TrackManager() {
                     >
                       <span
                         data-slot="c1-track-name"
-                        className={`text-sm font-bold tracking-tight truncate ${
+                        className={`text-[10px] font-bold tracking-tight truncate block min-w-0 ${
                           isSelected
                             ? 'text-[var(--text-main)]'
                             : 'text-[var(--text-muted,#94a3b8)]'
                         }`}
                         title="Double-click to rename"
                       >
-                        {track.name || `Track ${track.id}`}
+                        {isDefaultTrackName(track.name) ? getDatasetLabel(track.dataType, customDatasets) : track.name}
                       </span>
                       <button
                         type="button"
@@ -333,6 +362,9 @@ export default function TrackManager() {
                       </button>
                     </div>
                   )}
+                </div>
+
+                <div className="ml-auto shrink-0 flex items-center gap-1.5">
                   <button
                     type="button"
                     data-dataset-trigger
@@ -346,43 +378,42 @@ export default function TrackManager() {
                           : { trackId: track.id, rect, dataType: track.dataType }
                       );
                     }}
-                    className="px-2 py-0.5 rounded text-xs font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 shrink-0 border border-[var(--border,#2d3748)] bg-[var(--bg-color,#0d0f12)] hover:border-[var(--accent,#00e5ff)]/50 text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
+                    className="px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 shrink-0 max-w-[90px] truncate border border-[var(--border,#2d3748)] bg-[var(--bg-color,#0d0f12)] hover:border-[var(--accent,#00e5ff)]/50 text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
                     title={`Current: ${getDatasetTitle(track.dataType)} — Click to assign dataset`}
                   >
-                    <span className="truncate max-w-[140px]">{getDatasetLabel(track.dataType)}</span>
+                    <span className="truncate max-w-[140px]">{getDatasetLabel(track.dataType, customDatasets)}</span>
                     <span className="text-xs opacity-70">▾</span>
                   </button>
-                </div>
-
-                <button
-                  type="button"
-                  data-slot="c1-track-clone-btn"
-                  data-clone-trigger
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setCloneState((prev) =>
-                      prev?.sourceId === track.id ? null : { sourceId: track.id, rect }
-                    );
-                  }}
-                  className="text-[12px] text-[var(--text-muted,#94a3b8)] hover:text-[var(--accent,#00e5ff)] px-1 transition-colors leading-none"
-                  title="Clone To..."
-                >
-                  ⧉
-                </button>
-
-                {tracks.length > 1 && (
                   <button
+                    type="button"
+                    data-slot="c1-track-clone-btn"
+                    data-clone-trigger
                     onClick={(e) => {
                       e.stopPropagation();
-                      removeTrack(track.id);
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setCloneState((prev) =>
+                        prev?.sourceId === track.id ? null : { sourceId: track.id, rect }
+                      );
                     }}
-                    className="text-[12px] text-[var(--text-muted,#94a3b8)] hover:text-red-400 px-1 transition-colors leading-none"
-                    title="Remove Track"
+                    className="text-[12px] text-[var(--text-muted,#94a3b8)] hover:text-[var(--accent,#00e5ff)] px-1 transition-colors leading-none"
+                    title="Clone To..."
                   >
-                    ×
+                    ⧉
                   </button>
-                )}
+
+                  {tracks.length > 1 && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeTrack(track.id);
+                      }}
+                      className="text-lg text-[var(--text-muted,#94a3b8)] hover:text-red-400 px-1 transition-colors leading-none"
+                      title="Remove Track"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
               </div>
 
 
@@ -394,7 +425,7 @@ export default function TrackManager() {
                       setSelectedTrackId(track.id);
                       updateTrackMixer(track.id, 'mute', !mixer.mute);
                     }}
-                    className={`w-4.5 h-4.5 text-[9px] font-bold tracking-wider p-0 rounded flex items-center justify-center transition-colors ${
+                    className={`w-[22px] h-[22px] text-[11px] font-bold tracking-wider p-0 rounded-sm flex items-center justify-center transition-colors ${
                       mixer.mute
                         ? 'bg-amber-500/30 text-amber-300 border border-amber-500/60'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -418,7 +449,7 @@ export default function TrackManager() {
                           }
                         : undefined
                     }
-                    className={`w-4.5 h-4.5 text-[9px] font-bold tracking-wider p-0 rounded flex items-center justify-center transition-colors ${
+                    className={`w-[22px] h-[22px] text-[11px] font-bold tracking-wider p-0 rounded-sm flex items-center justify-center transition-colors ${
                       mixer.solo
                         ? 'border'
                         : 'bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-white/10 hover:text-[var(--text-main,#e2e8f0)]'
@@ -495,7 +526,17 @@ export default function TrackManager() {
             ref={clonePopoverRef}
             data-slot="c1-clone-popover"
             style={{
-              top: Math.max(12, cloneState.rect.bottom + 4),
+              top: (() => {
+                const POPOVER_H = 240;
+                const GAP = 4;
+                const MARGIN = 12;
+                const belowTop = cloneState.rect.bottom + GAP;
+                // If placing below would clip the viewport bottom, flip above the trigger
+                if (belowTop + POPOVER_H > window.innerHeight - MARGIN) {
+                  return Math.max(MARGIN, cloneState.rect.top - POPOVER_H - GAP);
+                }
+                return Math.max(MARGIN, belowTop);
+              })(),
               left: Math.max(12, Math.min(window.innerWidth - 212, cloneState.rect.left)),
               color: 'var(--text-main)',
               background: 'var(--lab-surface, #161b26)',
@@ -526,7 +567,7 @@ export default function TrackManager() {
                   }}
                   className="text-left text-xs font-mono px-2 py-1 rounded truncate transition-colors text-[var(--text-muted,#94a3b8)] hover:text-[var(--accent,#00e5ff)] hover:bg-white/5"
                 >
-                  {`[ Track ${t.id}: ${t.name && t.name !== `Track ${t.id}` ? t.name + ' / ' : ''}${getDatasetLabel(t.dataType)} ]`}
+                  {`[ Track ${tracks.findIndex((x) => x.id === t.id) + 1}: ${!isDefaultTrackName(t.name) ? t.name + ' / ' : ''}${getDatasetLabel(t.dataType, customDatasets)} ]`}
                 </button>
               ))}
           </div>,

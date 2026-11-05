@@ -36,6 +36,8 @@ const resolveLabKey = (labs, type) => {
   return best;
 };
 
+export const MAX_TRACKS = 6;
+
 export const TRACK_PALETTE = [
   '#d48b94', // 1. Dusty Rose
   '#d99b77', // 2. Soft Apricot
@@ -297,6 +299,20 @@ export const useAppStore = create(persist((set, get) => ({
     if (s.isPlaying) syncLiveModDepths(target.id, cloned);
   },
 
+  overwriteTrack: (sourceId, targetId) => set((state) => {
+    const sourceTrack = state.tracks.find((t) => t.id === sourceId);
+    if (!sourceTrack) return state;
+    const clonedSource = deepClone(sourceTrack);
+    
+    return {
+      tracks: state.tracks.map((t) => 
+        t.id === targetId 
+          ? { ...clonedSource, id: targetId, name: t.name } // Inherit settings, preserve target's slot ID and name
+          : t
+      )
+    };
+  }),
+
   // --- MULTI-TRACK STATE ---
   selectedTrackId: 1,
   tracks: FLAGSHIP_PRESET ? buildTracksFromSnapshot(FLAGSHIP_PRESET.tracks) : [createTrack(1, 1)],
@@ -320,6 +336,9 @@ export const useAppStore = create(persist((set, get) => ({
   // --- CUSTOM INGESTS (metadata only; Float32Array payloads live in IndexedDB 'AstroSonicVault') ---
   // Item shape: { id, title, desc, category: 'Custom Ingests', points, format, dateAdded }
   customDatasets: [],
+  // Reactive revision counter: bumped on every dataset registration so the synth engine can
+  // regenerate only the tracks bound to the changed dataset (never a full restart).
+  customDatasetRevision: { id: null, seq: 0 },
 
   // --- PARAMETER MAPPING ENGINE (COLUMN 2) ---
   pitch: {
@@ -476,6 +495,7 @@ export const useAppStore = create(persist((set, get) => ({
     };
   }),
   addTrack: () => set((state) => {
+    if (state.tracks.length >= MAX_TRACKS) return state;
     const tracks = state.tracks || [];
     const nextId = tracks.length > 0 ? Math.max(...tracks.map((t) => t.id)) + 1 : 1;
 
@@ -638,22 +658,34 @@ export const useAppStore = create(persist((set, get) => ({
   setScale: (scale) => set({ scale }),
   setMasterVolume: (masterVolume) => set({ masterVolume: Math.max(0, Math.min(100, Number(masterVolume) || 0)) }),
   setMasterLimiterMode: (mode) => set({ masterLimiterMode: normalizeLimiterMode(mode) }),
-  setDataType: (currentDataType) => set((s) => ({
-    currentDataType,
-    tracks: s.tracks.map((t) =>
-      t.id === s.selectedTrackId
-        ? { ...t, dataType: currentDataType, modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix }
-        : t
-    ),
-  })),
-  setTrackDataType: (trackId, dataType) => set((s) => ({
-    currentDataType: s.selectedTrackId === trackId ? dataType : s.currentDataType,
-    tracks: s.tracks.map((t) =>
-      t.id === trackId
-        ? { ...t, dataType, modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix }
-        : t
-    ),
-  })),
+  setDataType: (currentDataType) => set((s) => {
+    const customDataset = (s.customDatasets || []).find((d) => d.id === currentDataType);
+    const trackName = customDataset?.name || customDataset?.title;
+    return {
+      currentDataType,
+      tracks: s.tracks.map((t) =>
+        t.id === s.selectedTrackId
+          ? { ...t, dataType: currentDataType, modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix, ...(trackName ? { name: trackName } : {}) }
+          : t
+      ),
+    };
+  }),
+  setTrackDataType: (trackId, dataType) => set((s) => {
+    return {
+      currentDataType: s.selectedTrackId === trackId ? dataType : s.currentDataType,
+      tracks: s.tracks.map((t) =>
+        t.id === trackId
+          ? {
+              ...t,
+              dataType,
+              modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
+              // Neutral zero-module default: custom datasets start with filter / velocity / density bypassed
+              ...(isCustomId(dataType) ? { mappingModules: { ...t.mappingModules, filter: { ...t.mappingModules?.filter, enabled: false }, velocity: { ...t.mappingModules?.velocity, enabled: false }, density: { ...t.mappingModules?.density, enabled: false } } } : {})
+            }
+          : t
+      ),
+    };
+  }),
   setTrackModulationMatrix: (trackId, matrix) =>
     set((state) => ({
       tracks: state.tracks.map((t) =>
@@ -674,7 +706,10 @@ export const useAppStore = create(persist((set, get) => ({
       metadata: pickProvenanceMeta(metadata)
     };
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
-    return { customDatasets: [...rest, entry] };
+    return {
+      customDatasets: [...rest, entry],
+      customDatasetRevision: { id: entry.id, seq: ((s.customDatasetRevision && s.customDatasetRevision.seq) || 0) + 1 }
+    };
   }),
   // Loads every record's metadata from the IndexedDB vault into Zustand (vault is source of truth).
   hydrateCustomDatasets: async () => {

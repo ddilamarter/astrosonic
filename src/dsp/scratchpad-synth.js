@@ -13,12 +13,60 @@ import { conditionedValueToHz } from './conditioning.js';
 export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
 const LOOP_SECONDS = 4;
-const PEAK_GAIN = 0.25;
+// Mathematical parity (Track vs Lab): the Track chain attenuates its buffer by
+//   trackFader (0.8) x masterFader (0.8) x monitorPad (0.2) = 0.128
+// The audition slider (0.5) is folded in so that, at equal buffer peaks,
+//   bufferPeak x PEAK_GAIN x 0.5 === bufferPeak x 0.128  =>  PEAK_GAIN = 0.256
+export const PEAK_GAIN = 0.256;
+// Normalised peak of every preview loop and of the track neutral buffer (per channel, post pan-law).
+export const PREVIEW_BUFFER_PEAK = 0.25;
 const DEFAULT_PREVIEW_VOLUME = 0.5; // 50% amplitude (-6 dB baseline)
 const VOLUME_RAMP_SECONDS = 0.02;
 const RAMP_SECONDS = 0.015;
-const EDGE_FADE_SECONDS = 0.004;
+const EDGE_FADE_SECONDS = 0.005;
 const TWO_PI = Math.PI * 2;
+
+/** End-to-end output peak of the audition at a 0..1 volume (matches a neutral track at default faders). */
+/**
+ * Loop length (seconds) of one transport pass, identical to synth-engine's audioDataSize derivation:
+ * totalBars * (60 / bpm) * 4. Passing this as `loopSeconds` makes the audition step through the
+ * conditioned points at the same rate the track engine stretches them across its loop.
+ */
+export function loopSecondsForBars(totalBars, bpm) {
+  const bars = Number(totalBars);
+  const tempo = Number(bpm);
+  if (!(bars > 0) || !(tempo > 0)) return LOOP_SECONDS;
+  return bars * (60 / tempo) * 4;
+}
+
+/** End-to-end output peak of the audition at a 0..1 volume (matches a neutral track at default faders). */
+export function previewOutputPeak(volume = DEFAULT_PREVIEW_VOLUME) {
+  const v = Number(volume);
+  return PREVIEW_BUFFER_PEAK * PEAK_GAIN * Math.min(1, Math.max(0, Number.isFinite(v) ? v : DEFAULT_PREVIEW_VOLUME));
+}
+
+/** Strict neutral recipe for State A (RAW): no register shift, no quantization, no conditioning. */
+export const RAW_PREVIEW_RECIPE = Object.freeze({
+  register: 'mid',
+  quantize: 'continuous',
+  detrend: false,
+  smoothing: 0,
+  contrast: 1,
+  sigma: 0,
+  deltaMode: false
+});
+
+/**
+ * Resolves audition parameters. auditionMode 'A' (RAW) forces the neutral recipe and a pure sine,
+ * ignoring the supplied timbre/recipe; anything else (B / MASTERED) passes the user's values through.
+ * Only the C0 conductor tonic (tonicFreq / loopSeconds) is preserved in RAW.
+ */
+export function resolvePreviewParams(opts = {}) {
+  if (opts.auditionMode === 'A') {
+    return { ...opts, timbre: 'sine', recipe: { ...RAW_PREVIEW_RECIPE } };
+  }
+  return { ...opts, timbre: opts.timbre || 'sine' };
+}
 
 // Linear read of a normalised curve at fractional position t in [0, 1).
 function sampleCurve(data, t) {
@@ -32,8 +80,8 @@ function sampleCurve(data, t) {
 }
 
 /** Renders one loop of preview audio from normalised [0, 1] data. Pure; returns Float32Array. */
-export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
-  const len = Math.floor(LOOP_SECONDS * sampleRate);
+export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = null, loopSeconds = LOOP_SECONDS) {
+  const len = Math.floor(loopSeconds * sampleRate);
   const out = new Float32Array(len);
   if (!data || data.length < 2) return out;
 
@@ -45,7 +93,7 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
     for (let c = 0; c < clicks; c++) {
       const start = c * spacing;
       const v = sampleCurve(data, c / clicks);
-      const freq = conditionedValueToHz(v, recipe);
+      const freq = conditionedValueToHz(v, recipe, tonicFreq);
       const amp = 0.35 + 0.65 * v;
       for (let k = 0; k < decay && start + k < len; k++) {
         const env = Math.exp(-6 * (k / decay));
@@ -59,10 +107,11 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
     const phases = [0, 0, 0];
     for (let i = 0; i < len; i++) {
       const v = sampleCurve(data, i / len);
-      const f0 = conditionedValueToHz(v, recipe);
+      const f0 = conditionedValueToHz(v, recipe, tonicFreq);
       let s = 0;
       for (let h = 0; h < ratios.length; h++) {
         phases[h] += (TWO_PI * f0 * ratios[h]) / sampleRate;
+        phases[h] %= TWO_PI;
         s += Math.sin(phases[h]) * weights[h];
       }
       out[i] = (s / 1.75) * (0.4 + 0.6 * v);
@@ -72,8 +121,9 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
     let phase = 0;
     for (let i = 0; i < len; i++) {
       const v = sampleCurve(data, i / len);
-      const f = conditionedValueToHz(v, recipe);
+      const f = conditionedValueToHz(v, recipe, tonicFreq);
       phase += (TWO_PI * f) / sampleRate;
+      phase %= TWO_PI;
       out[i] = Math.sin(phase);
     }
   }
@@ -81,15 +131,16 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe) {
   // Short fades at the loop seam keep the wrap click-free.
   const edge = Math.min(Math.floor(EDGE_FADE_SECONDS * sampleRate), len >> 1);
   for (let i = 0; i < edge; i++) {
-    const g = i / edge;
+    const g = Math.sin(0.5 * Math.PI * (i / edge)); // sine-shaped 5 ms taper (matches synth-engine seam curve)
     out[i] *= g;
     out[len - 1 - i] *= g;
   }
 
-  // Normalise to unit peak so timbres audition at comparable loudness.
+  // Normalise to the shared preview buffer peak (0.25) so timbres audition at comparable loudness
+  // and match the track neutral buffer level (see PEAK_GAIN for the destination chain).
   let peak = 0;
   for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
-  if (peak > 0) for (let i = 0; i < len; i++) out[i] /= peak;
+  if (peak > 0) for (let i = 0; i < len; i++) out[i] = (out[i] / peak) * PREVIEW_BUFFER_PEAK;
   return out;
 }
 
@@ -101,6 +152,7 @@ export class ScratchpadSynthPlayer {
     this.sourceGain = null; // per-source envelope node (enables overlapping 15ms micro-crossfades)
     this.startTime = 0;
     this.playing = false;
+    this.loopSeconds = LOOP_SECONDS; // length of the active loop; follows the transport bar length
     this.currentVolume = DEFAULT_PREVIEW_VOLUME; // normalised 0..1, persists across loops / re-triggers
   }
 
@@ -140,11 +192,15 @@ export class ScratchpadSynthPlayer {
     if (!float32Array || float32Array.length < 2) return;
     if (!this._ensureContext()) return;
 
-    const opts = typeof options === 'string' ? { timbre: options } : (options || {});
-    const timbre = opts.timbre || 'sine';
+    const rawOpts = typeof options === 'string' ? { timbre: options } : (options || {});
+    // State A (RAW) mutes all Ingest DSP: neutral recipe + pure sine; State B uses the user's settings.
+    const opts = resolvePreviewParams(rawOpts);
+    const timbre = opts.timbre;
 
     const ctx = this.audioCtx;
-    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate, opts.recipe);
+    const requested = Number(opts.loopSeconds);
+    this.loopSeconds = requested > 0 ? requested : LOOP_SECONDS;
+    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate, opts.recipe, opts.tonicFreq, this.loopSeconds);
     const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
 
@@ -202,7 +258,7 @@ export class ScratchpadSynthPlayer {
   getCurrentPhase() {
     if (!this.playing || !this.audioCtx) return 0;
     const elapsed = this.audioCtx.currentTime - this.startTime;
-    const phase = (elapsed % LOOP_SECONDS) / LOOP_SECONDS;
+    const phase = (elapsed % this.loopSeconds) / this.loopSeconds;
     return phase < 0 ? 0 : phase;
   }
 

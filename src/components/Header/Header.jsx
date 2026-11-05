@@ -92,7 +92,15 @@ export function Header({ triggerBufferUpdate } = {}) {
         <button
           className={`play-btn text-sm font-bold tracking-tight px-2 py-1.5 ${isPlaying ? 'is-playing' : ''}`}
           id="playBtn"
-          onClick={togglePlayback}
+          onClick={() => {
+            // Unlock the AudioContext synchronously inside the user gesture (autoplay policy); the transport
+            // effect in useSynthEngine then awaits resume() before starting playback.
+            const synth = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
+            if (synth && typeof synth.initAudioContext === 'function') {
+              try { synth.initAudioContext(); } catch (err) { console.warn('[SynthEngine] initAudioContext failed:', err); }
+            }
+            togglePlayback();
+          }}
           aria-label="Toggle Transport"
         >
           <svg className="transport-icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">

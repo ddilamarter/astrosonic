@@ -60,6 +60,14 @@ export const ZONE_C0_SLOTS = Object.freeze({
   presetSave: 'c0-preset-save'
 });
 
+// Zone 1 / Ingestion Lab audition + induction controls (IngestLabView.jsx).
+export const ZONE_INGEST_SLOTS = Object.freeze({
+  auditionToggle: 'ingest-audition-toggle',
+  auditionRaw: 'ingest-audition-a',
+  auditionConditioned: 'ingest-audition-b',
+  induct: 'ingest-induct-btn'
+});
+
 // Zone C1 track-level clone control (rendered once per track strip).
 export const ZONE_C1_CLONE_SLOT = 'c1-track-clone-btn';
 

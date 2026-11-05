@@ -117,13 +117,22 @@ function resample(x, target) {
   return out;
 }
 
-/** Drops rows with a non-finite time and orders by time when the series is not already monotonic. */
+/** Drops rows with a non-finite time and orders by time when the series is not already monotonic. 
+ * Fallback: if all timestamps are non-numeric (e.g., ISO date strings), preserve sequential row order. */
 function orderByTime(time, values) {
   if (!time) return values;
+  
+  // Check if we have any finite numeric timestamps
   const idx = [];
   for (let i = 0; i < values.length; i++) {
     if (Number.isFinite(time[i])) idx.push(i);
   }
+  
+  // Fallback: if no numeric timestamps exist, preserve original sequential order
+  if (idx.length === 0) {
+    return values;
+  }
+  
   let sorted = true;
   for (let j = 1; j < idx.length; j++) {
     if (time[idx[j]] < time[idx[j - 1]]) { sorted = false; break; }
@@ -174,6 +183,7 @@ export function cleanData(rawValues, options = {}) {
   });
 
   if (!fillGaps(work)) {
+    console.warn('DatasetIntake: Falling back to 0.5 dummy buffer; no valid numeric samples found.');
     return result(new Float32Array(targetLength).fill(0.5), 0, 0, 0);
   }
 
@@ -288,11 +298,34 @@ export function parseTextDataset(text, hintFormat = 'TXT') {
   }
 
   const label = (i) => (names ? (names[i] || `column ${i}`) : `column ${i}`);
+
+  // Multi-column metadata: detect all numeric columns for user selection
+  const availableColumns = [];
+  for (let c = 0; c < ncols; c++) {
+    if (c === timeIdx) continue; // skip time column
+    const colLabel = label(c);
+    // Check if column contains numeric data (sample first 10 rows)
+    const sampleSize = Math.min(10, body.length);
+    let numericCount = 0;
+    for (let r = 0; r < sampleSize; r++) {
+      if (!Number.isNaN(parseNumberToken(body[r][c] || ''))) numericCount++;
+    }
+    if (numericCount >= sampleSize * 0.8) { // 80% numeric threshold
+      availableColumns.push({ index: c, name: colLabel, isDefault: c === valueIdx });
+    }
+  }
+
   return {
     values: orderByTime(time, values),
     detectedFormat: format,
     primaryColumn: label(valueIdx),
-    timeColumn: timeIdx >= 0 ? label(timeIdx) : null
+    timeColumn: timeIdx >= 0 ? label(timeIdx) : null,
+    availableColumns, // NEW: column metadata for multi-column selector
+    selectedColumnIndex: valueIdx, // NEW: track which column was selected
+    rawRows: body, // NEW: preserve raw data for re-parsing different columns
+    header: names,
+    timeIdx,
+    parseNumberToken // NEW: expose parser for column switching
   };
 }
 
@@ -478,7 +511,9 @@ export function parseFitsDataset(buffer) {
         values: readPrimaryArray(view, h, dataStart),
         detectedFormat: 'FITS (Primary HDU)',
         primaryColumn: Number(h.NAXIS) > 1 ? 'array (axis-averaged)' : 'array',
-        timeColumn: null
+        timeColumn: null,
+        availableColumns: [{ index: 0, name: 'array', isDefault: true }], // Single column for Primary HDU
+        selectedColumnIndex: 0
       };
     }
 
@@ -496,11 +531,27 @@ export function parseFitsDataset(buffer) {
           values[r] = readTableValue(view, base + fields[valueIdx].offset, fields[valueIdx]);
           if (time) time[r] = readTableValue(view, base + fields[timeIdx].offset, fields[timeIdx]);
         }
+
+        // Multi-column metadata: detect all numeric columns for user selection
+        const availableColumns = [];
+        fields.forEach((field, idx) => {
+          if (idx === timeIdx) return; // skip time column
+          // Include only scalar numeric fields
+          if (field.repeat === 1 && ['B', 'I', 'J', 'K', 'E', 'D'].includes(field.code)) {
+            availableColumns.push({ index: idx, name: field.name, isDefault: idx === valueIdx });
+          }
+        });
+
         return {
           values: orderByTime(time, values),
           detectedFormat: 'FITS (BINTABLE)',
           primaryColumn: fields[valueIdx].name,
-          timeColumn: timeIdx >= 0 ? fields[timeIdx].name : null
+          timeColumn: timeIdx >= 0 ? fields[timeIdx].name : null,
+          availableColumns, // NEW: column metadata for multi-column selector
+          selectedColumnIndex: valueIdx, // NEW: track which column was selected
+          fitsTableMeta: { fields, rowBytes, rows, dataStart, timeIdx }, // NEW: preserve for re-parsing
+          buffer, // NEW: preserve buffer for column switching
+          view // NEW: preserve DataView for column switching
         };
       }
     }
@@ -509,6 +560,46 @@ export function parseFitsDataset(buffer) {
     hduIndex++;
   }
   throw new Error('No usable FITS data array or BINTABLE flux column found.');
+}
+
+/**
+ * Re-extract a different column from previously parsed data.
+ * @param {object} parsedData - The original parse result with metadata
+ * @param {number} newColumnIndex - Column index to extract
+ * @returns {Float64Array} - The new column values
+ */
+export function extractColumn(parsedData, newColumnIndex) {
+  if (!parsedData) throw new Error('No parsed data provided.');
+
+  // FITS BINTABLE re-extraction
+  if (parsedData.fitsTableMeta) {
+    const { fields, rowBytes, rows, dataStart, timeIdx } = parsedData.fitsTableMeta;
+    const view = parsedData.view;
+    if (!view || !fields[newColumnIndex]) throw new Error('Invalid column index or missing FITS metadata.');
+
+    const values = new Float64Array(rows);
+    const time = timeIdx >= 0 ? new Float64Array(rows) : null;
+    for (let r = 0; r < rows; r++) {
+      const base = dataStart + r * rowBytes;
+      values[r] = readTableValue(view, base + fields[newColumnIndex].offset, fields[newColumnIndex]);
+      if (time) time[r] = readTableValue(view, base + fields[timeIdx].offset, fields[timeIdx]);
+    }
+    return orderByTime(time, values);
+  }
+
+  // CSV/TSV re-extraction
+  if (parsedData.rawRows && parsedData.parseNumberToken) {
+    const { rawRows, timeIdx, parseNumberToken } = parsedData;
+    const values = new Float64Array(rawRows.length);
+    const time = timeIdx >= 0 ? new Float64Array(rawRows.length) : null;
+    for (let i = 0; i < rawRows.length; i++) {
+      values[i] = parseNumberToken(rawRows[i][newColumnIndex]);
+      if (time) time[i] = parseNumberToken(rawRows[i][timeIdx]);
+    }
+    return orderByTime(time, values);
+  }
+
+  throw new Error('Cannot re-extract column: insufficient metadata.');
 }
 
 /* ------------------------------------------------------------------ */

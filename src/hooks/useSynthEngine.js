@@ -161,6 +161,7 @@ export function useSynthEngine() {
     const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb', 'delay', 'eq'];
     const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth'];
     const pendingRegen = new Set();
+    const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
     let frame = null;
     let disposed = false;
 
@@ -174,7 +175,10 @@ export function useSynthEngine() {
       }
       isUpdatingRef.current = true;
       const ids = [...pendingRegen];
+      // Skip synth.start() only when every queued track is a pure dataset hot-swap
+      const skipRestart = ids.every((id) => hotSwapOnly.has(id));
       pendingRegen.clear();
+      hotSwapOnly.clear();
 
       const state = useAppStore.getState();
       const config = getConfigSnapshot();
@@ -190,7 +194,7 @@ export function useSynthEngine() {
       const targets = (state.tracks || []).filter((t) => ids.includes(t.id));
       Promise.all(targets.map((t) => synth.regenerateTrackBuffer(t, config)))
         .then(() => {
-          if (!disposed && synth.isPlaying) synth.start(state.tracks);
+          if (!disposed && synth.isPlaying && !skipRestart) synth.start(state.tracks);
         })
         .finally(() => {
           isUpdatingRef.current = false;
@@ -201,6 +205,16 @@ export function useSynthEngine() {
     };
 
     const unsubscribe = useAppStore.subscribe((state, prevState) => {
+      // Stage 3: a (re)registered custom dataset re-renders only the tracks bound to it (rAF-debounced).
+      // flushRegen -> regenerateTrackBuffer hot-swaps the PCM behind a 20 ms micro-fade; no synth.start().
+      const seq = state.customDatasetRevision?.seq;
+      if (seq !== undefined && seq !== prevState.customDatasetRevision?.seq) {
+        const revId = state.customDatasetRevision.id;
+        (state.tracks || []).forEach((t) => {
+          if (t.dataType === revId) { pendingRegen.add(t.id); hotSwapOnly.add(t.id); }
+        });
+        if (pendingRegen.size > 0 && frame === null) frame = requestAnimationFrame(flushRegen);
+      }
       if (state.tracks === prevState.tracks) return;
       (state.tracks || []).forEach((track) => {
         const before = (prevState.tracks || []).find((t) => t.id === track.id);
@@ -313,7 +327,22 @@ export function useSynthEngine() {
   useEffect(() => {
     if (isPlaying) {
       if (!synth.isPlaying) {
-        synth.start(tracks);
+        // Gesture armor: create the context and await resume() so the graph can never start while 'suspended'.
+        let cancelled = false;
+        (async () => {
+          try {
+            synth.initAudioContext();
+            if (synth.audioCtx && synth.audioCtx.state === 'suspended') {
+              await synth.audioCtx.resume();
+            }
+          } catch (err) {
+            console.warn('[SynthEngine] AudioContext resume failed:', err);
+          }
+          if (!cancelled && useAppStore.getState().isPlaying && !synth.isPlaying) {
+            synth.start(tracks);
+          }
+        })();
+        return () => { cancelled = true; };
       }
     } else {
       if (synth.isPlaying) {
