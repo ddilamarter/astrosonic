@@ -1,0 +1,301 @@
+/**
+ * IngestLabView Reconciliation Contract Tests
+ * Phase 1 (RED): These tests assert the reconciled layout for Sections 2-5.
+ */
+import React from 'react';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { render, act, fireEvent } from '@testing-library/react';
+import { IngestLabView } from '../components/Modal/IngestLabView.jsx';
+
+// Minimal in-memory IndexedDB stub (fake-indexeddb is not a project dependency).
+function createFakeIndexedDB() {
+  const dbs = new Map();
+  const later = (fn, ms = 0) => setTimeout(fn, ms);
+  const makeReq = (compute) => {
+    const listeners = [];
+    const req = {
+      result: undefined, error: null,
+      addEventListener: (type, fn) => { if (type === 'success') listeners.push(fn); }
+    };
+    later(() => { req.result = compute(); listeners.forEach((fn) => fn()); });
+    return req;
+  };
+  return {
+    open(name) {
+      const req = { result: null, error: null };
+      later(() => {
+        let entry = dbs.get(name);
+        const fresh = !entry;
+        if (fresh) { entry = { stores: new Map() }; dbs.set(name, entry); }
+        const db = {
+          objectStoreNames: { contains: (s) => entry.stores.has(s) },
+          createObjectStore: (s) => entry.stores.set(s, new Map()),
+          transaction: () => {
+            const tx = {
+              objectStore: (s) => {
+                const m = entry.stores.get(s);
+                return {
+                  put: (rec) => makeReq(() => { m.set(rec.id, structuredClone(rec)); return rec.id; }),
+                  get: (id) => makeReq(() => (m.has(id) ? structuredClone(m.get(id)) : undefined)),
+                  getAll: () => makeReq(() => [...m.values()].map((r) => structuredClone(r))),
+                  delete: (id) => makeReq(() => { m.delete(id); })
+                };
+              }
+            };
+            later(() => tx.oncomplete && tx.oncomplete(), 10);
+            return tx;
+          }
+        };
+        req.result = db;
+        if (fresh && req.onupgradeneeded) req.onupgradeneeded();
+        if (req.onsuccess) req.onsuccess();
+      });
+      return req;
+    }
+  };
+}
+
+HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+
+const MULTI_COL_CSV = 'time,water_level,temperature,prediction\n0.0,10.5,20.3,2.40\n1.0,12.7,21.1,2.50\n2.0,15.0,22.0,2.30';
+
+async function loadFileIntoIngest(container, csvContent, fileName = 'multi_col.csv') {
+  const file = new File([csvContent], fileName, { type: 'text/csv' });
+  const dropzone = container.querySelector('.cursor-pointer');
+  const event = new Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', {
+    value: { files: [file] }, writable: true, configurable: true
+  });
+  await act(async () => {
+    dropzone.dispatchEvent(event);
+    await new Promise((r) => setTimeout(r, 50));
+  });
+}
+
+describe('IngestLabView reconciliation contract', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('Section 2: renders a target-column <select> populated with availableColumns for multi-column data', async () => {
+    const { container } = render(<IngestLabView />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+
+    const select = container.querySelector('[data-slot="ingest.target-column"]');
+    expect(select, 'missing target-column select').not.toBeNull();
+    expect(select.tagName.toLowerCase()).toBe('select');
+
+    const options = [...select.querySelectorAll('option')];
+    expect(options.length).toBeGreaterThanOrEqual(3);
+    const labels = options.map((o) => o.textContent);
+    expect(labels.some((l) => l.includes('water_level'))).toBe(true);
+    expect(labels.some((l) => l.includes('temperature'))).toBe(true);
+    expect(labels.some((l) => l.includes('prediction'))).toBe(true);
+  });
+
+  it('Section 2: changing target column recalculates dynamic range telemetry', async () => {
+    const { container } = render(<IngestLabView />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+
+    const select = container.querySelector('[data-slot="ingest.target-column"]');
+    expect(select).not.toBeNull();
+
+    const rangeEl = [...container.querySelectorAll('span')].find((el) =>
+      el.textContent.includes('Dynamic range:')
+    );
+    expect(rangeEl).toBeDefined();
+    const parentText = rangeEl.parentElement.textContent;
+    const initialRange = parentText;
+
+    const options = [...select.querySelectorAll('option')];
+    const lastOptionValue = options[options.length - 1].value;
+    const firstOptionValue = options[0].value;
+    expect(lastOptionValue).not.toBe(firstOptionValue);
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: lastOptionValue } });
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    const updatedRange = rangeEl.parentElement.textContent;
+    expect(updatedRange).not.toBe(initialRange);
+  });
+
+  it('Section 3: displays "Gaussian Sigma" with lowercase σ, not uppercase Σ', () => {
+    const { container } = render(<IngestLabView />);
+    const allText = container.textContent;
+    expect(allText).toContain('Gaussian Sigma');
+    expect(allText).not.toContain('GAUSSIAN SMOOTHING');
+    const sigmaLabels = [...container.querySelectorAll('span')].filter(
+      (el) => el.textContent.includes('Gaussian Sigma')
+    );
+    expect(sigmaLabels.length).toBeGreaterThan(0);
+    expect(sigmaLabels.some((el) => el.textContent.includes('σ'))).toBe(true);
+  });
+
+  it('Section 4: bus routing toggle shows "(A) Raw Physics" not generic "(A) RAW"', () => {
+    const { container } = render(<IngestLabView />);
+    const allText = container.textContent;
+    expect(allText).toContain('(A) Raw Physics');
+    expect(allText).not.toContain('(A) RAW');
+  });
+
+  it('Section 5: renders a dedicated DATASET NAME input with data-slot="ingest.dataset-name"', () => {
+    const { container } = render(<IngestLabView />);
+    const nameInput = container.querySelector('[data-slot="ingest.dataset-name"]');
+    expect(nameInput, 'missing dataset-name input').not.toBeNull();
+    expect(nameInput.tagName.toLowerCase()).toBe('input');
+  });
+
+  it('Section 5: dataset name input is pre-populated with sanitized filename after file load', async () => {
+    const { container } = render(<IngestLabView />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV, 'my_cool_data.csv');
+
+    const nameInput = container.querySelector('[data-slot="ingest.dataset-name"]');
+    expect(nameInput).not.toBeNull();
+    expect(nameInput.value).toBe('my_cool_data');
+  });
+});
+
+describe('Section 3 Transformation Controls grid contract', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('contains exactly 3 structural rows under Transformation Controls', () => {
+    const { container } = render(<IngestLabView />);
+    // Section 3 is the third section (index 2): Dropzone(0), Viability(1), Transformation(2)
+    const sections = container.querySelectorAll('section.ingest-machined-panel');
+    const s3 = sections[2];
+    expect(s3, 'missing Section 3 panel').not.toBeNull();
+    const rows = s3.querySelectorAll('[data-slot^="ingest-s3-row"]');
+    expect(rows.length).toBe(3);
+  });
+
+  it('Row 1 contains all four boolean toggle buttons', () => {
+    const { container } = render(<IngestLabView />);
+    const sections = container.querySelectorAll('section.ingest-machined-panel');
+    const s3 = sections[2];
+    const row1 = s3.querySelector('[data-slot="ingest-s3-row1"]');
+    expect(row1, 'missing ingest-s3-row1').not.toBeNull();
+
+    const toggles = row1.querySelectorAll('button[role="switch"]');
+    expect(toggles.length).toBe(4);
+
+    const labels = [...toggles].map((t) => t.textContent);
+    expect(labels.some((l) => l.includes('3σ'))).toBe(true);
+    expect(labels.some((l) => l.includes('Polar Inversion'))).toBe(true);
+    expect(labels.some((l) => l.includes('Delta Mode'))).toBe(true);
+    expect(labels.some((l) => l.includes('Auto-Detrend'))).toBe(true);
+  });
+
+  it('Row 2 contains Resolution, Jitter Smoothing, Gaussian Sigma, and Dynamic Contrast', () => {
+    const { container } = render(<IngestLabView />);
+    const sections = container.querySelectorAll('section.ingest-machined-panel');
+    const s3 = sections[2];
+    const row2 = s3.querySelector('[data-slot="ingest-s3-row2"]');
+    expect(row2, 'missing ingest-s3-row2').not.toBeNull();
+
+    const text = row2.textContent;
+    expect(text).toContain('Resolution');
+    expect(text).toContain('Jitter Smoothing');
+    expect(text).toContain('Gaussian Sigma');
+    expect(text).toContain('Dynamic Contrast');
+
+    // Resolution select should be in Row 2
+    const resSelect = row2.querySelector('select');
+    expect(resSelect, 'missing Resolution select in Row 2').not.toBeNull();
+  });
+
+  it('Row 3 contains Register / Octave Band and Pitch Quantize selects', () => {
+    const { container } = render(<IngestLabView />);
+    const sections = container.querySelectorAll('section.ingest-machined-panel');
+    const s3 = sections[2];
+    const row3 = s3.querySelector('[data-slot="ingest-s3-row3"]');
+    expect(row3, 'missing ingest-s3-row3').not.toBeNull();
+
+    const text = row3.textContent;
+    expect(text).toContain('Register');
+    expect(text).toContain('Pitch Quantize');
+
+    const selects = row3.querySelectorAll('select');
+    expect(selects.length).toBe(2);
+  });
+});
+
+describe('Shared DatasetPickerPopover extraction contract', () => {
+  it('exports DatasetPickerPopover from Common/DatasetPickerPopover.jsx', async () => {
+    const module = await import('../components/Common/DatasetPickerPopover.jsx');
+    expect(module.DatasetPickerPopover || module.default).toBeDefined();
+  });
+
+  it('TrackManager uses the shared DatasetPickerPopover', async () => {
+    const fs = await import('fs');
+    const trackManagerCode = fs.readFileSync('./src/components/TrackManager.jsx', 'utf-8');
+    expect(trackManagerCode).toContain('DatasetPickerPopover');
+    expect(trackManagerCode).toContain('Common/DatasetPickerPopover');
+  });
+
+  it('IngestLabView uses the shared DatasetPickerPopover', async () => {
+    const fs = await import('fs');
+    const ingestLabCode = fs.readFileSync('./src/components/Modal/IngestLabView.jsx', 'utf-8');
+    expect(ingestLabCode).toContain('DatasetPickerPopover');
+    expect(ingestLabCode).toContain('Common/DatasetPickerPopover');
+  });
+});
+
+describe('IngestLabView Section 5 slug removal contract', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('Section 5 contains ONLY a single dataset name input (no slug field)', () => {
+    const { container } = render(<IngestLabView />);
+    const sections = container.querySelectorAll('section.ingest-machined-panel');
+    const s5 = sections[4];
+    expect(s5, 'missing Section 5').not.toBeNull();
+
+    // Should have the dataset name input
+    const nameInput = s5.querySelector('[data-slot="ingest.dataset-name"]');
+    expect(nameInput, 'missing dataset-name input').not.toBeNull();
+
+    // Should NOT have the slug input
+    const slugInput = s5.querySelector('[data-slot="ingest.dataset-slug"]');
+    expect(slugInput, 'slug field should be removed').toBeNull();
+
+    // Should NOT have any label containing "SLUG" or "SYSTEM ID"
+    const labels = s5.querySelectorAll('label, span');
+    const slugLabels = [...labels].filter((l) => 
+      l.textContent.toUpperCase().includes('SLUG') || 
+      l.textContent.toUpperCase().includes('SYSTEM ID')
+    );
+    expect(slugLabels.length, 'no SLUG or SYSTEM ID labels should exist').toBe(0);
+  });
+});
+
+describe('IngestLabView machined 3D tactile styling contract', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('all 5 stage panels carry the ingest-machined-panel class', () => {
+    const { container } = render(<IngestLabView />);
+    const panels = container.querySelectorAll('section.ingest-machined-panel');
+    expect(panels.length).toBe(5);
+  });
+
+  it('all <select> dropdowns carry the tactile-select class', async () => {
+    const { container } = render(<IngestLabView />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    const selects = container.querySelectorAll('select');
+    expect(selects.length).toBeGreaterThanOrEqual(5);
+    for (const sel of selects) {
+      expect(sel.classList.contains('tactile-select'), `select missing tactile-select: ${sel.outerHTML.slice(0, 80)}`).toBe(true);
+    }
+  });
+
+  it('dropzone interior, viability telemetry, and waveform canvas carry the ingest-recessed-well class', async () => {
+    const { container } = render(<IngestLabView />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+
+    const wells = container.querySelectorAll('.ingest-recessed-well');
+    // At minimum: dropzone interior + viability telemetry panel + waveform canvas wrapper
+    expect(wells.length).toBeGreaterThanOrEqual(3);
+  });
+});

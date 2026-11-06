@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES, MAX_TRACKS } from '../store/useAppStore';
 import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
 import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
+import { DatasetPickerPopover } from './Common/DatasetPickerPopover.jsx';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
 const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
@@ -45,88 +46,6 @@ const getToneFallback = (toneIndex) => ({
   color: TRACK_PALETTE[((toneIndex || 1) - 1) % TRACK_PALETTE.length],
 });
 
-function TrackDatasetPopover({ pickerState, popoverRef, onClose, onPick }) {
-  const popoverWidth = 280;
-  const popoverHeight = 360;
-  const top = Math.max(
-    12,
-    Math.min(window.innerHeight - popoverHeight - 12, pickerState.rect.bottom + 6)
-  );
-  const left = Math.min(
-    window.innerWidth - popoverWidth - 12,
-    Math.max(12, pickerState.rect.left)
-  );
-
-  return (
-    <div
-      ref={popoverRef}
-      style={{
-        top,
-        left,
-        color: 'var(--text-main)',
-        background: 'var(--lab-surface, #161b26)',
-        border: '1px solid var(--border)',
-        boxShadow: '0 20px 40px -10px rgba(0,0,0,0.6), 0 0 1px var(--border)',
-      }}
-      className="fixed z-[9999] w-[280px] max-h-[360px] overflow-y-auto rounded-lg p-2"
-    >
-      <div
-        className="flex items-center justify-between px-2 py-1.5 mb-1 -mx-2 -mt-2 rounded-t-lg border-b border-[var(--border)]"
-        style={{ background: 'var(--lab-chrome, #262626)', color: 'var(--text-main)' }}
-      >
-        <span
-          className="text-xs font-mono font-bold tracking-widest uppercase"
-          style={{ color: 'var(--accent)' }}
-        >
-          {'ASSIGN DATASET // TRACK ' + pickerState.trackId}
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[12px] leading-none px-1 transition-colors"
-          style={{ color: 'var(--text-muted)' }}
-          title="Close"
-        >
-          ×
-        </button>
-      </div>
-
-      {DATASET_GROUPS.map((group) => (
-        <div key={group.category}>
-          <div
-            className="text-xs font-mono uppercase tracking-widest px-1 py-1 font-semibold border-b border-[var(--border)] mt-1 mb-1"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {group.category}
-          </div>
-          <div className="grid grid-cols-1 gap-1 mb-1.5">
-            {group.items.map((item) => {
-              const isSelected = item.id === pickerState.dataType;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onPick(item.id)}
-                  title={item.desc}
-                  className={`dataset-popover-row${isSelected ? ' is-selected' : ''}`}
-                >
-                  <span className="truncate">{item.title}</span>
-                  {isSelected && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ background: 'var(--accent)' }}
-                    ></span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function TrackManager() {
   const tracks = useAppStore((state) => state.tracks) || [];
   const selectedTrackId = useAppStore((state) => state.selectedTrackId);
@@ -142,36 +61,6 @@ export default function TrackManager() {
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
   const [pickerState, setPickerState] = useState(null); // { trackId, rect, dataType }
-  const popoverRef = useRef(null);
-
-  useEffect(() => {
-    if (!pickerState) return undefined;
-    const close = () => setPickerState(null);
-    const onMouseDown = (e) => {
-      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
-      // Let the trigger button handle its own toggle
-      if (e.target.closest && e.target.closest('[data-dataset-trigger]')) return;
-      close();
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') close();
-    };
-    const onScroll = (e) => {
-      // Scrolling inside the popover itself must not dismiss it
-      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
-      close();
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [pickerState]);
 
   // "Clone To..." popover state (modeless micro-popover anchored to the clone button).
   const [cloneState, setCloneState] = useState(null); // { sourceId, rect }
@@ -574,20 +463,17 @@ export default function TrackManager() {
           document.body
         )}
 
-      {pickerState &&
-        createPortal(
-          <TrackDatasetPopover
-            pickerState={pickerState}
-            popoverRef={popoverRef}
-            onClose={() => setPickerState(null)}
-            onPick={(itemId) => {
-              setTrackDataType(pickerState.trackId, itemId);
-              setSelectedTrackId(pickerState.trackId);
-              setPickerState(null);
-            }}
-          />,
-          document.body
-        )}
+      <DatasetPickerPopover
+        isOpen={!!pickerState}
+        onClose={() => setPickerState(null)}
+        onSelectDataset={(itemId) => {
+          setTrackDataType(pickerState.trackId, itemId);
+          setSelectedTrackId(pickerState.trackId);
+        }}
+        title={'ASSIGN DATASET // TRACK ' + (pickerState?.trackId || '')}
+        selectedId={pickerState?.dataType || null}
+        position={pickerState ? { top: pickerState.rect.bottom + 6, left: pickerState.rect.left } : { top: 0, left: 0 }}
+      />
     </div>
   );
 }

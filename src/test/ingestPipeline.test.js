@@ -224,6 +224,94 @@ describe('Multi-Column CSV Parsing', () => {
   });
 });
 
+describe('Multi-Column Sniffing & Target Column Selection Parity', () => {
+  const syntheticCSV = `time,water_level,prediction,sigma
+1.0,2.45,2.40,0.05
+2.0,2.80,2.75,0.06
+3.0,3.10,3.05,0.04`;
+
+  it('parseTextDataset detects all three numeric value columns (time excluded)', () => {
+    const parsed = parseTextDataset(syntheticCSV, 'CSV');
+
+    expect(parsed.availableColumns).toBeDefined();
+    expect(Array.isArray(parsed.availableColumns)).toBe(true);
+    // time is excluded; water_level, prediction, sigma remain
+    expect(parsed.availableColumns.length).toBe(3);
+
+    const names = parsed.availableColumns.map(c => c.name);
+    expect(names).toContain('water_level');
+    expect(names).toContain('prediction');
+    expect(names).toContain('sigma');
+  });
+
+  it('selectedColumnIndex defaults to the first non-time numeric column (water_level)', () => {
+    const parsed = parseTextDataset(syntheticCSV, 'CSV');
+
+    expect(parsed.selectedColumnIndex).toBeDefined();
+    expect(typeof parsed.selectedColumnIndex).toBe('number');
+    // water_level is column index 1 (time is 0)
+    expect(parsed.selectedColumnIndex).toBe(1);
+    // The default column in availableColumns must be marked isDefault
+    const defaultCol = parsed.availableColumns.find(c => c.isDefault);
+    expect(defaultCol).toBeDefined();
+    expect(defaultCol.name).toBe('water_level');
+  });
+
+  it('extractColumn re-extracts prediction (index 2) and sigma (index 3) with correct values', () => {
+    const parsed = parseTextDataset(syntheticCSV, 'CSV');
+
+    // Re-extract prediction column
+    const prediction = extractColumn(parsed, 2);
+    expect(prediction.length).toBe(3);
+    expect(prediction[0]).toBeCloseTo(2.40, 5);
+    expect(prediction[1]).toBeCloseTo(2.75, 5);
+    expect(prediction[2]).toBeCloseTo(3.05, 5);
+
+    // Re-extract sigma column
+    const sigma = extractColumn(parsed, 3);
+    expect(sigma.length).toBe(3);
+    expect(sigma[0]).toBeCloseTo(0.05, 5);
+    expect(sigma[1]).toBeCloseTo(0.06, 5);
+    expect(sigma[2]).toBeCloseTo(0.04, 5);
+  });
+
+  it('parseDatasetBuffer preserves availableColumns and selectedColumnIndex through cleanData', () => {
+    const { parseDatasetBuffer } = require('../dsp/dataset-intake.js');
+    const buffer = new TextEncoder().encode(syntheticCSV).buffer;
+    const result = parseDatasetBuffer('test.csv', buffer);
+
+    // The parity gap: parseDatasetBuffer must forward multi-column metadata
+    expect(result.availableColumns).toBeDefined();
+    expect(Array.isArray(result.availableColumns)).toBe(true);
+    expect(result.availableColumns.length).toBe(3);
+
+    expect(result.selectedColumnIndex).toBeDefined();
+    expect(result.selectedColumnIndex).toBe(1);
+  });
+
+  it('timeColumn is correctly identified and excluded from availableColumns', () => {
+    const parsed = parseTextDataset(syntheticCSV, 'CSV');
+
+    expect(parsed.timeColumn).toBe('time');
+    // time must NOT appear in availableColumns
+    const names = parsed.availableColumns.map(c => c.name);
+    expect(names).not.toContain('time');
+  });
+
+  it('rawRows and parseNumberToken are preserved for column switching', () => {
+    const parsed = parseTextDataset(syntheticCSV, 'CSV');
+
+    expect(parsed.rawRows).toBeDefined();
+    expect(Array.isArray(parsed.rawRows)).toBe(true);
+    expect(parsed.rawRows.length).toBe(3); // 3 data rows
+
+    expect(typeof parsed.parseNumberToken).toBe('function');
+    // Verify the parser works on raw tokens
+    expect(parsed.parseNumberToken('2.45')).toBeCloseTo(2.45, 5);
+    expect(parsed.parseNumberToken('  0.05  ')).toBeCloseTo(0.05, 5);
+  });
+});
+
 describe('IndexedDB Round-Trip Contract', () => {
   it('saveCustomDataset accepts rawSamples and parsedData parameters', () => {
     // In Node test environment, IndexedDB is not available

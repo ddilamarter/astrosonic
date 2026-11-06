@@ -150,9 +150,12 @@ function orderByTime(time, values) {
 /**
  * @param {ArrayLike<number>} rawValues
  * @param {{invert?:boolean, sigma?:number, window?:number, targetLength?:number,
- *          detectedFormat?:string, primaryColumn?:string|null, timeColumn?:string|null}} options
+ *          detectedFormat?:string, primaryColumn?:string|null, timeColumn?:string|null,
+ *          availableColumns?:Array<{index:number,name:string,isDefault:boolean}>,
+ *          selectedColumnIndex?:number}} options
  * @returns {{points:Float32Array, originalCount:number, outlierCount:number, detectedFormat:string,
- *            primaryColumn:string|null, timeColumn:string|null, dynamicRange:{min:number,max:number}}}
+ *            primaryColumn:string|null, timeColumn:string|null, dynamicRange:{min:number,max:number},
+ *            availableColumns:Array<{index:number,name:string,isDefault:boolean}>, selectedColumnIndex:number}}
  */
 export function cleanData(rawValues, options = {}) {
   const {
@@ -162,7 +165,12 @@ export function cleanData(rawValues, options = {}) {
     targetLength = STANDARD_POINTS,
     detectedFormat = 'unknown',
     primaryColumn = null,
-    timeColumn = null
+    timeColumn = null,
+    availableColumns = [],
+    selectedColumnIndex = -1,
+    rawRows = null,
+    parseNumberToken = null,
+    fitsTableMeta = null
   } = options;
 
   const originalCount = rawValues ? rawValues.length : 0;
@@ -179,7 +187,12 @@ export function cleanData(rawValues, options = {}) {
     detectedFormat,
     primaryColumn,
     timeColumn,
-    dynamicRange: { min, max }
+    availableColumns,
+    selectedColumnIndex,
+    dynamicRange: { min, max },
+    rawRows,
+    parseNumberToken,
+    fitsTableMeta
   });
 
   if (!fillGaps(work)) {
@@ -625,7 +638,12 @@ export function parseDatasetBuffer(fileName, buffer, options = {}) {
     ...options,
     detectedFormat: parsed.detectedFormat,
     primaryColumn: parsed.primaryColumn,
-    timeColumn: parsed.timeColumn
+    timeColumn: parsed.timeColumn,
+    availableColumns: parsed.availableColumns,
+    selectedColumnIndex: parsed.selectedColumnIndex,
+    rawRows: parsed.rawRows,
+    parseNumberToken: parsed.parseNumberToken,
+    fitsTableMeta: parsed.fitsTableMeta
   });
 }
 
