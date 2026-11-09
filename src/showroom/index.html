@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AstroSonic Component Showroom</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-8">
+  <div class="max-w-4xl mx-auto">
+    <h1 class="text-3xl font-bold text-center mb-8 text-cyan-400">Component Showroom</h1>
+    
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">MicroTrimmer (L2-KNB-01)</h2>
+        <p class="text-gray-400 text-sm mb-4">28px - Precision control</p>
+        <div class="h-16 flex items-center justify-center">
+          <div class="w-7 h-7 rounded-full bg-gray-600 relative">
+            <div class="absolute top-1 left-1/2 w-0.5 h-2 bg-red-500 transform -translate-x-1/2"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">StandardRotary (L2-KNB-02)</h2>
+        <p class="text-gray-400 text-sm mb-4">42px - General purpose</p>
+        <div class="h-16 flex items-center justify-center">
+          <div class="w-10 h-10 rounded-full bg-gray-600 relative">
+            <div class="absolute top-2 left-1/2 w-0.5 h-3 bg-cyan-400 transform -translate-x-1/2"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">MacroKnob (L2-KNB-03)</h2>
+        <p class="text-gray-400 text-sm mb-4">56px - Large format</p>
+        <div class="h-16 flex items-center justify-center">
+          <div class="w-14 h-14 rounded-full bg-gray-600 relative">
+            <div class="absolute top-3 left-1/2 w-1 h-4 bg-white transform -translate-x-1/2"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">MiniFader (L2-FDR-01)</h2>
+        <p class="text-gray-400 text-sm mb-4">60mm - Vertical slider</p>
+        <div class="h-16 flex items-center justify-center">
+          <div class="w-8 h-12 bg-gray-700 rounded relative">
+            <div class="absolute left-1/2 w-6 h-4 bg-gray-500 rounded transform -translate-x-1/2" style="top: 50%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">ToggleSwitch (L2-SW-01)</h2>
+        <p class="text-gray-400 text-sm mb-4">Momentary toggle</p>
+        <div class="h-16 flex items-center justify-center">
+          <div class="w-12 h-6 bg-gray-700 rounded-full relative">
+            <div class="absolute top-1 w-4 h-4 bg-gray-500 rounded-full" style="left: 2px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-800 p-6 rounded-lg border border-gray-700">
+        <h2 class="text-xl font-bold mb-2">LatchingButton (L2-SW-02)</h2>
+        <p class="text-gray-400 text-sm mb-4">Latching button</p>
+        <div class="h-16 flex items-center justify-center">
+          <button class="w-16 h-8 bg-gray-600 rounded font-bold">PRESS</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-8 bg-gray-800 p-6 rounded-lg border border-gray-700">
+      <h2 class="text-2xl font-bold mb-4">VU Meter (L2-MTR-01)</h2>
+      <p class="text-gray-400 mb-4">Dual-channel level meter</p>
+      <div class="h-16 bg-black rounded p-2">
+        <div class="flex h-full space-x-1">
+          <div class="flex-1 bg-gray-700 rounded relative overflow-hidden">
+            <div class="absolute bottom-0 left-0 right-0 bg-green-500" style="height: 60%;"></div>
+          </div>
+          <div class="flex-1 bg-gray-700 rounded relative overflow-hidden">
+            <div class="absolute bottom-0 left-0 right-0 bg-yellow-500" style="height: 80%;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

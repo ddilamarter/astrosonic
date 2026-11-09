@@ -9,10 +9,11 @@ import { ModulationLabView } from './ModulationLabView.jsx';
 
 function IngestLabFloatingView() {
   const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
+  const payload = useAppStore((s) => s.floatingLabs?.INGEST?.payload || null);
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
   return (
     <div className="h-full overflow-y-auto">
-      <IngestLabView onInducted={() => closeFloatingLab("INGEST")} />
+      <IngestLabView onInducted={() => closeFloatingLab("INGEST")} payload={payload || {}} />
     </div>
   );
 }

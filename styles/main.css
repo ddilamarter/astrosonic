@@ -1137,3 +1137,20 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
   background: #101824;
   color: var(--text-main);
 }
+
+/* L4-VLT-SAN: SANITIZER ASYMMETRIC CONSOLE GRID */
+.sanitizer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: auto auto;
+  gap: 12px;
+}
+.sanitizer-grid > * { min-width: 0; }
+.card-pitch { grid-column: 1; grid-row: 1; }
+.col-center-stack { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 8px; }
+.col-center-stack > * { flex: 1; }
+.card-commit { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; justify-content: center; }
+.card-clean { grid-column: 1; grid-row: 2; }
+.card-identity { grid-column: 2 / span 2; grid-row: 2; }
+.identity-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+

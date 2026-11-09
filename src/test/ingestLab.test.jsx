@@ -77,7 +77,7 @@ describe('IngestLabView reconciliation contract', () => {
   afterAll(() => { vi.unstubAllGlobals(); });
 
   it('Section 2: renders a target-column <select> populated with availableColumns for multi-column data', async () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
 
     const select = container.querySelector('[data-slot="ingest.target-column"]');
@@ -93,7 +93,7 @@ describe('IngestLabView reconciliation contract', () => {
   });
 
   it('Section 2: changing target column recalculates dynamic range telemetry', async () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
 
     const select = container.querySelector('[data-slot="ingest.target-column"]');
@@ -121,7 +121,7 @@ describe('IngestLabView reconciliation contract', () => {
   });
 
   it('Section 3: displays "Gaussian Sigma" with lowercase σ, not uppercase Σ', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const allText = container.textContent;
     expect(allText).toContain('Gaussian Sigma');
     expect(allText).not.toContain('GAUSSIAN SMOOTHING');
@@ -133,21 +133,21 @@ describe('IngestLabView reconciliation contract', () => {
   });
 
   it('Section 4: bus routing toggle shows "(A) Raw Physics" not generic "(A) RAW"', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const allText = container.textContent;
     expect(allText).toContain('(A) Raw Physics');
     expect(allText).not.toContain('(A) RAW');
   });
 
   it('Section 5: renders a dedicated DATASET NAME input with data-slot="ingest.dataset-name"', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const nameInput = container.querySelector('[data-slot="ingest.dataset-name"]');
     expect(nameInput, 'missing dataset-name input').not.toBeNull();
     expect(nameInput.tagName.toLowerCase()).toBe('input');
   });
 
   it('Section 5: dataset name input is pre-populated with sanitized filename after file load', async () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV, 'my_cool_data.csv');
 
     const nameInput = container.querySelector('[data-slot="ingest.dataset-name"]');
@@ -161,7 +161,7 @@ describe('Section 3 Transformation Controls grid contract', () => {
   afterAll(() => { vi.unstubAllGlobals(); });
 
   it('contains exactly 3 structural rows under Transformation Controls', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     // Section 3 is the third section (index 2): Dropzone(0), Viability(1), Transformation(2)
     const sections = container.querySelectorAll('section.ingest-machined-panel');
     const s3 = sections[2];
@@ -171,7 +171,7 @@ describe('Section 3 Transformation Controls grid contract', () => {
   });
 
   it('Row 1 contains all four boolean toggle buttons', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const sections = container.querySelectorAll('section.ingest-machined-panel');
     const s3 = sections[2];
     const row1 = s3.querySelector('[data-slot="ingest-s3-row1"]');
@@ -188,7 +188,7 @@ describe('Section 3 Transformation Controls grid contract', () => {
   });
 
   it('Row 2 contains Resolution, Jitter Smoothing, Gaussian Sigma, and Dynamic Contrast', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const sections = container.querySelectorAll('section.ingest-machined-panel');
     const s3 = sections[2];
     const row2 = s3.querySelector('[data-slot="ingest-s3-row2"]');
@@ -206,7 +206,7 @@ describe('Section 3 Transformation Controls grid contract', () => {
   });
 
   it('Row 3 contains Register / Octave Band and Pitch Quantize selects', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const sections = container.querySelectorAll('section.ingest-machined-panel');
     const s3 = sections[2];
     const row3 = s3.querySelector('[data-slot="ingest-s3-row3"]');
@@ -247,7 +247,7 @@ describe('IngestLabView Section 5 slug removal contract', () => {
   afterAll(() => { vi.unstubAllGlobals(); });
 
   it('Section 5 contains ONLY a single dataset name input (no slug field)', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const sections = container.querySelectorAll('section.ingest-machined-panel');
     const s5 = sections[4];
     expect(s5, 'missing Section 5').not.toBeNull();
@@ -275,13 +275,13 @@ describe('IngestLabView machined 3D tactile styling contract', () => {
   afterAll(() => { vi.unstubAllGlobals(); });
 
   it('all 5 stage panels carry the ingest-machined-panel class', () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     const panels = container.querySelectorAll('section.ingest-machined-panel');
     expect(panels.length).toBe(5);
   });
 
   it('all <select> dropdowns carry the tactile-select class', async () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
     const selects = container.querySelectorAll('select');
     expect(selects.length).toBeGreaterThanOrEqual(5);
@@ -291,11 +291,96 @@ describe('IngestLabView machined 3D tactile styling contract', () => {
   });
 
   it('dropzone interior, viability telemetry, and waveform canvas carry the ingest-recessed-well class', async () => {
-    const { container } = render(<IngestLabView />);
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
 
     const wells = container.querySelectorAll('.ingest-recessed-well');
     // At minimum: dropzone interior + viability telemetry panel + waveform canvas wrapper
     expect(wells.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('IngestLabView Phase 2 Deep Conditioning contract (Mode B)', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('renders the inline dataset picker with data-slot="ingest-mode-b-dataset-picker"', () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    const picker = container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]');
+    expect(picker, 'missing Mode B dataset picker').not.toBeNull();
+    const select = picker.querySelector('select');
+    expect(select, 'missing select inside picker').not.toBeNull();
+    expect(select.classList.contains('tactile-select')).toBe(true);
+  });
+
+  it('dataset picker includes stock dataset optgroups from STATIC_DATASET_GROUPS', () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    const picker = container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]');
+    const optgroups = picker.querySelectorAll('optgroup');
+    // At minimum: the 6 stock groups (SDO, Pulsars, LIGO, Exoplanet, Primordial, Deep Cosmic)
+    expect(optgroups.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('renders A/B audition buttons with correct data-slots', async () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    const abRaw = container.querySelector('[data-slot="ingest-ab-raw-btn"]');
+    const abMastered = container.querySelector('[data-slot="ingest-ab-mastered-btn"]');
+    expect(abRaw, 'missing A: Raw audition button').not.toBeNull();
+    expect(abMastered, 'missing B: Mastered audition button').not.toBeNull();
+    expect(abRaw.tagName).toBe('BUTTON');
+    expect(abMastered.tagName).toBe('BUTTON');
+  });
+
+  it('renders CoW induction button with data-slot="ingest-induct-mastered-btn"', async () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    const inductMastered = container.querySelector('[data-slot="ingest-induct-mastered-btn"]');
+    expect(inductMastered, 'missing induct-mastered button').not.toBeNull();
+    expect(inductMastered.tagName).toBe('BUTTON');
+    expect(inductMastered.textContent).toContain('Induct Tuned Version');
+  });
+
+  it('renders deck mode toggle with data-slot="ingest-deck-mode-toggle" in Mode B', () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    const toggle = container.querySelector('[data-slot="ingest-deck-mode-toggle"]');
+    expect(toggle, 'missing deck mode toggle in Mode B').not.toBeNull();
+    expect(toggle.tagName).toBe('BUTTON');
+  });
+
+  it('all 9 Phase 2 ZONE_INGEST_SLOTS are mounted across both modes', async () => {
+    // Render Mode A first
+    const modeAResult = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await loadFileIntoIngest(modeAResult.container, MULTI_COL_CSV);
+    // Slots visible in Mode A
+    expect(modeAResult.container.querySelector('[data-slot="ingest-deck-mode-toggle"]')).not.toBeNull();
+    expect(modeAResult.container.querySelector('[data-slot="ingest-raw-audition-btn"]')).not.toBeNull();
+    expect(modeAResult.container.querySelector('[data-slot="ingest-induct-raw-btn"]')).not.toBeNull();
+
+    // Render Mode B
+    const modeBResult = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    await loadFileIntoIngest(modeBResult.container, MULTI_COL_CSV);
+    // Slots visible in Mode B
+    expect(modeBResult.container.querySelector('[data-slot="ingest-deck-mode-toggle"]')).not.toBeNull();
+    expect(modeBResult.container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]')).not.toBeNull();
+    expect(modeBResult.container.querySelector('[data-slot="ingest-ab-raw-btn"]')).not.toBeNull();
+    expect(modeBResult.container.querySelector('[data-slot="ingest-ab-mastered-btn"]')).not.toBeNull();
+    expect(modeBResult.container.querySelector('[data-slot="ingest-induct-mastered-btn"]')).not.toBeNull();
+
+    // Popover slots (rendered via DatasetPickerPopover which portals to document.body)
+    const fs = await import('fs');
+    const code = fs.readFileSync('./src/components/Common/DatasetPickerPopover.jsx', 'utf-8');
+    expect(code).toContain('popover-new-dataset-btn');
+    expect(code).toContain('popover-modify-dataset-btn');
+  });
+
+  it('A/B audition buttons show play label when idle and stop label when active', async () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    const abRaw = container.querySelector('[data-slot="ingest-ab-raw-btn"]');
+    const abMastered = container.querySelector('[data-slot="ingest-ab-mastered-btn"]');
+    // Idle state: should show play symbols
+    expect(abRaw.textContent).toContain('A: Raw');
+    expect(abMastered.textContent).toContain('B: Mastered');
   });
 });

@@ -13,6 +13,8 @@ import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
  * @param {string} props.title - Title displayed in the popover header (default: "ASSIGN DATASET")
  * @param {string|null} props.selectedId - Currently selected dataset id (shows active dot)
  * @param {Object} props.position - Position object with { top, left } for popover placement
+ * @param {Function} [props.onNewDataset] - Callback to open new dataset creation flow
+ * @param {Function} [props.onModifyDataset] - Callback to open dataset modification flow
  */
 export function DatasetPickerPopover({ 
   isOpen, 
@@ -20,7 +22,9 @@ export function DatasetPickerPopover({
   onSelectDataset, 
   title = 'ASSIGN DATASET', 
   selectedId = null,
-  position = { top: 0, left: 0 }
+  position = { top: 0, left: 0 },
+  onNewDataset = null,
+  onModifyDataset = null
 }) {
   useEffect(() => {
     if (!isOpen) return;
@@ -94,6 +98,36 @@ export function DatasetPickerPopover({
           ×
         </button>
       </div>
+
+      {(onNewDataset || onModifyDataset) && (
+        <div
+          className="sticky top-0 z-10 flex gap-1 px-2 py-1.5 -mx-2 border-b border-[var(--border)]"
+          style={{ background: 'var(--lab-chrome, #262626)' }}
+        >
+          {onNewDataset && (
+            <button
+              type="button"
+              data-slot="popover-new-dataset-btn"
+              onClick={() => { onNewDataset(); onClose(); }}
+              className="flex-1 font-mono text-xs uppercase font-bold tracking-wider px-2 py-1 rounded transition-colors text-[var(--accent)] hover:bg-[rgba(0,229,255,0.08)]"
+              style={{ border: '1px solid var(--border)' }}
+            >
+              [ + New Data Set ]
+            </button>
+          )}
+          {onModifyDataset && (
+            <button
+              type="button"
+              data-slot="popover-modify-dataset-btn"
+              onClick={() => { onModifyDataset(); onClose(); }}
+              className="flex-1 font-mono text-xs uppercase font-bold tracking-wider px-2 py-1 rounded transition-colors text-[var(--text-main)] hover:bg-white/5"
+              style={{ border: '1px solid var(--border)' }}
+            >
+              [ ⚙ Modify Current Data ]
+            </button>
+          )}
+        </div>
+      )}
 
       {DATASET_GROUPS.map((group, groupIndex) => (
         <div key={groupIndex} className="mb-3 last:mb-0">

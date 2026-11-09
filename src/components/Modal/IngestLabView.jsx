@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
-import { saveCustomDataset } from '../../store/customDatasetDb.js';
+import { saveCustomDataset, getCustomDataset } from '../../store/customDatasetDb.js';
 import { parseDatasetBuffer, createCustomDatasetId, extractColumn, cleanData } from '../../dsp/dataset-intake.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { applyConditioning } from '../../dsp/conditioning.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { DatasetPickerPopover } from '../Common/DatasetPickerPopover.jsx';
-import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
+import { DATASET_GROUPS, STATIC_DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 
 const SMOOTHING_OPTIONS = [
   { value: 1, label: 'Off' },
@@ -35,6 +35,13 @@ const TIMBRES = [
   { id: 'click', label: 'Pulsar Click' }
 ];
 const NOISE_THRESHOLD = 0.05;
+
+/** Convert a Float32Array of normalised samples back into a single-column CSV ArrayBuffer for re-parsing. */
+function samplesToCsv(samples) {
+  const lines = ['value'];
+  for (let i = 0; i < samples.length; i++) lines.push(samples[i].toString());
+  return new TextEncoder().encode(lines.join('\n')).buffer;
+}
 
 // Deterministic PRNG so the demo curve is reproducible.
 function mulberry32(seed) {
@@ -202,10 +209,11 @@ function Toggle({ checked, onChange, label, hint, dataSlot }) {
   );
 }
 
-export function IngestLabView({ onInducted }) {
+export function IngestLabView({ onInducted, payload = {} }) {
   const registerCustomDataset = useAppStore((s) => s.registerCustomDataset);
   const setTrackDataType = useAppStore((s) => s.setTrackDataType);
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
+  const customDatasets = useAppStore((s) => s.customDatasets);
 
   const [source, setSource] = useState(null); // { name, buffer }
   const [error, setError] = useState('');
@@ -234,12 +242,46 @@ export function IngestLabView({ onInducted }) {
   const [datasetName, setDatasetName] = useState('');
   const [stockPopoverOpen, setStockPopoverOpen] = useState(false);
   const [stockPopoverPosition, setStockPopoverPosition] = useState({ top: 0, left: 0 });
+  const [deckMode, setDeckMode] = useState(payload?.mode || 'raw_intake');
+  const [rawAuditioning, setRawAuditioning] = useState(false);
+  const [modeBSourceId, setModeBSourceId] = useState(payload?.sourceDatasetId || null);
 
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
   const parsedRef = useRef(null);
   const stockPopoverRef = useRef(null);
   const stockTriggerRef = useRef(null);
+
+  // Sync deckMode if payload.mode updates while the lab is open
+  useEffect(() => {
+    if (payload?.mode && payload.mode !== deckMode) {
+      setDeckMode(payload.mode);
+    }
+  }, [payload?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Phase 2: Source telemetry hydration for Mode B (dsp_tuning).
+  // When the modal opens with a sourceDatasetId, auto-load that dataset into the raw buffer
+  // so the user immediately sees the conditioning pipeline applied to their source data.
+  useEffect(() => {
+    if (deckMode !== 'dsp_tuning') return;
+    const sourceId = payload?.sourceDatasetId;
+    if (!sourceId) return;
+    const isCustom = typeof sourceId === 'string' && sourceId.startsWith('custom_');
+    const sourceTitle = payload?.sourceDatasetTitle || getDatasetTitleForId(sourceId) || sourceId;
+
+    if (isCustom) {
+      getCustomDataset(sourceId).then((rec) => {
+        if (!rec || !rec.samples || rec.samples.length < 2) return;
+        loadBuffer(`${sourceTitle.replace(/\s+/g, '_')}_tuned.csv`, samplesToCsv(rec.samples));
+        setTitle(`${sourceTitle} (Tuned)`);
+        setModeBSourceId(sourceId);
+      }).catch(() => { /* vault unavailable: keep current state */ });
+    } else {
+      loadStockDataset(sourceId, sourceTitle);
+      setTitle(`${sourceTitle} (Tuned)`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deckMode, payload?.sourceDatasetId]);
 
   // `diag` always runs with clipping on so the outlier count stays meaningful when the toggle is off.
   const processed = useMemo(() => {
@@ -304,7 +346,7 @@ export function IngestLabView({ onInducted }) {
     setSource({ name, buffer });
     const baseName = name.replace(/\.[^.]+$/, '');
     setDatasetName(baseName);
-    setTitle('');
+    setTitle(baseName);
   }, []);
 
   const handleFile = useCallback(async (file) => {
@@ -328,10 +370,12 @@ export function IngestLabView({ onInducted }) {
     setDatasetName(sanitizedName);
     setTitle(datasetTitle);
     setStockPopoverOpen(false);
+    setModeBSourceId(datasetId);
   }, [loadBuffer]);
 
   // Surface parse errors from the memoised pipeline.
   useEffect(() => {
+    console.log('DEBUG useEffect processed:', processed);
     if (processed?.error) setError(processed.error);
     else if (processed) setError('');
   }, [processed]);
@@ -448,9 +492,15 @@ export function IngestLabView({ onInducted }) {
       };
       await saveCustomDataset(id, metadata, points);
       registerCustomDataset({ id, ...metadata });
-      const { tracks, selectedTrackId } = useAppStore.getState();
-      const activeTrack = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
-      if (activeTrack) setTrackDataType(activeTrack.id, id);
+      // Auto-assign: prefer payload.targetTrackId, then selected track, then first track
+      const targetTrackId = payload?.targetTrackId;
+      if (targetTrackId) {
+        setTrackDataType(targetTrackId, id);
+      } else {
+        const { tracks, selectedTrackId } = useAppStore.getState();
+        const activeTrack = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
+        if (activeTrack) setTrackDataType(activeTrack.id, id);
+      }
       setSearchQuery('');
       stopAudition();
       if (onInducted) onInducted(id);
@@ -461,11 +511,297 @@ export function IngestLabView({ onInducted }) {
     }
   };
 
+  // Mode A: Raw audition uses rawPoints with auditionMode 'A' (bypasses all DSP)
+  const toggleRawAudition = () => {
+    if (!rawPoints) return;
+    if (rawAuditioning) {
+      ScratchpadSynth.stopPreview();
+      setRawAuditioning(false);
+    } else {
+      ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A' });
+      setRawAuditioning(true);
+    }
+  };
+
+  // Mode A: Fast Induct saves raw (unconditioned) points to vault
+  const inductRaw = async () => {
+    if (!rawPoints || !source || inducting) return;
+    setInducting(true);
+    try {
+      const id = createCustomDatasetId();
+      const metadata = {
+        title: title.trim() || source.name,
+        desc: notes.trim() || `${datasetName || source.name} \u00b7 ${result.detectedFormat} \u00b7 ${result.originalCount} obs`,
+        points: rawPoints.length,
+        format: result.detectedFormat,
+        dateAdded: new Date().toISOString(),
+        recipe: { detrend: false, smoothing: 1, contrast: 1, sigma: 0, deltaMode: false, register: 'mid', quantize: 'continuous' },
+        ...(facility.trim() ? { facility: facility.trim() } : {})
+      };
+      await saveCustomDataset(id, metadata, rawPoints);
+      registerCustomDataset({ id, ...metadata });
+      const targetTrackId = payload?.targetTrackId;
+      if (targetTrackId) {
+        setTrackDataType(targetTrackId, id);
+      } else {
+        const { tracks, selectedTrackId } = useAppStore.getState();
+        const activeTrack = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
+        if (activeTrack) setTrackDataType(activeTrack.id, id);
+      }
+      setSearchQuery('');
+      ScratchpadSynth.stopPreview();
+      setRawAuditioning(false);
+      if (onInducted) onInducted(id);
+    } catch (err) {
+      setError(err?.message || 'Induction failed.');
+    } finally {
+      setInducting(false);
+    }
+  };
+
   const fmt = (v) => (Number.isFinite(v) ? Number(v.toPrecision(6)).toString() : '\u2014');
 
+  // ── MODE A: RAW INTAKE DECK ──────────────────────────────────────────
+  if (deckMode === 'raw_intake') {
+    return (
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+        {/* 1. DRAG & DROP WELL */}
+        <section className="ingest-machined-panel p-3 space-y-3">
+          <StageHeader n="1" title="Raw Intake" />
+          <div
+            className="ingest-recessed-well flex flex-col items-center justify-center gap-2 py-6 px-3 cursor-pointer text-center"
+            style={{
+              borderColor: dragOver ? 'var(--accent)' : undefined,
+              borderStyle: 'dashed',
+              background: dragOver ? 'var(--accent-soft)' : undefined
+            }}
+            onClick={() => fileInputRef.current && fileInputRef.current.click()}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              handleFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+            }}
+          >
+            <div className="text-sm font-mono">
+              {source ? `\u25cf ${source.name}` : 'Drop .csv / .fits / .fts / .tsv / .txt here, or click to browse'}
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPT}
+              className="hidden"
+              onChange={(e) => { handleFile(e.target.files && e.target.files[0]); e.target.value = ''; }}
+            />
+          </div>
+          <div className="relative mt-2 inline-block">
+            <button
+              ref={stockTriggerRef}
+              type="button"
+              className="text-sm font-mono px-2 py-1 rounded"
+              style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (stockTriggerRef.current) {
+                  const rect = stockTriggerRef.current.getBoundingClientRect();
+                  setStockPopoverPosition({ top: rect.bottom + 4, left: rect.left });
+                }
+                setStockPopoverOpen((prev) => !prev);
+              }}
+              data-slot="ingest-stock-popover-trigger"
+            > {'\u26a1'} Load Stock Dataset {'\u25be'} ]
+            </button>
+          </div>
+          <DatasetPickerPopover
+            isOpen={stockPopoverOpen}
+            onClose={() => setStockPopoverOpen(false)}
+            onSelectDataset={(datasetId) => {
+              const stockTitle = getDatasetTitleForId(datasetId);
+              loadStockDataset(datasetId, stockTitle);
+            }}
+            title="LOAD STOCK DATASET // INGEST LAB"
+            position={stockPopoverPosition}
+          />
+          {error && (
+            <div className="mt-2 text-sm font-mono" style={{ color: '#ffb74d' }}>{'\u26a0'} {error}</div>
+          )}
+        </section>
 
+        {/* 2. TELEMETRY METADATA BADGE */}
+        {diag && (
+          <section className="ingest-machined-panel p-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <span className="px-2 py-0.5 rounded" style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}>
+                {diag.detectedFormat}
+              </span>
+              <span style={labelStyle}>{diag.originalCount} samples</span>
+              {diag.availableColumns && (
+                <span style={labelStyle}>{diag.availableColumns.length} columns</span>
+              )}
+              <span
+                className="px-2 py-0.5 rounded font-bold"
+                style={{
+                  border: `1px solid ${highNoise ? '#ffb74d' : '#66bb6a'}`,
+                  color: highNoise ? '#ffb74d' : '#66bb6a'
+                }}
+              >
+                {highNoise ? '[ HIGH NOISE ]' : '[ VIABLE ]'}
+              </span>
+            </div>
+            {/* 3. COLUMN CHOOSER */}
+            {diag.availableColumns && diag.availableColumns.length > 1 && (
+              <div className="flex items-center gap-2 mt-2 text-sm font-mono">
+                <span style={labelStyle}>Target Column:</span>
+                <select
+                  data-slot="ingest.target-column"
+                  className="tactile-select px-2 py-1 rounded text-sm font-mono"
+                  value={selectedColumnIndex}
+                  onChange={(e) => setSelectedColumnIndex(Number(e.target.value))}
+                >
+                  {diag.availableColumns.map((col) => (
+                    <option key={col.index} value={col.index} style={{ background: 'var(--panel-bg)' }}>{col.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 4. ACTION ROW */}
+        <section className="ingest-machined-panel p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!rawPoints}
+              data-slot="ingest-raw-audition-btn"
+              className="text-sm font-mono font-bold px-3 py-2 rounded transition-colors"
+              style={{
+                border: '1px solid var(--accent)',
+                color: rawAuditioning ? 'var(--panel-bg)' : 'var(--accent)',
+                background: rawAuditioning ? 'var(--accent)' : 'transparent',
+                opacity: rawPoints ? 1 : 0.4
+              }}
+              onClick={toggleRawAudition}
+            >
+              {rawAuditioning ? '[ \u25a0 Stop Audition ]' : '[ \u25b7 Raw Sound Audition ]'}
+            </button>
+            <button
+              type="button"
+              disabled={!rawPoints || inducting}
+              data-slot="ingest-induct-raw-btn"
+              className="text-sm font-mono font-bold px-3 py-2 rounded"
+              style={{
+                border: '1px solid var(--accent)',
+                color: 'var(--accent)',
+                background: 'var(--accent-soft)',
+                opacity: rawPoints && !inducting ? 1 : 0.4
+              }}
+              onClick={inductRaw}
+            >
+              {inducting ? '[ INDUCTING... ]' : '[ Induct to Observatory Raw ]'}
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-mono">
+            <span className="font-mono text-xs" style={{ opacity: 0.75 }}>NAME</span>
+            <input
+              type="text"
+              data-slot="ingest.dataset-name"
+              className="flex-1 px-2 py-1 rounded text-sm font-mono"
+              style={inputStyle}
+              placeholder="e.g. Kepler Candidate Transit"
+              value={title || datasetName}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+        </section>
+
+        {/* 5. DECK SWITCHER FOOTER */}
+        <button
+          type="button"
+          data-slot="ingest-deck-mode-toggle"
+          onClick={() => setDeckMode('dsp_tuning')}
+          className="w-full text-center font-mono text-xs uppercase font-bold tracking-wider py-1.5 px-4 rounded border transition-colors cursor-pointer"
+          style={{
+            borderColor: 'rgba(245, 158, 11, 0.7)',
+            backgroundColor: 'rgba(120, 53, 15, 0.35)',
+            color: '#fcd34d',
+            boxShadow: '0 0 12px rgba(245, 158, 11, 0.25)',
+          }}
+        >
+          [ ⚙ EXPAND TO DEEP DSP CONDITIONING ▾ ]
+        </button>
+      </div>
+    );
+  }
+
+  // ── MODE B: DSP TUNING (existing full conditioning pipeline) ─────────
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+      {/* Switch back to Raw Intake banner */}
+      <button
+        type="button"
+        data-slot="ingest-deck-mode-toggle"
+        onClick={() => setDeckMode('raw_intake')}
+        className="w-full text-center font-mono text-xs uppercase font-bold tracking-wider py-1.5 px-4 rounded border transition-colors cursor-pointer"
+        style={{
+          borderColor: 'rgba(245, 158, 11, 0.7)',
+          backgroundColor: 'rgba(120, 53, 15, 0.35)',
+          color: '#fcd34d',
+          boxShadow: '0 0 12px rgba(245, 158, 11, 0.25)',
+        }}
+      >
+        [ &#9652; SWITCH TO RAW INTAKE ]
+      </button>
+
+      {/* MODE B: INLINE DATASET PICKER (Phase 2) */}
+      <div data-slot="ingest-mode-b-dataset-picker" className="flex items-center gap-2 px-1">
+        <span className="text-xs font-mono shrink-0" style={labelStyle}>Dataset Picker:</span>
+        <select
+          className="tactile-select flex-1 px-2 py-1 rounded text-xs font-mono"
+          value={modeBSourceId || ''}
+          onChange={(e) => {
+            const id = e.target.value;
+            if (!id) return;
+            const isCustomDs = typeof id === 'string' && id.startsWith('custom_');
+            const dsTitle = isCustomDs
+              ? (customDatasets.find((d) => d.id === id)?.title || id)
+              : getDatasetTitleForId(id);
+            if (isCustomDs) {
+              getCustomDataset(id).then((rec) => {
+                if (!rec || !rec.samples || rec.samples.length < 2) return;
+                loadBuffer(`${dsTitle.replace(/\s+/g, '_')}_raw.csv`, samplesToCsv(rec.samples));
+                setTitle(`${dsTitle} (Tuned)`);
+                setModeBSourceId(id);
+              }).catch(() => {});
+            } else {
+              loadStockDataset(id, dsTitle);
+              setTitle(`${dsTitle} (Tuned)`);
+            }
+          }}
+        >
+          <option value="" disabled style={{ background: 'var(--panel-bg)' }}>Select dataset...</option>
+          {customDatasets.length > 0 && (
+            <optgroup label="User Datasets">
+              {customDatasets.map((d) => (
+                <option key={d.id} value={d.id} style={{ background: 'var(--panel-bg)' }}>
+                  {d.title || d.id}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {STATIC_DATASET_GROUPS.map((group, gi) => (
+            <optgroup key={gi} label={group.category}>
+              {group.items.map((item) => (
+                <option key={item.id} value={item.id} style={{ background: 'var(--panel-bg)' }}>
+                  {item.title}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
       {/* STAGE 1: DROPZONE */}
       <section className="ingest-machined-panel p-3 space-y-3">
         <StageHeader n="1" title="Dropzone" />
@@ -502,12 +838,13 @@ export function IngestLabView({ onInducted }) {
             type="button"
             className="text-sm font-mono px-2 py-1 rounded"
             style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (stockTriggerRef.current) {
                 const rect = stockTriggerRef.current.getBoundingClientRect();
                 setStockPopoverPosition({ top: rect.bottom + 4, left: rect.left });
               }
-              setStockPopoverOpen((v) => !v);
+              setStockPopoverOpen((prev) => !prev);
             }}
             data-slot="ingest-stock-popover-trigger"
           >
@@ -517,11 +854,11 @@ export function IngestLabView({ onInducted }) {
         <DatasetPickerPopover
           isOpen={stockPopoverOpen}
           onClose={() => setStockPopoverOpen(false)}
+          title="LOAD STOCK DATASET // INGEST LAB"
           onSelectDataset={(datasetId) => {
             const title = getDatasetTitleForId(datasetId);
             loadStockDataset(datasetId, title);
           }}
-          title="LOAD STOCK DATASET // INGEST LAB"
           position={stockPopoverPosition}
         />
         {error && (
@@ -750,6 +1087,57 @@ export function IngestLabView({ onInducted }) {
           ))}
           <span className="text-xs font-mono" style={labelStyle}>Isolated preview bus (bypasses master)</span>
         </div>
+        {/* A/B AUDITION DECK (Phase 2): dedicated play/stop for raw vs mastered */}
+        <div className="flex items-center gap-2 mt-2" data-slot="ingest-ab-deck">
+          <button
+            type="button"
+            disabled={!rawPoints}
+            data-slot="ingest-ab-raw-btn"
+            className="text-sm font-mono font-bold px-3 h-9 rounded transition-colors"
+            style={{
+              border: `1px solid ${auditioning && auditionMode === 'A' ? 'var(--accent)' : 'var(--border)'}`,
+              color: auditioning && auditionMode === 'A' ? 'var(--accent)' : 'var(--text-main)',
+              background: auditioning && auditionMode === 'A' ? 'var(--accent-soft)' : 'transparent',
+              opacity: rawPoints ? 1 : 0.4
+            }}
+            onClick={() => {
+              if (auditioning && auditionMode === 'A') {
+                ScratchpadSynth.stopPreview();
+                setAuditioning(false);
+              } else {
+                setAuditionMode('A');
+                ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A', timbre, recipe });
+                setAuditioning(true);
+              }
+            }}
+          >
+            {auditioning && auditionMode === 'A' ? '[ \u25a0 A: Raw ]' : '[ \u25b7 A: Raw ]'}
+          </button>
+          <button
+            type="button"
+            disabled={!conditionedPoints}
+            data-slot="ingest-ab-mastered-btn"
+            className="text-sm font-mono font-bold px-3 h-9 rounded transition-colors"
+            style={{
+              border: `1px solid ${auditioning && auditionMode === 'B' ? 'var(--accent)' : 'var(--border)'}`,
+              color: auditioning && auditionMode === 'B' ? 'var(--accent)' : 'var(--text-main)',
+              background: auditioning && auditionMode === 'B' ? 'var(--accent-soft)' : 'transparent',
+              opacity: conditionedPoints ? 1 : 0.4
+            }}
+            onClick={() => {
+              if (auditioning && auditionMode === 'B') {
+                ScratchpadSynth.stopPreview();
+                setAuditioning(false);
+              } else {
+                setAuditionMode('B');
+                ScratchpadSynth.playPreview(conditionedPoints, { auditionMode: 'B', timbre, recipe });
+                setAuditioning(true);
+              }
+            }}
+          >
+            {auditioning && auditionMode === 'B' ? '[ \u25a0 B: Mastered ]' : '[ \u25b7 B: Mastered ]'}
+          </button>
+        </div>
         <div className="flex items-center gap-2 mt-2" title="Audition volume (double-click to reset to 50%)">
           <span className="text-xs text-[var(--text-dim)] font-mono">VOL</span>
           <input
@@ -854,6 +1242,22 @@ export function IngestLabView({ onInducted }) {
             onClick={induct}
           >
             [ INDUCT TO OBSERVATORY ]
+          </button>
+          {/* CoW INDUCTION (Phase 2): saves conditioned points as a new custom dataset, never mutating stock */}
+          <button
+            type="button"
+            disabled={!conditionedPoints || inducting}
+            data-slot="ingest-induct-mastered-btn"
+            className="text-sm font-mono font-bold px-3 py-2 rounded"
+            style={{
+              border: '1px solid var(--accent)',
+              color: 'var(--accent)',
+              background: 'var(--accent-soft)',
+              opacity: conditionedPoints && !inducting ? 1 : 0.4
+            }}
+            onClick={induct}
+          >
+            {inducting ? '[ INDUCTING... ]' : '[ Induct Tuned Version ]'}
           </button>
         </div>
       </section>

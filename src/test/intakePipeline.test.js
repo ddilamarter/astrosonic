@@ -210,9 +210,29 @@ describe('True Raw bypass (auditionMode A) vs Mastered (B)', () => {
 });
 
 describe('EOSS manifest', () => {
-  it('registers the ingest audition / induction slots', () => {
-    expect(Object.values(ZONE_INGEST_SLOTS)).toEqual([
-      'ingest-audition-toggle', 'ingest-audition-a', 'ingest-audition-b', 'ingest-induct-btn'
-    ]);
+  it('registers the ingest audition / induction slots (original 4 preserved)', () => {
+    const vals = Object.values(ZONE_INGEST_SLOTS);
+    // Original 4 slots must still be present
+    expect(vals).toContain('ingest-audition-toggle');
+    expect(vals).toContain('ingest-audition-a');
+    expect(vals).toContain('ingest-audition-b');
+    expect(vals).toContain('ingest-induct-btn');
+    // Expanded Phase 1 slots
+    expect(vals.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('registers all 9 Phase 2 ZONE_INGEST_SLOTS (blueprint contract)', () => {
+    const vals = Object.values(ZONE_INGEST_SLOTS);
+    expect(vals).toHaveLength(13); // 4 original + 9 Phase 2 expanded
+    // Phase 2 Deep Conditioning Deck slots
+    expect(vals).toContain('popover-new-dataset-btn');
+    expect(vals).toContain('popover-modify-dataset-btn');
+    expect(vals).toContain('ingest-deck-mode-toggle');
+    expect(vals).toContain('ingest-raw-audition-btn');
+    expect(vals).toContain('ingest-induct-raw-btn');
+    expect(vals).toContain('ingest-ab-raw-btn');
+    expect(vals).toContain('ingest-ab-mastered-btn');
+    expect(vals).toContain('ingest-induct-mastered-btn');
+    expect(vals).toContain('ingest-mode-b-dataset-picker');
   });
 });

@@ -422,13 +422,13 @@ export const useAppStore = create(persist((set, get) => ({
     MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
   },
   labZCounter: 50,
-  openFloatingLab: (type) => set((s) => {
+  openFloatingLab: (type, payload = null) => set((s) => {
     const cur = s.floatingLabs[type];
     if (!cur) return {};
     const z = s.labZCounter + 1;
     return {
       labZCounter: z,
-      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z } },
+      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z, payload } },
     };
   }),
   toggleFloatingLab: (type) => set((s) => {
@@ -447,7 +447,7 @@ export const useAppStore = create(persist((set, get) => ({
   closeFloatingLab: (type) => set((s) => {
     const key = resolveLabKey(s.floatingLabs, type);
     if (!key) return {};
-    return { floatingLabs: { ...s.floatingLabs, [key]: { ...s.floatingLabs[key], open: false, isMaximized: false } } };
+    return { floatingLabs: { ...s.floatingLabs, [key]: { ...s.floatingLabs[key], open: false, isMaximized: false, payload: null } } };
   }),
   focusFloatingLab: (type) => set((s) => {
     const cur = s.floatingLabs[type];
@@ -694,6 +694,25 @@ export const useAppStore = create(persist((set, get) => ({
     })),
 
   registerCustomDataset: (metadata) => set((s) => {
+    if (!metadata || !isCustomId(metadata.id)) return {};
+    const entry = {
+      id: metadata.id,
+      title: metadata.title || metadata.id,
+      desc: metadata.desc || '',
+      category: 'Custom Ingests',
+      points: Number(metadata.points) || 0,
+      format: metadata.format || 'unknown',
+      dateAdded: metadata.dateAdded || new Date().toISOString(),
+      metadata: pickProvenanceMeta(metadata)
+    };
+    const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
+    return {
+      customDatasets: [...rest, entry],
+      customDatasetRevision: { id: entry.id, seq: ((s.customDatasetRevision && s.customDatasetRevision.seq) || 0) + 1 }
+    };
+  }),
+  // Alias used by the in-frame Observatory → Ingest handshake (Option A).
+  inductDataset: (metadata) => set((s) => {
     if (!metadata || !isCustomId(metadata.id)) return {};
     const entry = {
       id: metadata.id,

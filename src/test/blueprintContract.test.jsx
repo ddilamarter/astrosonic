@@ -35,7 +35,8 @@ import {
   ZONE_C1_CLONE_SLOT,
   DELAY_FEEDBACK_MAX,
   DELAY_FEEDBACK_MAX_PCT,
-  CANONICAL_DESTINATION_PREFIXES
+  CANONICAL_DESTINATION_PREFIXES,
+  ZONE_OBSERVATORY_SLOTS
 } from '../constants/blueprintManifest.js';
 
 const bySlot = (root, slot) => [...root.querySelectorAll(`[data-slot="${slot}"]`)];
@@ -835,6 +836,22 @@ describe('Lab render-state contracts', () => {
   it('ObservatoryModal renders without throwing when opened', () => {
     const { container } = render(<ObservatoryModal onClose={() => {}} />);
     expect(container.firstChild).not.toBeNull();
+  });
+
+  it('ObservatoryModal catalog mode exposes catalog-view and launch-ingest slots', () => {
+    const { container } = render(<ObservatoryModal onClose={() => {}} />);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(1);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest).length).toBe(1);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest)[0].tagName.toLowerCase()).toBe('button');
+  });
+
+  it('ObservatoryModal ingest mode exposes ingest-view and breadcrumb-back slots', () => {
+    const { container } = render(<ObservatoryModal onClose={() => {}} initialMode="ingest" />);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.ingestView).length).toBe(1);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack).length).toBe(1);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack)[0].tagName.toLowerCase()).toBe('button');
+    // Catalog slots should not be present in ingest mode
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(0);
   });
 
   it('toggleFloatingLab keeps multiple labs open independently with monotonic z-index', () => {

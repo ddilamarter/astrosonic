@@ -1,0 +1,131 @@
+// Lightweight Web Audio synth for the StagingBay: oscillator -> gate gain -> voice gain -> master gain.
+import { BEAT_SEC, BAR_SEC, GATE_LEVEL, valueToHz, valueToHzRange } from './sanitizerDsp.js';
+
+const FADE_SEC = 0.12;
+const TICK_MS = 40;
+
+export class StagingAudio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.voices = new Set();
+    this.timer = null;
+    this.volume = 70;
+  }
+
+  ensure() {
+    if (typeof window === 'undefined') return false;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.levelFor(this.volume);
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
+    return true;
+  }
+
+  levelFor(pct) {
+    const v = Math.min(100, Math.max(0, pct)) / 100;
+    return v * v * 0.25;
+  }
+
+  setVolume(pct) {
+    this.volume = pct;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.levelFor(pct), this.ctx.currentTime, 0.02);
+    }
+  }
+
+  nextBeat() {
+    const t = this.ctx.currentTime;
+    return Math.ceil(t / BEAT_SEC) * BEAT_SEC;
+  }
+
+  /**
+   * Start a looping voice. getState() -> { data, octave, bars, silent } is polled live
+   * so prep tweaks and dead-channel selection are audible immediately.
+   * Existing voices crossfade out. beatSync delays the start to the next beat.
+   */
+  start(getState, { beatSync = false } = {}) {
+    if (!this.ensure()) return null;
+    const now = this.ctx.currentTime;
+    const startAt = beatSync ? this.nextBeat() : now;
+    this.stopAll(startAt);
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    const gate = this.ctx.createGain();
+    const voiceGain = this.ctx.createGain();
+    gate.gain.value = 0;
+    voiceGain.gain.setValueAtTime(0, startAt);
+    voiceGain.gain.linearRampToValueAtTime(1, startAt + FADE_SEC);
+    osc.connect(gate);
+    gate.connect(voiceGain);
+    voiceGain.connect(this.master);
+    osc.frequency.value = 220;
+    osc.start(startAt);
+
+    const voice = { osc, gate, voiceGain, startAt, getState };
+    this.voices.add(voice);
+    this.applyState(voice, now);
+    if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
+    return voice;
+  }
+
+  applyState(voice, now) {
+    const st = voice.getState();
+    if (!st || !st.data || st.data.length === 0) {
+      voice.gate.gain.setTargetAtTime(0, now, 0.01);
+      return;
+    }
+    const elapsed = Math.max(0, now - voice.startAt);
+    const loopSec = BAR_SEC * (st.bars || 1);
+    const pos = (elapsed % loopSec) / loopSec;
+    const value = st.data[Math.min(st.data.length - 1, Math.floor(pos * st.data.length))];
+    const hasRange = Number.isFinite(st.floorHz) && Number.isFinite(st.ceilHz) && st.floorHz > 0 && st.ceilHz > st.floorHz;
+    const hz = hasRange ? valueToHzRange(value, st.floorHz, st.ceilHz) : valueToHz(value, st.octave);
+    voice.osc.frequency.setTargetAtTime(hz, now, 0.01);
+    const gated = st.gate && value < GATE_LEVEL;
+    voice.gate.gain.setTargetAtTime(st.silent || gated ? 0 : 1, now, 0.01);
+  }
+
+  tick() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.voices.forEach((voice) => this.applyState(voice, now));
+  }
+
+  stopVoice(voice, at) {
+    if (!voice || !this.ctx || !this.voices.has(voice)) return;
+    const t = Math.max(at ?? this.ctx.currentTime, this.ctx.currentTime);
+    this.voices.delete(voice);
+    try {
+      voice.voiceGain.gain.cancelScheduledValues(t);
+      voice.voiceGain.gain.setValueAtTime(voice.voiceGain.gain.value, t);
+      voice.voiceGain.gain.linearRampToValueAtTime(0, t + FADE_SEC);
+      voice.osc.stop(t + FADE_SEC + 0.05);
+    } catch (e) {
+      /* oscillator already stopped */
+    }
+    if (this.voices.size === 0 && this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  stopAll(at) {
+    Array.from(this.voices).forEach((v) => this.stopVoice(v, at));
+  }
+
+  dispose() {
+    this.stopAll();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.ctx && this.ctx.close) this.ctx.close().catch(() => {});
+    this.ctx = null;
+    this.master = null;
+  }
+}

@@ -1,12 +1,19 @@
-﻿
-# --- ASTROSONIC EXECUTION RULES ---
-1. SURGICAL EDITS ONLY: Never rewrite an entire file or component from scratch unless the prompt explicitly provides a full-file replacement payload. Make targeted, minimal diffs.
-2. PRESERVE DESIGN TOKENS: Never remove or modify CSS variable bindings (var(--panel-bg), var(--border), var(--accent), var(--text-main)) or existing height/overflow constraints unless explicitly instructed.
-3. DEV SERVER CONSTRAINT: Never run 
-pm run dev, ite, or background server processes. The development server is managed externally by the user.
+﻿# --- ASTROSONIC EXECUTION RULES ---
 
-## TERMINAL COMMAND RESTRICTIONS
-1. NEVER execute persistent servers or daemons (e.g., `npm run dev`, `vite`, `npx serve`). The user runs the dev server in a separate terminal.
-2. NEVER run destructive git commands: `git reset --hard`, `git clean -fd`, `git checkout -- .`, or `git push --force`.
-3. NEVER run recursive deletion commands (`rm -rf`, `rmdir /s`) on any directory other than `node_modules/.vite` or `dist/`.
-4. NEVER install new npm packages (`npm i`, `npm install`, `npx`) without first stating the exact package name, reason, and asking the user explicitly in your plan.
+## 1. TOKEN CONSERVATION & CHAT STYLE
+- **Zero Conversational Filler:** Do not say "Sure," "Here is the code," or "Let me know if you need anything else." Jump straight into tool calls or code execution.
+- **No Code Walkthroughs:** Do not explain how the code works or what changed after writing it unless explicitly asked. The code diff speaks for itself.
+- **Be Concise:** Keep any necessary text explanations or terminal summaries under 2 sentences.
+
+## 2. CODE MODIFICATIONS & CONTRACT INTEGRITY
+- **Surgical Edits Only:** Prioritize `replace_in_file_content` over `write_to_file`. Never rewrite an entire file or component from scratch unless explicitly given a full-file payload.
+- **NO CODE TRUNCATION:** You are strictly forbidden from using placeholder comments like `// ... rest of the code stays the same`, `// TODO: keep existing logic`, or `/* previous code here */`. Write the complete logic for the section being replaced.
+- **Preserve Design Tokens:** Never remove or alter CSS variable bindings (e.g., `var(--panel-bg)`, `var(--border)`, `var(--accent)`, `var(--text-main)`) or container overflow/flex constraints.
+- **Preserve CDV Hooks (`data-slot`):** NEVER remove, rename, or omit `data-slot="..."` attributes in JSX/HTML. These are immutable contract test fixtures.
+
+## 3. TERMINAL COMMAND RESTRICTIONS
+- **No Background Servers or Watch Modes:** NEVER execute persistent servers or daemons (e.g., `npm run dev`, `vite`, `npx serve`). NEVER run `vitest` or `jest` in interactive watch mode; always append `--run` (e.g., `npx vitest run`).
+- **No Destructive Git:** NEVER run destructive git commands: `git reset --hard`, `git clean -fd`, `git checkout -- .`, or `git push --force`.
+- **No Dangerous Deletions:** NEVER run recursive deletion commands (`rm -rf`, `rmdir /s`) on any directory other than `node_modules/.vite` or `dist/`.
+- **No Unapproved Packages:** NEVER install new npm packages (`npm i`, `npm install`, `npx`) without first stating the exact package name, reason, and waiting for explicit user confirmation.
+- **Bug Loop Hard-Stop:** If a terminal command errors out twice in a row, do not attempt a third permutation. Stop immediately, summarize the exact failure in one sentence, and wait for operator guidance.

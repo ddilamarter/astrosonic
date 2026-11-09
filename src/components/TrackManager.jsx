@@ -57,6 +57,7 @@ export default function TrackManager() {
   const renameTrack = useAppStore((state) => state.renameTrack);
   const overwriteTrack = useAppStore((state) => state.overwriteTrack);
   const customDatasets = useAppStore((s) => s.customDatasets || []);
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
 
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
@@ -473,6 +474,12 @@ export default function TrackManager() {
         title={'ASSIGN DATASET // TRACK ' + (pickerState?.trackId || '')}
         selectedId={pickerState?.dataType || null}
         position={pickerState ? { top: pickerState.rect.bottom + 6, left: pickerState.rect.left } : { top: 0, left: 0 }}
+        onNewDataset={() => {
+          openFloatingLab('INGEST', { mode: 'raw_intake', targetTrackId: pickerState?.trackId });
+        }}
+        onModifyDataset={() => {
+          openFloatingLab('INGEST', { mode: 'dsp_tuning', targetTrackId: pickerState?.trackId, sourceDatasetId: pickerState?.dataType });
+        }}
       />
     </div>
   );
