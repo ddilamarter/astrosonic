@@ -79,11 +79,11 @@ export function Header({ triggerBufferUpdate } = {}) {
   ];
 
   return (
-    <div className="app-header h-14 px-4 bg-[#0d1117] border-b border-white/10 gap-2 flex-nowrap w-full max-w-full">
+    <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-2 flex-nowrap w-full max-w-full">
       {/* C0.1 Brand Hub */}
       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
         <div className="logo text-base font-bold tracking-widest text-white">
-          🪐 ASTROSONIC <span className="text-xs text-[var(--text-dim)] font-mono" style={{ fontWeight: 'normal' }}>V0.50 (React)</span>
+          🪐 ASTROSONIC<span className="text-[10px] font-mono text-space-text-muted tracking-tight ml-1.5 opacity-80 whitespace-nowrap">v0.50 (React)</span>
         </div>
       </div>
 
@@ -227,7 +227,7 @@ export function Header({ triggerBufferUpdate } = {}) {
             const pKey = e.target.value;
             if (pKey) applyGlobalPreset(pKey);
           }}
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2 max-w-[170px] truncate"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 max-w-[130px] truncate"
         >
           <optgroup label="Factory Presets">
             {Object.entries(FACTORY_GLOBAL_PRESETS).map(([k, p]) => (
@@ -257,12 +257,12 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.7 Session */}
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="shrink-0 flex items-center gap-1.5">
         <button
           id="openSessionBtn"
           type="button"
           onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
-          className="font-mono text-[11px] font-bold uppercase tracking-tight px-1.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-bold uppercase tracking-tight px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors whitespace-nowrap"
           title="Open .astrosonic session (or drop a file anywhere)"
         >
           Open
@@ -271,7 +271,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="saveSessionBtn"
           type="button"
           onClick={handleSaveSession}
-          className="font-mono text-[11px] font-bold uppercase tracking-tight px-1.5 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors"
+          className="font-mono text-xs font-bold uppercase tracking-tight px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors whitespace-nowrap"
           title="Save .astrosonic session"
         >
           Save

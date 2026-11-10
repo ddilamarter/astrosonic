@@ -375,7 +375,6 @@ export function IngestLabView({ onInducted, payload = {} }) {
 
   // Surface parse errors from the memoised pipeline.
   useEffect(() => {
-    console.log('DEBUG useEffect processed:', processed);
     if (processed?.error) setError(processed.error);
     else if (processed) setError('');
   }, [processed]);
@@ -710,8 +709,11 @@ export function IngestLabView({ onInducted, payload = {} }) {
               className="flex-1 px-2 py-1 rounded text-sm font-mono"
               style={inputStyle}
               placeholder="e.g. Kepler Candidate Transit"
-              value={title || datasetName}
-              onChange={(e) => setTitle(e.target.value)}
+              value={datasetName || title}
+              onChange={(e) => {
+                setDatasetName(e.target.value);
+                setTitle(e.target.value);
+              }}
             />
           </label>
         </section>
@@ -1180,8 +1182,11 @@ export function IngestLabView({ onInducted, payload = {} }) {
               className="w-full px-2 py-1 rounded text-sm font-mono"
               style={inputStyle}
               placeholder="e.g. Kepler Candidate Transit or Coastal Water Level"
-              value={title || datasetName}
-              onChange={(e) => setTitle(e.target.value)}
+              value={datasetName || title}
+              onChange={(e) => {
+                setDatasetName(e.target.value);
+                setTitle(e.target.value);
+              }}
             />
           </label>
           <input

@@ -153,7 +153,7 @@ export function VisualizerDeck({ synth }) {
   };
 
   return (
-    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0">
+    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[175px] overflow-hidden">
       <div className="deck-top-row">
         <div className="deck-title-group">
           <div className="visualizer-label">
@@ -281,16 +281,19 @@ export function VisualizerDeck({ synth }) {
         </div>
       </div>
 
-      <canvas
-        ref={canvasRef}
-        id="astroVisualizer"
-        title="Real-time spectral monitor"
-        onPointerDown={handleScrubDown}
-        onPointerMove={handleScrubMove}
-        onPointerUp={(e) => endScrub(e, true)}
-        onPointerCancel={(e) => endScrub(e, false)}
-        style={{ width: '100%', height: '120px', display: 'block', background: '#0f172a', touchAction: 'none' }}
-      />
+      <div className="flex-1 min-h-[90px] w-full relative overflow-hidden rounded bg-space-darkest">
+        <canvas
+          ref={canvasRef}
+          id="astroVisualizer"
+          title="Real-time spectral monitor"
+          onPointerDown={handleScrubDown}
+          onPointerMove={handleScrubMove}
+          onPointerUp={(e) => endScrub(e, true)}
+          onPointerCancel={(e) => endScrub(e, false)}
+          className="w-full h-full block"
+          style={{ touchAction: 'none' }}
+        />
+      </div>
     </div>
   );
 }

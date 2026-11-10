@@ -57,18 +57,33 @@ function createFakeIndexedDB() {
 
 HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
 
+// Mock File.prototype.arrayBuffer if not available
+if (!File.prototype.arrayBuffer) {
+  File.prototype.arrayBuffer = function() {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
+
 const MULTI_COL_CSV = 'time,water_level,temperature,prediction\n0.0,10.5,20.3,2.40\n1.0,12.7,21.1,2.50\n2.0,15.0,22.0,2.30';
 
-async function loadFileIntoIngest(container, csvContent, fileName = 'multi_col.csv') {
+async function  loadFileIntoIngest(container, csvContent, fileName = 'multi_col.csv') {
   const file = new File([csvContent], fileName, { type: 'text/csv' });
-  const dropzone = container.querySelector('.cursor-pointer');
-  const event = new Event('drop', { bubbles: true, cancelable: true });
-  Object.defineProperty(event, 'dataTransfer', {
-    value: { files: [file] }, writable: true, configurable: true
-  });
+  const fileInput = container.querySelector('input[type="file"]');
+  
   await act(async () => {
-    dropzone.dispatchEvent(event);
-    await new Promise((r) => setTimeout(r, 50));
+    fireEvent.change(fileInput, {
+      target: {
+        files: [file],
+      },
+    });
+  });
+  // Wait for async file.arrayBuffer() and React state updates
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 100));
   });
 }
 
@@ -80,7 +95,14 @@ describe('IngestLabView reconciliation contract', () => {
     const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
 
-    const select = container.querySelector('[data-slot="ingest.target-column"]');
+    // Wait for the select to appear (data processing might take multiple render cycles)
+    let select;
+    for (let i = 0; i < 20; i++) {
+      select = container.querySelector('[data-slot="ingest.target-column"]');
+      if (select) break;
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+
     expect(select, 'missing target-column select').not.toBeNull();
     expect(select.tagName.toLowerCase()).toBe('select');
 
@@ -96,7 +118,13 @@ describe('IngestLabView reconciliation contract', () => {
     const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
 
-    const select = container.querySelector('[data-slot="ingest.target-column"]');
+    // Wait for the select to appear
+    let select;
+    for (let i = 0; i < 20; i++) {
+      select = container.querySelector('[data-slot="ingest.target-column"]');
+      if (select) break;
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
     expect(select).not.toBeNull();
 
     const rangeEl = [...container.querySelectorAll('span')].find((el) =>
@@ -149,6 +177,9 @@ describe('IngestLabView reconciliation contract', () => {
   it('Section 5: dataset name input is pre-populated with sanitized filename after file load', async () => {
     const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV, 'my_cool_data.csv');
+
+    // Wait for data processing
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 
     const nameInput = container.querySelector('[data-slot="ingest.dataset-name"]');
     expect(nameInput).not.toBeNull();
@@ -293,6 +324,9 @@ describe('IngestLabView machined 3D tactile styling contract', () => {
   it('dropzone interior, viability telemetry, and waveform canvas carry the ingest-recessed-well class', async () => {
     const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
     await loadFileIntoIngest(container, MULTI_COL_CSV);
+
+    // Wait for data processing and render
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 
     const wells = container.querySelectorAll('.ingest-recessed-well');
     // At minimum: dropzone interior + viability telemetry panel + waveform canvas wrapper

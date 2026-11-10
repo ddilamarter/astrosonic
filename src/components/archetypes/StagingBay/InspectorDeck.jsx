@@ -85,16 +85,15 @@ function ActionDeck({ asset, title, editable, auditioning, onAudition, onEdit, o
           [ ⚙ EDIT PREP ]
         </button>
       </div>
-      {editable && (
-        <button
-          type="button"
-          data-slot="btn-delete"
-          onClick={confirmDelete}
-          style={{ ...btn, padding: '4px 8px', fontSize: 10, color: '#b45f5f', borderColor: '#7f3a3a', background: 'transparent' }}
-        >
-          [ ✕ Delete Asset ]
-        </button>
-      )}
+      <button
+        type="button"
+        data-slot="btn-delete"
+        disabled={!editable}
+        onClick={confirmDelete}
+        style={{ ...btn, padding: '4px 8px', fontSize: 10, color: editable ? '#b45f5f' : '#94a3b8', borderColor: editable ? '#7f3a3a' : 'var(--border, #374151)', background: 'transparent', opacity: editable ? 1 : 0.4, cursor: editable ? 'pointer' : 'not-allowed' }}
+      >
+        [ ✕ Delete Asset ]
+      </button>
     </div>
   );
 }
@@ -176,21 +175,20 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
             {title}
           </h3>
         )}
-        {editable && !renaming && (
-          <div>
-            <button
-              type="button"
-              data-slot="btn-rename"
-              onClick={() => {
-                setRenameValue(title);
-                setRenaming(true);
-              }}
-              style={{ ...mono, background: 'transparent', border: 'none', padding: '4px 0 0', fontSize: 10, color: '#94a3b8', cursor: 'pointer' }}
-            >
-              [ ✎ Rename Asset ]
-            </button>
-          </div>
-        )}
+        <div>
+          <button
+            type="button"
+            data-slot="btn-rename"
+            disabled={!editable || renaming}
+            onClick={() => {
+              setRenameValue(title);
+              setRenaming(true);
+            }}
+            style={{ ...mono, background: 'transparent', border: 'none', padding: '4px 0 0', fontSize: 10, color: '#94a3b8', cursor: editable && !renaming ? 'pointer' : 'not-allowed', opacity: editable && !renaming ? 1 : 0.4 }}
+          >
+            [ ✎ Rename Asset ]
+          </button>
+        </div>
         <span
           data-slot="inspector-origin-badge"
           style={{ ...mono, display: 'inline-block', marginTop: 6, fontSize: 9, color: isUser ? '#f59e0b' : '#94a3b8', border: `1px solid ${isUser ? '#f59e0b' : 'var(--border, #374151)'}`, borderRadius: 3, padding: '1px 6px' }}
