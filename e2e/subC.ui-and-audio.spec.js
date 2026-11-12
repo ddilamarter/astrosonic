@@ -6,8 +6,44 @@ const STRIP_SEL = '[data-slot="c2-module-strip"]';
 const BYPASS_SEL = '.rack-bypass-btn';
 const PLAY_SEL = '#playBtn';
 const EXPECTED_STRIPS = 10;
+const CANVAS_SEL = '#astroVisualizer';
+const DECK_SEL = '.visualizer-deck';
 
 test.describe('Sub-C EOSS UI & audio gate', () => {
+  test('phrase waveform keeps a 3px+ dark margin at top and bottom of the 160px visualizer canvas', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const canvas = page.locator(CANVAS_SEL).first();
+    await expect(canvas).toBeVisible();
+    const deckHeight = await page.locator(DECK_SEL).first().evaluate((el) => el.getBoundingClientRect().height);
+    expect(Math.round(deckHeight)).toBe(160);
+
+    const measure = () => canvas.evaluate((c) => {
+      const ctx = c.getContext('2d');
+      const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+      let minY = -1;
+      let maxY = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          const delta = Math.abs(data[i] - 15) + Math.abs(data[i + 1] - 23) + Math.abs(data[i + 2] - 42);
+          if (delta > 60) {
+            if (minY < 0) minY = y;
+            maxY = y;
+          }
+        }
+      }
+      return { minY, maxY, height };
+    });
+
+    let stats = null;
+    await expect.poll(async () => {
+      stats = await measure();
+      return stats.maxY;
+    }, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
+    expect(stats.minY).toBeGreaterThanOrEqual(3);
+    expect(stats.maxY).toBeLessThanOrEqual(stats.height - 4);
+  });
+
   test('loads with zero uncaught page or console errors', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
@@ -40,12 +76,10 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
     }));
 
-    // The 5-band EQ is an intentionally taller slim strip (56px vs 46px cards). Equal-height is enforced
-    // across the nine ModuleStrip cards; the EQ strip is still required to sit inside the panel.
+    // All 10/10 C2 strips (including the 5-band EQ) must share the same collapsed 46px height.
     const cardHeights = await page.locator(STRIP_SEL).evaluateAll((nodes) => nodes
-      .filter((n) => n.getAttribute('data-module-id') !== 'eq')
       .map((n) => n.getBoundingClientRect().height));
-    expect(cardHeights.length).toBe(EXPECTED_STRIPS - 1);
+    expect(cardHeights.length).toBe(EXPECTED_STRIPS);
     expect(Math.max(...cardHeights) - Math.min(...cardHeights)).toBeLessThanOrEqual(1.5);
     for (const b of boxes) {
       expect(b.top).toBeGreaterThanOrEqual(panel.top - 0.5);
@@ -53,6 +87,25 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
       expect(b.left).toBeGreaterThanOrEqual(panel.left - 0.5);
       expect(b.right).toBeLessThanOrEqual(panel.right + 0.5);
     }
+  });
+
+  test('expanding a bottom-row drawer below the fold causes 0px horizontal shift of the first strip', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const scroller = page.locator(SCROLL_SEL).first();
+    await expect(scroller).toBeVisible();
+
+    const firstStrip = page.locator(STRIP_SEL).first();
+    await expect(firstStrip).toHaveAttribute('data-module-id', 'sculpt');
+    const beforeX = await firstStrip.evaluate((n) => n.getBoundingClientRect().x);
+
+    const bottomStrip = page.locator(`${STRIP_SEL}[data-module-id="density"]`);
+    const edit = bottomStrip.locator('button[aria-expanded]').first();
+    await edit.scrollIntoViewIfNeeded();
+    await edit.click();
+    await expect(edit).toHaveAttribute('aria-expanded', 'true');
+
+    const afterX = await firstStrip.evaluate((n) => n.getBoundingClientRect().x);
+    expect(Math.abs(afterX - beforeX)).toBeLessThanOrEqual(0.5);
   });
 
   test('FX ACTIVE <-> RAW toggle and Play <-> Stop transport keep state and AudioContext healthy', async ({ page }) => {

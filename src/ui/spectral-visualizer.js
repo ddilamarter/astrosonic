@@ -107,8 +107,8 @@ export class SpectralVisualizer {
 
   resize() {
     if (!this.canvas) return;
-    const w = this.canvas.offsetWidth || 500;
-    const h = this.canvas.offsetHeight || 180;
+    const w = this.canvas.clientWidth || 500;
+    const h = this.canvas.clientHeight || 180;
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
 
@@ -134,6 +134,10 @@ export class SpectralVisualizer {
       this._listening = true;
     }
     this.resize();
+    if (!this._resizeObserver && typeof ResizeObserver !== 'undefined' && this.canvas) {
+      this._resizeObserver = new ResizeObserver(() => this.resize());
+      this._resizeObserver.observe(this.canvas);
+    }
     this.render();
   }
 
@@ -146,10 +150,15 @@ export class SpectralVisualizer {
       window.removeEventListener('resize', this.resize);
       this._listening = false;
     }
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
   }
 
   render() {
     if (!this.canvas || !this.ctx || !this.synth) return;
+    this.resize(); // sync backing store to the rendered CSS box before every frame
     const w = this.canvas.width;
     const h = this.canvas.height;
     const ctx = this.ctx;
@@ -297,8 +306,8 @@ export class SpectralVisualizer {
     const peaks = this._peaks;
     const { data, depth } = cv;
     const gain = 1.5;
-    const halfHeight = h / 2;
-    const centerY = h / 2;
+    const midY = h * 0.5;
+    const halfAmp = (h * 0.5) - 6;
     const cols = Math.min(w, this._peakWidth);
 
     ctx.save();
@@ -312,11 +321,11 @@ export class SpectralVisualizer {
       const deformation = Math.max(0, 1 + (cvSample * depth * 0.65));
       const peakMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
       const peakMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
-      const yMin = centerY - (peakMax * halfHeight * deformation);
-      const yMax = centerY - (peakMin * halfHeight * deformation);
+      const yMin = midY - (peakMax * halfAmp * deformation);
+      const yMax = midY - (peakMin * halfAmp * deformation);
       const x = i + 0.5;
-      ctx.moveTo(x, Math.max(0, Math.min(h, yMin)));
-      ctx.lineTo(x, Math.max(0, Math.min(h, yMax)));
+      ctx.moveTo(x, Math.max(6, Math.min(h - 6, yMin)));
+      ctx.lineTo(x, Math.max(6, Math.min(h - 6, yMax)));
     }
     ctx.stroke();
     ctx.restore();
@@ -363,13 +372,15 @@ export class SpectralVisualizer {
     lc.shadowBlur = 2;
 
     const gain = 1.5;
+    const midY = h * 0.5;
+    const halfAmp = (h * 0.5) - 6;
     const cols = Math.min(w, this._peakWidth);
     for (let i = 0; i < cols; i++) {
       const sMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
       const sMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
       const x = i + 0.5;
-      lc.moveTo(x, (1 - (sMin + 1) / 2) * h);
-      lc.lineTo(x, (1 - (sMax + 1) / 2) * h);
+      lc.moveTo(x, midY - sMin * halfAmp);
+      lc.lineTo(x, midY - sMax * halfAmp);
     }
     lc.stroke();
     lc.shadowBlur = 0;
