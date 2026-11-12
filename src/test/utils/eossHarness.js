@@ -101,3 +101,23 @@ export async function renderStereo(synth, track, { rackBypassed = false, scale =
   });
   return [buffer.getChannelData(0), buffer.getChannelData(1)];
 }
+
+/** AudioContext double that captures the Float32 buffer StagingAudio.startRaw hands to its BufferSource. */
+export class CapturingCtx {
+  constructor() {
+    this.sampleRate = EOSS_SR;
+    this.currentTime = 0;
+    this.state = 'running';
+    this.captured = null;
+    this.destination = {};
+  }
+  createGain() { return { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
+  createBuffer(channels, length, sampleRate) {
+    const ctx = this;
+    const data = new Float32Array(length);
+    return { sampleRate, length, getChannelData: () => data, copyToChannel(src) { ctx.captured = Float32Array.from(src); } };
+  }
+  createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {}, loop: false, buffer: null }; }
+  resume() { return Promise.resolve(); }
+}
+

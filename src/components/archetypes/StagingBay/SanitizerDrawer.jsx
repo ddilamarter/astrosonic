@@ -89,7 +89,7 @@ export function SanitizerDrawer(props) {
         background: '#06080d',
         borderLeft: '1px solid var(--border, #374151)',
         boxShadow: '-8px 0 24px rgba(0,0,0,0.5)',
-        display: 'flex',
+        display: asset ? 'flex' : 'none',
         flexDirection: 'column',
         overflow: 'hidden',
         zIndex: 10

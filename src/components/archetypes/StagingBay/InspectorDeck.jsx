@@ -2,15 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BAR_SEC, analyzeColumn } from './sanitizerDsp.js';
 import { btn, btnActive } from './benchUi.jsx';
 
-const FACTORY_DESCRIPTIONS = {
-  solar_wind_speed: 'Bulk solar wind velocity recorded at the L1 Lagrange point by ACE/SWEPAM. Produces a sustained baseline drone with sudden plasma gust rises.',
-  imf_bz_field: 'Interplanetary Magnetic Field (North-South Bz component) measured by ACE/MAG. Negative southward dips drive terrestrial geomagnetic storms and filter sweeps.',
-  kp_geomagnetic: 'Planetary geomagnetic activity index from NOAA SWPC. Stepped planetary index suited for quantized bass intervals.',
-  proton_density: 'Solar wind proton number density measured by ACE/SWEPAM. Slow swells with compression-front surges suited for evolving pad textures.',
-  xray_flux_long: 'Solar X-ray flux measured by GOES-16 satellite. Quiet background interrupted by steep exponential solar flare spikes.',
-  cosmic_ray_counts: 'Galactic cosmic ray particle counts recorded at Oulu Neutron Monitor. Subtle inverted modulation with sudden Forbush decreases.'
-};
-
 const mono = { fontFamily: 'monospace' };
 const heading = { ...mono, fontSize: 11, fontWeight: 'bold', color: '#94a3b8', marginBottom: 8 };
 const actionBtn = { ...btn, flex: 1, padding: '6px 8px', fontSize: 11 };
@@ -98,6 +89,27 @@ function ActionDeck({ asset, title, editable, auditioning, onAudition, onEdit, o
   );
 }
 
+// Domain-agnostic provenance grid: any vessel injects { label, value } pairs via asset.metaFields.
+function MetaGrid({ fields }) {
+  if (!Array.isArray(fields) || fields.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <h4 style={heading}>PROVENANCE</h4>
+      <div
+        data-slot="inspector-meta-grid"
+        style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', fontSize: 10, ...mono, padding: 8, border: '1px solid var(--border, #374151)', borderRadius: 3, background: '#05080f' }}
+      >
+        {fields.map((f, i) => (
+          <React.Fragment key={`${f.label}-${i}`}>
+            <span data-slot="meta-label" style={{ color: '#94a3b8' }}>{f.label}</span>
+            <span data-slot="meta-value" style={{ color: '#cbd5e1', textAlign: 'right', wordBreak: 'break-word' }}>{String(f.value)}</span>
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Telemetry({ stats, origin }) {
   return (
     <div>
@@ -114,7 +126,7 @@ function Telemetry({ stats, origin }) {
   );
 }
 
-export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit, onRename, onDelete, onNotes, onLoad }) {
+export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit, onRename, onDelete, onNotes, onLoad, onCloneToSanitizer }) {
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [notes, setNotes] = useState('');
@@ -207,6 +219,8 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
         onDelete={onDelete}
       />
 
+      <MetaGrid fields={asset.metaFields} />
+
       {editable ? (
         <div style={{ marginBottom: 14 }}>
           <h4 style={heading}>NOTES &amp; ORIGIN</h4>
@@ -231,7 +245,7 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
         <div style={{ marginBottom: 14 }}>
           <h4 style={heading}>MISSION &amp; SONIC NOTES</h4>
           <p data-slot="asset-mission-notes" style={{ ...mono, margin: 0, fontSize: 11, lineHeight: 1.5, color: '#cbd5e1' }}>
-            {asset.description || FACTORY_DESCRIPTIONS[asset.name] || 'Curated factory telemetry stream.'}
+            {asset.description || 'Curated factory telemetry stream.'}
           </p>
         </div>
       )}
@@ -240,7 +254,19 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
 
       {onLoad && (
         <button type="button" data-slot="btn-load-selected-dataset" style={{ ...btnActive, width: '100%', marginTop: 12 }} onClick={() => onLoad(asset)}>
-          [ LOAD SELECTED DATASET ]
+          [ LOAD TO TRACK ]
+        </button>
+      )}
+
+      {asset.isFactory && onCloneToSanitizer && (
+        <button
+          type="button"
+          data-slot="btn-clone-to-sanitizer"
+          title="Create an editable copy in the Sanitizer (FACTORY ROM stays read-only)"
+          style={{ ...btn, width: '100%', marginTop: 6, padding: '5px 8px', fontSize: 11 }}
+          onClick={() => onCloneToSanitizer(asset)}
+        >
+          [ CLONE TO SANITIZER ]
         </button>
       )}
     </div>

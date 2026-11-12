@@ -369,6 +369,34 @@ export class IREngine {
 
 // Shared singleton: the React hook (render pipeline), ConvolutionLoader and CosmicReverbCard all use this instance.
 let sharedIREngine = null;
+
+/** Pure L3 generator: stereo decaying damped-noise impulse for an algorithmic preset (Reverb Lab view buffer). */
+export function buildAlgImpulse(preset, decaySec, size, sampleRate = 44100) {
+  const dur = Math.max(0.3, Math.min(10, decaySec * (preset?.decayMul ?? 1) * Math.sqrt(computeAcousticSizeScale(size))));
+  const pre = Math.floor(((preset?.preDelayMs ?? 0) / 1000) * sampleRate);
+  const len = pre + Math.floor(dur * sampleRate);
+  const alpha = Math.max(0.05, Math.min(1, 1 - (preset?.dampMul ?? 0.5) * 0.9));
+  const density = 0.35 + (Math.max(0, Math.min(100, size)) / 100) * 0.65;
+  const chans = [new Float32Array(len), new Float32Array(len)];
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
+  chans.forEach((d) => {
+    let lp = 0;
+    for (let i = pre; i < len; i++) {
+      const t = (i - pre) / (len - pre);
+      lp += alpha * (rnd() - lp);
+      d[i] = lp * Math.exp(-6.9 * t) * (0.4 + density * 0.6) * (preset?.gain ?? 1);
+    }
+  });
+  return {
+    numberOfChannels: 2,
+    length: len,
+    sampleRate,
+    duration: len / sampleRate,
+    getChannelData: (c) => chans[c],
+  };
+}
+
 export function getSharedIREngine() {
     if (!sharedIREngine) {
         sharedIREngine = new IREngine();

@@ -67,8 +67,7 @@ export function DatasetLibrary() {
       </div>
 
       <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-[var(--border)]">
-        <LabLauncher className="w-full" icon="telescope" labId="OBSERVATORY" label="Observatory..." tone="cyan" />
-        <LabLauncher className="w-full" icon="flask" labId="INGEST" label="Ingest Lab" tone="emerald" />
+        <LabLauncher className="w-full col-span-2" icon="telescope" labId="OBSERVATORY" label="OBSERVATORY" tone="cyan" />
       </div>
     </div>
   );

@@ -1,8 +1,14 @@
 // Lightweight Web Audio synth for the StagingBay: oscillator -> gate gain -> voice gain -> master gain.
 import { BEAT_SEC, BAR_SEC, GATE_LEVEL, valueToHz, valueToHzRange } from './sanitizerDsp.js';
+import { renderRawLoopBuffer } from '../../../dsp/raw-renderer.js';
 
 const FADE_SEC = 0.12;
 const TICK_MS = 40;
+
+/** Pure RAW buffer generator shared with Main Deck [ RAW ] (no AudioContext dependency). */
+export function renderStagingRawAudition(renderParams) {
+  return renderRawLoopBuffer(renderParams);
+}
 
 export class StagingAudio {
   constructor() {
@@ -55,6 +61,18 @@ export class StagingAudio {
     const startAt = beatSync ? this.nextBeat() : now;
     this.stopAll(startAt);
 
+    const { osc, gate, voiceGain } = this.createSandboxVoice(startAt);
+
+    const voice = { osc, gate, voiceGain, startAt, getState };
+    this.voices.add(voice);
+    this.applyState(voice, now);
+    if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
+    return voice;
+  }
+
+  // [SANDBOX-FALLBACK-BEGIN] Isolated sanitizer voice (no-vault sandbox + PREPARED monitor). The only oscillator
+  // permitted under src/components by the EOSS single-engine gate. RAW audition never reaches this path.
+  createSandboxVoice(startAt) {
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
     const gate = this.ctx.createGain();
@@ -67,13 +85,9 @@ export class StagingAudio {
     voiceGain.connect(this.master);
     osc.frequency.value = 220;
     osc.start(startAt);
-
-    const voice = { osc, gate, voiceGain, startAt, getState };
-    this.voices.add(voice);
-    this.applyState(voice, now);
-    if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
-    return voice;
+    return { osc, gate, voiceGain };
   }
+  // [SANDBOX-FALLBACK-END]
 
   applyState(voice, now) {
     const st = voice.getState();
@@ -118,6 +132,37 @@ export class StagingAudio {
 
   stopAll(at) {
     Array.from(this.voices).forEach((v) => this.stopVoice(v, at));
+    this.stopRaw();
+  }
+
+  /**
+   * RAW audition: loops the exact buffer produced by renderStagingRawAudition(renderParams).
+   * renderParams must come from resolveRawAuditionParams (same resolver as Main Deck [ RAW ]).
+   */
+  startRaw(renderParams) {
+    if (!this.ensure()) return null;
+    this.stopAll(this.ctx.currentTime);
+    const pcm = renderStagingRawAudition(renderParams);
+    const buf = this.ctx.createBuffer(1, pcm.length, renderParams.sampleRate);
+    buf.copyToChannel(pcm, 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(this.master);
+    src.start(this.ctx.currentTime);
+    this.rawSource = src;
+    return src;
+  }
+
+  stopRaw() {
+    if (!this.rawSource) return;
+    try {
+      this.rawSource.stop();
+    } catch (e) {
+      /* already stopped */
+    }
+    this.rawSource.disconnect();
+    this.rawSource = null;
   }
 
   dispose() {

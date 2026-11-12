@@ -77,3 +77,51 @@ export function measureResidualDb(bufA, bufB) {
   }
   return toDb(Math.sqrt(acc / n));
 }
+
+/** Per-column visualizer envelope over w columns: max (peak) or mean of the telemetry profile. */
+export function columnEnvelope(telemetry, w = 500, useMax = true) {
+  const out = new Float32Array(w);
+  for (let i = 0; i < w; i++) {
+    const lo = Math.floor((i / w) * telemetry.length);
+    const hi = Math.max(lo, Math.min(telemetry.length - 1, Math.floor(((i + 1) / w) * telemetry.length) - 1));
+    let acc = 0;
+    for (let j = lo; j <= hi; j++) acc = useMax ? Math.max(acc, telemetry[j]) : acc + telemetry[j];
+    out[i] = useMax ? acc : acc / (hi - lo + 1);
+  }
+  return out;
+}
+
+/** Audio-side pitch per window: rising zero-crossings divided by window duration (Hz). */
+export function windowFrequencyHz(buf, w, sr = 44100) {
+  const out = new Float32Array(w);
+  for (let i = 0; i < w; i++) {
+    const lo = Math.floor((i / w) * buf.length);
+    const hi = Math.floor(((i + 1) / w) * buf.length);
+    let crossings = 0;
+    for (let j = lo + 1; j < hi; j++) if (buf[j - 1] < 0 && buf[j] >= 0) crossings++;
+    out[i] = crossings / ((hi - lo) / sr);
+  }
+  return out;
+}
+
+/** Pearson correlation coefficient of two equal-length series. */
+export function pearson(a, b) {
+  const n = a.length;
+  let ma = 0;
+  let mb = 0;
+  for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; }
+  ma /= n;
+  mb /= n;
+  let num = 0;
+  let da = 0;
+  let db = 0;
+  for (let i = 0; i < n; i++) {
+    const x = a[i] - ma;
+    const y = b[i] - mb;
+    num += x * y;
+    da += x * x;
+    db += y * y;
+  }
+  return num / Math.sqrt((da * db) || 1e-30);
+}
+

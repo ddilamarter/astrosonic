@@ -8,7 +8,7 @@ import { getCustomDataset } from '../store/customDatasetDb.js';
 import { conditionedValueToHz, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
-import { renderRawLoopBuffer, resolveRawRenderParams } from './raw-renderer.js';
+import { renderRawLoopBuffer, renderRawEnvelopeProfile, resolveRawRenderParams } from './raw-renderer.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -2342,9 +2342,17 @@ export class SynthEngine {
                         st.audioDataR[i] = val;
                     }
                 }
-                // Telemetry trace: copy the normalized source samples for visualizer parity
-                for (let i = 0; i < audioDataSize && i < samples.length; i++) {
-                    telemetryData[i] = samples[Math.floor((i / audioDataSize) * samples.length)];
+                // Telemetry trace: the exact envelope the RAW audio plays, using the same archetype / period / loop
+                // as renderRawLoopBuffer (pulse-train tiles tileCycleCount times; sweep/wavetable stretch once).
+                const rawEnvelope = renderRawEnvelopeProfile({
+                    samples,
+                    archetype: rawParams.archetype,
+                    periodMs: rawParams.periodMs,
+                    loopSeconds: rawParams.loopSeconds,
+                    length: audioDataSize
+                });
+                for (let i = 0; i < audioDataSize; i++) {
+                    telemetryData[i] = rawEnvelope[i];
                 }
                 return; // skip all DSP below
             }

@@ -11,15 +11,64 @@ function activeParams(asset) {
   return asset.draftParams || asset.params;
 }
 
+const isCustomAsset = (id) => typeof id === 'string' && id.startsWith('custom_');
+
 function columnData(asset, params) {
   const name = params.column || Object.keys(asset.columns)[0];
   return asset.columns[name] || [];
 }
 
-export function StagingBay({ onSelect } = {}) {
+// Factory (read-only ROM) assets: guarantee params + flags so any vessel's stockAssets render uniformly.
+function normalizeFactoryAsset(a) {
+  const column = Object.keys(a.columns || {})[0] || 'value';
+  return {
+    isFactory: true,
+    isDraft: false,
+    isNew: false,
+    draftParams: null,
+    ...a,
+    params: a.params || { ...DEFAULT_PARAMS, column }
+  };
+}
+
+// Non-destructive editable copy of any asset (used when no vessel adapter supplies onCloneToSanitizer).
+function genericClone(asset) {
+  const names = Object.keys(asset.columns || {});
+  const base = { ...DEFAULT_PARAMS, column: names[0] || 'value' };
+  const columns = Object.fromEntries(names.map((k) => [k, asset.columns[k].slice()]));
+  return {
+    id: `clone-${asset.id}`,
+    name: asset.name,
+    displayName: `${asset.displayName || asset.name} (Clone)`,
+    description: asset.description || '',
+    source: 'Factory Clone',
+    columns,
+    archetype: asset.archetype,
+    periodMs: asset.periodMs,
+    isDraft: true,
+    isNew: true,
+    draftParams: base,
+    params: base
+  };
+}
+
+const isLoadableAsset = (a) => !!a && (a.isFactory === true || isCustomAsset(a.id));
+
+const pillStyle = (on) => ({
+  ...btn,
+  padding: '2px 8px',
+  fontSize: 10,
+  borderRadius: 10,
+  letterSpacing: 0.5,
+  ...(on ? { borderColor: CYAN, color: CYAN, background: 'rgba(0, 229, 255, 0.08)' } : {})
+});
+
+export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) {
+  // (vault = useLiveVault() result from the host; null keeps the synthetic Showroom sandbox)
   const [tab, setTab] = useState('factory');
   const [search, setSearch] = useState('');
-  const [custom, setCustom] = useState(() => makeCustomAssets());
+  const [category, setCategory] = useState('ALL');
+  const [custom, setCustom] = useState(() => (vault ? [] : makeCustomAssets()));
   const [openId, setOpenId] = useState(null);
   const [auditionId, setAuditionId] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -37,12 +86,60 @@ export function StagingBay({ onSelect } = {}) {
   const liveRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Factory stock: explicit prop > vessel adapter (vault.stockAssets) > Showroom FACTORY_ASSETS.
+  const factoryAssets = useMemo(
+    () => (stockAssets || (vault && vault.stockAssets) || FACTORY_ASSETS).map(normalizeFactoryAsset),
+    [stockAssets, vault?.stockAssets]
+  );
+  const factoryCategories = useMemo(
+    () => Array.from(new Set(factoryAssets.map((a) => a.category).filter(Boolean))),
+    [factoryAssets]
+  );
+
+  // Live C0 telemetry from the vault transport (Main Deck store). Standalone /showroom (no vault) falls back to 120 BPM [4/4].
+  const c0 = vault && vault.transport ? vault.transport : null;
+  const c0Telemetry = c0
+    ? `◷ ${c0.bpm} BPM [4/4] · ${c0.scale} · ${c0.totalBars} BAR`
+    : `◷ ${BPM} BPM [4/4]`;
+
   const openAsset = (draft && draft.id === openId ? draft : custom.find((a) => a.id === openId)) || null;
   const params = openAsset ? activeParams(openAsset) : DEFAULT_PARAMS;
   const rawValues = useMemo(() => (openAsset ? columnData(openAsset, params) : []), [openAsset, params]);
   const info = useMemo(() => analyzeColumn(rawValues), [rawValues]);
   const rawSig = useMemo(() => rawTrace(rawValues), [rawValues]);
   const prepSig = useMemo(() => prepare(rawValues, params), [rawValues, params]);
+
+  // Live vault: IndexedDB is the source of truth; mirror its assets into the bench list.
+  useEffect(() => {
+    if (vault && vault.loaded) setCustom(vault.assets);
+  }, [vault?.assets, vault?.loaded]);
+
+  // Observatory -> Sanitizer handoff: a stock clone arrives as a draft bench asset (consumed once).
+  useEffect(() => {
+    const incoming = vault?.incomingDraft;
+    if (!incoming || !incoming.points || incoming.points.length < 2) return;
+    const column = 'value';
+    const base = { ...DEFAULT_PARAMS, column };
+    const asset = {
+      id: `obs-${uploadCount.current++}`,
+      name: incoming.name,
+      displayName: incoming.name,
+      source: 'Stock Clone',
+      columns: { [column]: incoming.points.slice() },
+      archetype: incoming.archetype,
+      periodMs: incoming.periodMs,
+      isDraft: true,
+      isNew: true,
+      draftParams: base,
+      params: base,
+      stockDatasetId: incoming.id
+    };
+    setDraft(asset);
+    setOpenId(asset.id);
+    setTab('custom');
+    vault.clearIncomingDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vault?.incomingDraft]);
 
   // Initialize asset identity when opening an asset
   useEffect(() => {
@@ -145,6 +242,13 @@ export function StagingBay({ onSelect } = {}) {
     }
     const audio = getAudio();
     audio.setVolume(volume);
+    // Vault host: Factory audition is the Main Deck [ RAW ] buffer (same resolver + renderer, sample-for-sample).
+    if (vault && vault.resolveRawAudition) {
+      audio.startRaw(vault.resolveRawAudition(asset));
+      setPlaying(false);
+      setAuditionId(asset.id);
+      return;
+    }
     const p = asset.params;
     const data = columnData(asset, p);
     const state = { data: prepare(data, p), octave: p.octave, bars: p.bars, floorHz: p.floorHz, ceilHz: p.ceilHz, gate: p.gate, silent: analyzeColumn(data).silent };
@@ -157,7 +261,12 @@ export function StagingBay({ onSelect } = {}) {
     if (!openAsset) return;
     const audio = getAudio();
     audio.setVolume(volume);
-    audio.start(() => liveRef.current, { beatSync: false });
+    // RAW monitor on a vault host plays the shared Main Deck [ RAW ] buffer; PREPARED keeps the live sanitizer voice.
+    if (vault && vault.resolveRawAudition && listen === 'original') {
+      audio.startRaw(vault.resolveRawAudition(openAsset));
+    } else {
+      audio.start(() => liveRef.current, { beatSync: false });
+    }
     setAuditionId(null);
     setPlaying(true);
   };
@@ -170,6 +279,17 @@ export function StagingBay({ onSelect } = {}) {
   const updateParams = (patch) => {
     if (!openAsset) return;
     patchOpen((a) => ({ ...a, isDraft: true, draftParams: { ...activeParams(a), ...patch } }));
+  };
+
+  // Non-destructive: opens an editable draft of a factory asset in SanitizerDrawer (FACTORY ROM untouched).
+  const onCloneToSanitizer = (asset) => {
+    if (!asset) return;
+    const clone = vault && vault.onCloneToSanitizer ? vault.onCloneToSanitizer(asset) : genericClone(asset);
+    if (!clone) return;
+    stopAudio();
+    setDraft(clone);
+    setOpenId(clone.id);
+    setTab('custom');
   };
 
   const openBench = (id) => {
@@ -239,9 +359,11 @@ export function StagingBay({ onSelect } = {}) {
   const onSave = () => {
     if (!openAsset) return;
     stopAudio();
-    const id = openAsset.id;
+    const oldId = openAsset.id;
+    const id = vault && !isCustomAsset(oldId) ? vault.newId() : oldId;
     const finalize = (a) => ({
       ...a,
+      id,
       name: assetIdentity?.displayName || a.name,
       displayName: assetIdentity?.displayName ?? '',
       description: assetIdentity?.description ?? '',
@@ -251,13 +373,16 @@ export function StagingBay({ onSelect } = {}) {
       isNew: false,
       modifiedAt: new Date().toISOString().slice(0, 10)
     });
-    if (draft && draft.id === id) {
-      setCustom((list) => [...list, finalize(draft)]);
+    const isNewDraft = !!draft && draft.id === oldId;
+    const next = finalize(isNewDraft ? draft : openAsset);
+    if (isNewDraft) {
+      setCustom((list) => [...list, next]);
       setDraft(null);
       setSelectedId(id);
     } else {
-      setCustom((list) => list.map((a) => (a.id === id ? finalize(a) : a)));
+      setCustom((list) => list.map((a) => (a.id === oldId ? next : a)));
     }
+    if (vault) vault.persist(next);
     setOpenId(null);
   };
 
@@ -266,17 +391,31 @@ export function StagingBay({ onSelect } = {}) {
     if (openId === id) setOpenId(null);
     setCustom((list) => list.filter((a) => a.id !== id));
     setSelectedId((s) => (s === id ? null : s));
+    if (vault && isCustomAsset(id)) vault.remove(id);
   };
 
   const stamp = () => new Date().toISOString().slice(0, 10);
-  const onRename = (id, name) => setCustom((list) => list.map((a) => (a.id === id ? { ...a, name, displayName: name, modifiedAt: stamp() } : a)));
-  const onNotes = (id, description) => setCustom((list) => list.map((a) => (a.id === id ? { ...a, description, modifiedAt: stamp() } : a)));
+  const onRename = (id, name) => {
+    setCustom((list) => list.map((a) => (a.id === id ? { ...a, name, displayName: name, modifiedAt: stamp() } : a)));
+    if (vault && isCustomAsset(id)) vault.rename(id, name);
+  };
+  const onNotes = (id, description) => {
+    setCustom((list) => list.map((a) => (a.id === id ? { ...a, description, modifiedAt: stamp() } : a)));
+    if (vault && isCustomAsset(id)) vault.updateNotes(id, description);
+  };
 
   const q = search.trim().toLowerCase();
-  const matches = (a) => !q || a.name.toLowerCase().includes(q) || a.source.toLowerCase().includes(q);
+  const matches = (a) =>
+    !q ||
+    (a.name || '').toLowerCase().includes(q) ||
+    (a.displayName || '').toLowerCase().includes(q) ||
+    (a.source || '').toLowerCase().includes(q) ||
+    (a.category || '').toLowerCase().includes(q);
   const editable = tab === 'custom';
-  const tabAssets = editable ? custom : FACTORY_ASSETS;
-  const rows = tabAssets.filter(matches);
+  const tabAssets = editable ? custom : factoryAssets;
+  const rows = tabAssets
+    .filter(matches)
+    .filter((a) => editable || category === 'ALL' || a.category === category);
   const selectedAsset = tabAssets.find((a) => a.id === selectedId) || null;
 
   return (
@@ -285,7 +424,8 @@ export function StagingBay({ onSelect } = {}) {
       style={{
         position: 'relative',
         overflow: 'hidden',
-        minHeight: 720,
+        minHeight: vault ? 0 : 720,
+        height: vault ? '100%' : undefined,
         background: 'var(--panel-bg, #0b1220)',
         border: '1px solid var(--border, #374151)',
         borderRadius: 6,
@@ -342,6 +482,23 @@ export function StagingBay({ onSelect } = {}) {
         <button type="button" data-slot="vault-tab-custom" aria-selected={tab === 'custom'} style={tab === 'custom' ? btnActive : btn} onClick={() => setTab('custom')}>
           USER VAULT
         </button>
+        {!editable && factoryCategories.length > 1 && (
+          <div data-slot="vault-category-pills" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {['ALL', ...factoryCategories].map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                data-slot="vault-category-pill"
+                data-category={cat}
+                aria-pressed={category === cat}
+                style={pillStyle(category === cat)}
+                onClick={() => setCategory(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           data-slot="vault-search"
           type="search"
@@ -463,7 +620,7 @@ export function StagingBay({ onSelect } = {}) {
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ fontFamily: 'monospace', fontSize: 11, color: CYAN }}>
-            ◷ {BPM} BPM [4/4]
+            {c0Telemetry}
           </span>
           <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a3b8' }}>VOL</span>
           <input
@@ -482,7 +639,7 @@ export function StagingBay({ onSelect } = {}) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'row', flex: 1, gap: 10 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, gap: 10 }}>
         <VaultTable rows={rows} editable={editable} selectedId={selectedAsset ? selectedAsset.id : null} onAssetSelect={(a) => setSelectedId(a.id)} />
         <InspectorDeck
           asset={selectedAsset}
@@ -493,7 +650,12 @@ export function StagingBay({ onSelect } = {}) {
           onRename={onRename}
           onDelete={onDelete}
           onNotes={onNotes}
-          onLoad={onSelect ? (a) => onSelect(a) : null}
+          onCloneToSanitizer={onCloneToSanitizer}
+          onLoad={
+            vault
+              ? (isLoadableAsset(selectedAsset) ? (a) => vault.loadToTrack(a.id) : null)
+              : onSelect ? (a) => onSelect(a) : null
+          }
         />
       </div>
       <SanitizerDrawer

@@ -1,19 +1,54 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { ReverbLabView } from './ReverbLabView.jsx';
 import { IngestLabView } from './IngestLabView.jsx';
 import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
-import { ObservatoryModal } from './ObservatoryModal.jsx';
 import { ModulationLabView } from './ModulationLabView.jsx';
+import { StagingBay } from '../archetypes/StagingBay/StagingBay.jsx';
+import { useLiveVault } from '../archetypes/StagingBay/useLiveVault.js';
+
+const INGEST_VIEW_TABS = [
+  { id: 'vault', label: '[ SANITIZER VAULT ]' },
+  { id: 'legacy', label: '[ LEGACY INGEST LAB ]' }
+];
 
 function IngestLabFloatingView() {
   const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
   const payload = useAppStore((s) => s.floatingLabs?.INGEST?.payload || null);
+  const [view, setView] = useState('vault');
+  const vault = useLiveVault({ targetTrackId: payload?.targetTrackId ?? null });
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
   return (
-    <div className="h-full overflow-y-auto">
-      <IngestLabView onInducted={() => closeFloatingLab("INGEST")} payload={payload || {}} />
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="flex items-center gap-2 px-3 py-1.5 shrink-0 border-b border-[var(--border)]">
+        {INGEST_VIEW_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-slot={`ingest-view-${t.id}`}
+            aria-pressed={view === t.id}
+            onClick={() => setView(t.id)}
+            className="px-2 py-0.5 rounded text-[11px] font-mono font-bold cursor-pointer"
+            style={{
+              border: `1px solid ${view === t.id ? 'var(--accent)' : 'var(--border)'}`,
+              color: view === t.id ? 'var(--accent)' : 'var(--text-main)',
+              background: view === t.id ? 'var(--accent-soft)' : 'transparent'
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {view === 'vault' ? (
+          <StagingBay vault={vault} stockAssets={vault.stockAssets} />
+        ) : (
+          <div className="h-full overflow-y-auto">
+            <IngestLabView onInducted={() => closeFloatingLab("INGEST")} payload={payload || {}} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -26,7 +61,7 @@ const LAB_REGISTRY = {
   REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
   INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
   PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
-  OBSERVATORY: { title: 'Observatory', icon: '🔭', View: ObservatoryModal },
+  OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: IngestLabFloatingView },
   MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView }
 };
 

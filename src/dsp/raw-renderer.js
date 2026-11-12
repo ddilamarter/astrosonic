@@ -142,6 +142,34 @@ export function renderRawLoopBuffer({
 }
 
 /**
+ * RAW telemetry envelope for the Phrase Waveform: the same profile the audio renderer plays, sampled at the
+ * loop's own sample indices. Pulse-train profiles wrap `tileCycleCount` times (identical phase math to
+ * renderRawLoopBuffer); event-sweep and wavetable stretch once across the loop.
+ *
+ * @param {Object} opts
+ * @param {Float32Array|Array} opts.samples - Normalized [0, 1] source data
+ * @param {string} opts.archetype - 'pulse-train' | 'event-sweep' | 'wavetable'
+ * @param {number} opts.periodMs - Rotational period (ms) for pulse-train
+ * @param {number} opts.loopSeconds - Loop duration (seconds), identical to the audio render
+ * @param {number} opts.length - Telemetry length (samples), normally the track's audioDataSize
+ * @returns {Float32Array} Normalized [0, 1] envelope, length = length
+ */
+export function renderRawEnvelopeProfile({ samples, archetype, periodMs, loopSeconds, length }) {
+  const src = samples ? Float32Array.from(samples) : new Float32Array(0);
+  const out = new Float32Array(Math.max(0, length | 0));
+  if (src.length < 1 || out.length === 0) return out;
+  const loopSec = Math.max(0.01, Number(loopSeconds) || 1);
+  const cycles = archetype === 'pulse-train'
+    ? tileCycleCount(loopSec, clampPeriodMs(periodMs) / 1000)
+    : 1;
+  for (let i = 0; i < out.length; i++) {
+    const phase = ((i / out.length) * cycles) % 1;
+    out[i] = Math.max(0, Math.min(1, sampleCurve(src, phase)));
+  }
+  return out;
+}
+
+/**
  * Loop length (seconds) of one transport pass: totalBars * (60 / bpm) * 4 (matches computeMetricBar).
  * Single source of truth for Ingest Lab and Main Deck loop duration.
  */

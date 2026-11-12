@@ -202,7 +202,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
     });
 
     const datasets = ['Kepler-186 f Transit', 'GW200115 Neutron Star-Black Hole Coalescence', 'Crab Pulsar (PSR B0531+21)'];
-    await page.getByRole('button', { name: /Observatory/ }).first().click();
+    await page.getByRole('button', { name: /observatory/i }).first().click();
     for (const name of datasets) {
       await page.getByText(name, { exact: true }).first().click();
       await expect.poll(nonBlankPixels, { timeout: 15000 }).toBeGreaterThan(0);

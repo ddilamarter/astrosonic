@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore, computeAcousticSizeScale } from '../../store/useAppStore.js';
-import { getSharedIREngine, LAB_SPACES } from '../../dsp/ir-engine.js';
+import { getSharedIREngine, LAB_SPACES, buildAlgImpulse } from '../../dsp/ir-engine.js';
 import { listCustomIRs } from '../../store/customIrDb.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 import { ALG_PRESETS } from '../../constants/reverbPresets.js';
@@ -9,32 +9,6 @@ import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 const DAMP_OPEN = 20000;
 const ALG_SR = 44100;
 
-/** Synthesizes a stereo AudioBuffer-like impulse for an algorithmic preset (decaying damped noise). */
-function buildAlgImpulse(preset, decaySec, size) {
-  const dur = Math.max(0.3, Math.min(10, decaySec * (preset?.decayMul ?? 1) * Math.sqrt(computeAcousticSizeScale(size))));
-  const pre = Math.floor(((preset?.preDelayMs ?? 0) / 1000) * ALG_SR);
-  const len = pre + Math.floor(dur * ALG_SR);
-  const alpha = Math.max(0.05, Math.min(1, 1 - (preset?.dampMul ?? 0.5) * 0.9));
-  const density = 0.35 + (Math.max(0, Math.min(100, size)) / 100) * 0.65;
-  const chans = [new Float32Array(len), new Float32Array(len)];
-  let seed = 1234567;
-  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
-  chans.forEach((d) => {
-    let lp = 0;
-    for (let i = pre; i < len; i++) {
-      const t = (i - pre) / (len - pre);
-      lp += alpha * (rnd() - lp);
-      d[i] = lp * Math.exp(-6.9 * t) * (0.4 + density * 0.6) * (preset?.gain ?? 1);
-    }
-  });
-  return {
-    numberOfChannels: 2,
-    length: len,
-    sampleRate: ALG_SR,
-    duration: len / ALG_SR,
-    getChannelData: (c) => chans[c],
-  };
-}
 const PEAK_COLS = 760;
 
 const sectionCls = 'rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]/40 p-2.5 flex flex-col gap-2 min-w-0';

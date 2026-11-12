@@ -34,12 +34,12 @@ function stepped(seed) {
 }
 
 export const FACTORY_ASSETS = [
-  { id: 'fac-1', name: 'solar_wind_speed', source: 'ACE / SWEPAM', column: 'speed_km_s', columns: { speed_km_s: wave(11, { base: 420, amp: 60, period: 60, noise: 20 }) } },
-  { id: 'fac-2', name: 'imf_bz_field', source: 'ACE / MAG', column: 'bz_nT', columns: { bz_nT: wave(23, { base: 0, amp: 6, period: 40, noise: 3 }) } },
-  { id: 'fac-3', name: 'kp_geomagnetic', source: 'NOAA SWPC', column: 'kp', columns: { kp: stepped(31) } },
-  { id: 'fac-4', name: 'proton_density', source: 'ACE / SWEPAM', column: 'density', columns: { density: wave(47, { base: 6, amp: 3, period: 90, noise: 1.5 }) } },
-  { id: 'fac-5', name: 'xray_flux_long', source: 'GOES-16', column: 'flux', columns: { flux: wave(59, { base: 2, amp: 1, period: 120, noise: 0.4, spikes: 3 }) } },
-  { id: 'fac-6', name: 'cosmic_ray_counts', source: 'Oulu NM', column: 'counts', columns: { counts: wave(71, { base: 6500, amp: 150, period: 30, noise: 80 }) } }
+  { id: 'fac-1', name: 'showroom_signal_alpha', source: 'Showroom ROM', category: 'Showroom', column: 'speed_km_s', columns: { speed_km_s: wave(11, { base: 420, amp: 60, period: 60, noise: 20 }) } },
+  { id: 'fac-2', name: 'showroom_signal_beta', source: 'Showroom ROM', category: 'Showroom', column: 'bz_nT', columns: { bz_nT: wave(23, { base: 0, amp: 6, period: 40, noise: 3 }) } },
+  { id: 'fac-3', name: 'showroom_steps_gamma', source: 'Showroom ROM', category: 'Steps', column: 'kp', columns: { kp: stepped(31) } },
+  { id: 'fac-4', name: 'showroom_signal_delta', source: 'Showroom ROM', category: 'Showroom', column: 'density', columns: { density: wave(47, { base: 6, amp: 3, period: 90, noise: 1.5 }) } },
+  { id: 'fac-5', name: 'showroom_spiked_epsilon', source: 'Showroom ROM', category: 'Spiked', column: 'flux', columns: { flux: wave(59, { base: 2, amp: 1, period: 120, noise: 0.4, spikes: 3 }) } },
+  { id: 'fac-6', name: 'showroom_counts_zeta', source: 'Showroom ROM', category: 'Counts', column: 'counts', columns: { counts: wave(71, { base: 6500, amp: 150, period: 30, noise: 80 }) } }
 ];
 
 function nullify(values, every) {
@@ -51,18 +51,18 @@ export function makeCustomAssets() {
   return [
     {
       id: 'cus-1',
-      name: 'dscovr_plasma_run',
-      source: 'DSCOVR / FC',
+      name: 'showroom_plasma_run',
+      source: 'Showroom CSV',
       columns: {
-        proton_speed: nullify(protonSpeed, 40),
-        proton_density: wave(97, { base: 5, amp: 2.5, period: 70, noise: 1 }),
-        proton_temperature: series(() => 100000),
-        kp_index: stepped(101)
+        channel_a: nullify(protonSpeed, 40),
+        channel_b: wave(97, { base: 5, amp: 2.5, period: 70, noise: 1 }),
+        channel_flat: series(() => 100000),
+        channel_steps: stepped(101)
       }
     },
     {
       id: 'cus-2',
-      name: 'magnetometer_storm',
+      name: 'showroom_sensor_sweep',
       source: 'User CSV',
       columns: {
         bx_gsm: wave(109, { base: 0, amp: 4, period: 35, noise: 2 }),
