@@ -656,3 +656,69 @@ export async function ingestDatasetFile(file, options = {}) {
 export function createCustomDatasetId() {
   return `custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
+
+/** Canonical length of every sanitized custom-upload table. */
+export const SANITIZED_LENGTH = 1024;
+
+/**
+ * Universal data sanitizer for custom uploads.
+ *  1. Drops non-numeric tokens (headers, text), null/undefined/boolean and NaN/Infinity.
+ *  2. Uniformly linear-resamples to exactly `length` (default 1,024) finite values.
+ *  3. Removes DC bias: bipolar data is mean-centred on 0.0; unipolar data is baseline-aligned (min -> 0.0).
+ *  4. Normalises safely into [0, 1] (unipolar) or [-1, 1] (bipolar).
+ * polarity: 'auto' (bipolar when the data crosses zero) | 'unipolar' | 'bipolar'. Pure; returns Float32Array.
+ */
+export function sanitizeDataset(input, options = {}) {
+  const length = Math.max(2, Math.floor(Number(options.length)) || SANITIZED_LENGTH);
+  const polarity = options.polarity || 'auto';
+  const vals = [];
+  const src = input || [];
+  for (let i = 0; i < src.length; i++) {
+    const v = src[i];
+    let n = NaN;
+    if (typeof v === 'number') n = v;
+    else if (typeof v === 'string' && v.trim() !== '') n = Number(v.trim());
+    if (Number.isFinite(n)) vals.push(n);
+  }
+  const out = new Float32Array(length);
+  if (vals.length === 0) return out;
+
+  let lo = Infinity;
+  let hi = -Infinity;
+  let sum = 0;
+  for (const v of vals) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v; }
+  const bipolar = polarity === 'bipolar' || (polarity === 'auto' && lo < 0 && hi > 0);
+
+  // Uniform linear resample to the canonical length.
+  const last = vals.length - 1;
+  for (let i = 0; i < length; i++) {
+    if (last === 0) { out[i] = vals[0]; continue; }
+    const pos = (i / (length - 1)) * last;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(last, i0 + 1);
+    out[i] = vals[i0] + (vals[i1] - vals[i0]) * (pos - i0);
+  }
+
+  // DC removal + safe normalisation.
+  let offset = lo;
+  if (bipolar) {
+    let m = 0;
+    for (let i = 0; i < length; i++) m += out[i];
+    offset = m / length;
+  }
+  let peak = 0;
+  for (let i = 0; i < length; i++) {
+    out[i] -= offset;
+    peak = Math.max(peak, Math.abs(out[i]));
+  }
+  if (peak > 0 && Number.isFinite(peak)) {
+    for (let i = 0; i < length; i++) out[i] /= peak;
+  } else {
+    out.fill(0);
+  }
+  for (let i = 0; i < length; i++) {
+    if (!Number.isFinite(out[i])) out[i] = 0;
+    else out[i] = bipolar ? Math.max(-1, Math.min(1, out[i])) : Math.max(0, Math.min(1, out[i]));
+  }
+  return out;
+}

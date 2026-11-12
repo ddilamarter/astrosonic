@@ -1,12 +1,14 @@
-import { scaleRootMidi, getNearestScaleFreq } from './data-generators.js';
+import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
+import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
 import { applyReverb } from './reverb-engine.js';
 import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
-import { conditionedValueToHz, tonicFreqForScale } from './conditioning.js';
+import { conditionedValueToHz, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
+import { renderRawLoopBuffer } from './raw-renderer.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -60,18 +62,24 @@ export function resolveTrackFlags(track, globalConfig) {
         flags[mod] = !isBypassed && Boolean(mm[mod] && mm[mod].enabled);
     }
 
-    // Sculpt: slew / invert come from the track's sculpt module when it exists; otherwise from the
-    // global sculpt slice (the current UI). Forced off while bypassed.
+    // Sculpt: slew / invert / bite / dataSculpting come from the track's sculpt module when it exists;
+    // otherwise from the global sculpt slice (the current UI). Forced off while bypassed (RAW).
     const sc = mm.sculpt;
     if (isBypassed) {
         flags.sculptSlew = false;
         flags.sculptInvert = false;
+        flags.sculptBite = 0;
+        flags.dataSculpting = 0;
     } else if (sc && typeof sc === 'object') {
         flags.sculptSlew = Boolean(sc.enabled) && (sc.slewEnabled ?? sc.slew ?? true) !== false;
         flags.sculptInvert = Boolean(sc.enabled) && Boolean(sc.invert);
+        flags.sculptBite = Boolean(sc.enabled) ? (Number(sc.bite) || 0) : 0;
+        flags.dataSculpting = Boolean(sc.enabled) && Number.isFinite(sc.depth) ? Number(sc.depth) : 0;
     } else {
         flags.sculptSlew = Boolean(globalConfig && globalConfig.sculptSlew);
         flags.sculptInvert = Boolean(globalConfig && globalConfig.sculptInvert);
+        flags.sculptBite = globalConfig ? (Number(globalConfig.sculptBite) || 0) : 0;
+        flags.dataSculpting = 0;
     }
     // mapVelocity is part of the bypass set: identity gain 1.0 when off or bypassed
     flags.mapVelocity = flags.velocity;
@@ -117,20 +125,70 @@ export function applyKineticGatePCM(buf, size, bpm, floor = 0.3, ceiling = 1.0) 
 }
 
 /**
- * Dynamics parity (live `dynComp`): linked-stereo feed-forward compressor, 4:1 above threshold,
- * 10 ms attack / 100 ms release envelope smoothing. Threshold in dBFS.
+ * Dynamics parity (live `dynComp`): dual-topology linked-stereo processor calibrated to AstroSonic's
+ * `-12.04 dBFS` (`0.25`) peak ceiling. Supports **compressor** (4:1 gain reduction above threshold)
+ * and **expander** (transient gating below threshold).
+ * @param {Float32Array} bufL - Left channel PCM
+ * @param {Float32Array} bufR - Right channel PCM
+ * @param {number} size - Buffer length
+ * @param {object} params - {mode: 'expander'|'compressor', floor: 0..100, depth: 0..100, drive: 0..100, smooth: ms}
  */
-export function applyDynCompPCM(bufL, bufR, size, thresholdDb = -12, ratio = 4) {
-    const atk = Math.exp(-1 / (0.010 * PCM_SR));
-    const rel = Math.exp(-1 / (0.100 * PCM_SR));
+export function applyDynCompPCM(bufL, bufR, size, params = {}) {
+    const mode = params.mode === 'compressor' ? 'compressor' : 'expander';
+    const floor = Math.max(0, Math.min(100, Number(params.floor ?? 0)));
+    const depth = Math.max(0, Math.min(100, Number(params.depth ?? 100)));
+    const drive = Math.max(0, Math.min(100, Number(params.drive ?? 0)));
+    const smooth = Math.max(0, Number(params.smooth ?? 10));
+
+    // Calibrate threshold relative to -12 dBFS (0.25 peak): depth sweeps from -12 dB down to -36 dB
+    const CEILING_DB = -12.04; // 20*log10(0.25)
+    const thresholdDb = -12 - (depth / 100) * 24; // compressor: depth=100 -> -36 dB, depth=0 -> -12 dB
+    // Expander: threshold sweeps UPWARD from -45 dBFS (transparent) to -10 dBFS, into the sustain body and peaks
+    const depthNorm = depth / 100;
+    const expThresholdDb = -45 + depthNorm * 35;
+
+    // Envelope time constants from smooth (ms), clamped to 1..500 ms
+    const timeMs = Math.max(1, Math.min(500, smooth || 1));
+    const atkMs = Math.max(1, timeMs * 0.5);
+    const relMs = Math.max(1, Math.min(500, timeMs * 5));
+    const atk = Math.exp(-1 / (atkMs / 1000 * PCM_SR));
+    const rel = Math.exp(-1 / (relMs / 1000 * PCM_SR));
+
+    // Expander floor: 0% -> deep -36 dB gate, 100% -> unity (0 dB)
+    const floorDb = -36 + (floor / 100) * 36;
+    // Compressor makeup: 0..+12 dB scaled by drive
+    const makeupDb = (drive / 100) * 12;
+
     let env = 0;
+
     for (let i = 0; i < size; i++) {
         const level = Math.max(Math.abs(bufL[i]), Math.abs(bufR ? bufR[i] : 0));
-        env = level > env ? atk * env + (1 - atk) * level : rel * env + (1 - rel) * level;
+        // Expander tracks peaks instantly so transient tops are never attenuated by envelope attack lag
+        if (level > env) env = mode === 'expander' ? level : atk * env + (1 - atk) * level;
+        else env = rel * env + (1 - rel) * level;
         const envDb = 20 * Math.log10(Math.max(env, 1e-9));
-        const over = envDb - thresholdDb;
-        const gr = over > 0 ? -over * (1 - 1 / ratio) : 0;
-        const gain = Math.pow(10, gr / 20);
+
+        let gain = 1.0;
+
+        if (mode === 'compressor') {
+            // 6:1 gain reduction above threshold (works at drive=0), plus drive-scaled makeup
+            const over = envDb - thresholdDb;
+            const gr = over > 0 ? -over * (1 - 1 / 6) : 0;
+            gain = Math.pow(10, (gr + makeupDb * (over > 0 ? 1 : 0)) / 20);
+        } else {
+            // Expander: below threshold, ratio 1:1 -> 4:1 scaled by depth; attenuation bounded by floor (0..-36 dB)
+            const under = expThresholdDb - envDb;
+            if (under > 0) {
+                const ratio = 1 + depthNorm * 3;
+                const gainDb = Math.max(floorDb, -under * (ratio - 1));
+                gain = Math.pow(10, gainDb / 20);
+            }
+            // Drive adds transient boost (+0..+50%); drive=0 leaves the gate untouched
+            gain *= 1.0 + (drive / 100) * 0.5;
+        }
+
+        // Clamp to [0, 2] safety rail
+        gain = Math.max(0, Math.min(2, gain));
         bufL[i] *= gain;
         if (bufR) bufR[i] *= gain;
     }
@@ -581,25 +639,36 @@ export class SynthEngine {
 
     /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
     _syncVoiceFromTrack(voice, track, globalConfig = null) {
+        if (globalConfig) this._lastGlobalConfig = globalConfig;
+        const flags = resolveTrackFlags(track, globalConfig || this._lastGlobalConfig || {});
+        
         voice.mixer = {
             volume: this._trackVolume(track),
             mute: this._isTrackMuted(track),
             solo: this._isTrackSolo(track)
         };
         // EQ config: mirror the track state onto the strip so boot is never silent / out of sync
+        // When EQ is disabled or bypassed (RAW), zero all bands.
         const eqm = track.mappingModules?.eq;
         if (eqm && voice.eqNodes) {
-            voice.eqGains = {
-                low: Number(eqm.low) || 0, lowMid: Number(eqm.lowMid) || 0, mid: Number(eqm.mid) || 0,
-                highMid: Number(eqm.highMid) || 0, high: Number(eqm.high) || 0
-            };
-            voice.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
+            if (flags.eq) {
+                voice.eqGains = {
+                    low: Number(eqm.low) || 0, lowMid: Number(eqm.lowMid) || 0, mid: Number(eqm.mid) || 0,
+                    highMid: Number(eqm.highMid) || 0, high: Number(eqm.high) || 0
+                };
+                voice.eqTopology = ['api', 'baxandall', 'pultec'].includes(eqm.topology) ? eqm.topology : 'api';
+            } else {
+                // RAW / bypassed: zero all bands
+                voice.eqGains = { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 };
+                voice.eqTopology = 'api';
+            }
             this._applyVoiceEq(voice);
         }
-        // Module 05 Drawer filter: base cutoff / Q that the CV detune modulates around
+        // Module 05 Drawer filter: base cutoff / Q that the CV detune modulates around.
+        // When disabled or bypassed (RAW), hard-bypass the filter node (allpass or 20 kHz lowpass with Q=0).
         if (voice.filterNode && this.audioCtx) {
             const now = this.audioCtx.currentTime;
-            const isEnabled = track?.mappingModules?.filter?.enabled !== false;
+            const isEnabled = flags.filter;
             const drawerCutoff = track?.mappingModules?.filter?.cutoff ?? 2500;
             voice.drawerCutoff = Math.max(20, Math.min(20000, Number(drawerCutoff) || 2500));
             voice.filterEnabled = isEnabled;
@@ -608,8 +677,10 @@ export class SynthEngine {
                 voice.filterNode.frequency.setValueAtTime(voice.drawerCutoff, now);
                 voice.filterNode.Q.setValueAtTime(Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5), now);
             } else {
-                voice.filterNode.frequency.setValueAtTime(20000, now);
-                voice.filterNode.Q.setValueAtTime(0, now);
+                // RAW / bypassed: allpass (unity gain at all frequencies)
+                voice.filterNode.type = 'allpass';
+                voice.filterNode.frequency.setValueAtTime(1000, now);
+                voice.filterNode.Q.setValueAtTime(0.707, now);
             }
         }
         this._applyDelayGate(voice, track, globalConfig);
@@ -618,6 +689,18 @@ export class SynthEngine {
         const pm = track.mappingModules?.pan;
         voice.panOffset = (pm && pm.enabled !== false) ? this._panToNode((Number(pm.offset) || 0) / 2) : 0;
         this._applyVoicePan(voice);
+        
+        // Hard bypass switch: when rackBypassed is true, engage the dry wire and zero the wet path
+        if (voice.dryGainNode && voice.wetGainNode && this.audioCtx) {
+            const t = this.audioCtx.currentTime;
+            if (flags.isBypassed) {
+                voice.dryGainNode.gain.setValueAtTime(1.0, t);
+                voice.wetGainNode.gain.setValueAtTime(0.0, t);
+            } else {
+                voice.dryGainNode.gain.setValueAtTime(0.0, t);
+                voice.wetGainNode.gain.setValueAtTime(1.0, t);
+            }
+        }
     }
 
     /**
@@ -761,6 +844,17 @@ export class SynthEngine {
         const gainNode = ctx.createGain();
         gainNode.gain.value = 1;
 
+        // Hard bypass routing: dry wire skips all 10 insert DSP modules when rackBypassed is true
+        const dryGainNode = ctx.createGain();
+        dryGainNode.gain.setValueAtTime(0, now); // off by default (wet path active)
+        const wetGainNode = ctx.createGain();
+        wetGainNode.gain.setValueAtTime(1, now); // on by default
+
+        // Dry wire: filterNode → dryGainNode → gainNode
+        filterNode.connect(dryGainNode);
+        dryGainNode.connect(gainNode);
+        
+        // Wet FX chain: filterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
         filterNode.connect(preDriveGain);
         preDriveGain.connect(driveNode);
         driveNode.connect(eqLow);
@@ -787,7 +881,10 @@ export class SynthEngine {
         reverbGain.connect(reverbOut);
         reverbOut.connect(gateNode);
         gateNode.connect(pannerNode);
-        pannerNode.connect(gainNode);
+        pannerNode.connect(wetGainNode);
+        wetGainNode.connect(gainNode);
+        
+        // Final output: gainNode → masterSumNode
         gainNode.connect(this.masterSumNode);
 
         // Per-track analyser tap (TRACK visualizer source); a dead-end tap, not part of the signal path
@@ -815,6 +912,7 @@ export class SynthEngine {
             eqTopology: 'api',
             reverbIn, reverbDry, reverbConvolver, reverbGain, reverbOut,
             pannerNode, gainNode, gateNode, analyser,
+            dryGainNode, wetGainNode, // Hard bypass nodes
             buffer: null,
             sourceNode: null,
             modNodes: { cvSource: null, cvSources: [], attenuverters: {}, bySource: {}, polarity: {}, signature: '' },
@@ -825,7 +923,17 @@ export class SynthEngine {
         channelStrip.nominalGain = channelStrip.gainNode.gain.value || 0.8;
 
         this.trackVoices.set(trackId, channelStrip);
-        if (track) this._syncVoiceFromTrack(channelStrip, track);
+        if (track) {
+            // Try to get current config from store for accurate bypass state on creation
+            let globalConfig = null;
+            try {
+                const store = useAppStore.getState();
+                globalConfig = store.getConfigSnapshot ? store.getConfigSnapshot() : null;
+            } catch (e) {
+                // Store not available (e.g., in tests); _syncVoiceFromTrack will fall back to _lastGlobalConfig
+            }
+            this._syncVoiceFromTrack(channelStrip, track, globalConfig);
+        }
         this._refreshVoiceGains();
         return channelStrip;
     }
@@ -1106,7 +1214,7 @@ export class SynthEngine {
             live.forEach((t) => {
                 const info = this._modDestInfo(voice, t.dest);
                 const att = this.audioCtx.createGain();
-                att.gain.value = (t.muted || !this._isAmalgamationEnabled()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
+                att.gain.value = (t.muted || !this._isAmalgamationEnabled() || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
                 cvSource.connect(att);
                 att.connect(info.param);
                 mod.bySource[sourceId][t.dest] = att;
@@ -1139,6 +1247,13 @@ export class SynthEngine {
     _isAmalgamationEnabled() {
         if (typeof this._amalgOverride === 'boolean') return this._amalgOverride;
         return useAppStore.getState().amalgamationEnabled !== false;
+    }
+
+    /**
+     * Returns true when the rack is bypassed (RAW mode). Used to zero all CV modulation.
+     */
+    _isRackBypassed() {
+        return this._lastGlobalConfig?.rackBypassed === true;
     }
 
     /**
@@ -1178,7 +1293,7 @@ export class SynthEngine {
         if (!info) return false;
 
         const now = this.audioCtx.currentTime;
-        const amalgEnabled = this._isAmalgamationEnabled();
+        const amalgEnabled = this._isAmalgamationEnabled() && !this._isRackBypassed();
         const depthNum = amalgEnabled ? (Number(depth) || 0) : 0;
 
 
@@ -1352,12 +1467,21 @@ export class SynthEngine {
     }
 
     /** Pushes volume / pan / mute / solo of the given tracks onto their strips (no buffer regeneration). */
-    syncMixer(tracks) {
+    syncMixer(tracks, globalConfig = null) {
         if (!this.audioCtx) return;
         const list = Array.isArray(tracks) ? tracks : (tracks ? [tracks] : this.activeTracks);
+        // If no globalConfig provided, try to read current state from the store
+        if (!globalConfig) {
+            try {
+                const store = useAppStore.getState();
+                globalConfig = store.getConfigSnapshot ? store.getConfigSnapshot() : null;
+            } catch (e) {
+                // Store not available (e.g., in tests); fall back to _lastGlobalConfig
+            }
+        }
         list.forEach((t) => {
             const voice = this.trackVoices.get(t.id);
-            if (voice) this._syncVoiceFromTrack(voice, t);
+            if (voice) this._syncVoiceFromTrack(voice, t, globalConfig);
         });
         this._refreshVoiceGains();
     }
@@ -1633,6 +1757,9 @@ export class SynthEngine {
         const cfg = { ...(globalConfig || {}) };
         const mm = track.mappingModules || {};
 
+        // Preserve C0 Conductor scale before any track pitch module overrides (for RAW parity)
+        cfg.conductorScale = globalConfig?.scale || 'cMajor';
+
         const pm = mm.pitch;
         if (pm) {
             // The track module is the source of truth for the on/off state (Column 2 no longer
@@ -1755,7 +1882,21 @@ export class SynthEngine {
         const bite = Number(mm.sculpt?.bite ?? cfg.sculptBite ?? 0);
         cfg.sculptBite = flags.isBypassed ? 0 : Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0));
         cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
-        cfg.dynComp = !flags.isBypassed && Boolean(mm.dynamics?.enabled ?? cfg.dynComp);
+        cfg.dynComp = !flags.isBypassed && Boolean(mm.velocity?.enabled);
+        cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
+        
+        // C2 Dynamics full parameter wiring (expander vs compressor topology, floor, depth, drive, smooth)
+        if (cfg.dynComp && mm.velocity) {
+            cfg.dynCompParams = {
+                mode: mm.velocity.mode === 'compressor' ? 'compressor' : 'expander', // 'expander' or 'compressor'
+                floor: Math.max(0, Math.min(100, Number(mm.velocity.floor ?? 0))),
+                depth: Math.max(0, Math.min(100, Number(mm.velocity.depth ?? 100))),
+                drive: Math.max(0, Math.min(100, Number(mm.velocity.drive ?? 0))),
+                smooth: Math.max(1, Math.min(500, Number(mm.velocity.smooth ?? 10))) // ms
+            };
+        } else {
+            cfg.dynCompParams = null;
+        }
 
         // Pitch gate: when disabled / bypassed the native dataset frequency is untouched
         // (no octave multiplier, snap, glide, coarse / fine detune or depth bend).
@@ -1788,12 +1929,22 @@ export class SynthEngine {
         // Custom ingests: hydrate the normalized samples from the IndexedDB vault before rendering.
         // Failure (missing record / vault unavailable) leaves customSamples null -> safe drone fallback.
         st.customSamples = null;
-        st.customRecipe = { register: 'mid', quantize: 'continuous' };
+        const rawRecipe = { register: 'mid', quantize: 'continuous' };
+        st.customRecipe = rawRecipe;
+        st.customArchetype = normalizeArchetype(track.archetype, defaultArchetypeForId(st.currentDataType));
+        st.customPeriodMs = clampPeriodMs(track.periodMs != null ? track.periodMs : defaultPeriodMsForId(st.currentDataType));
+        // Registry stock targets render from their 1,024-point telemetryRegistry datapoints (same path as custom ingests).
+        const stockSamples = getStockSamples(st.currentDataType);
+        if (stockSamples) st.customSamples = stockSamples;
         if (st.currentDataType.startsWith('custom_')) {
             try {
                 const rec = await getCustomDataset(track.dataType || st.currentDataType);
                 st.customSamples = rec && rec.samples && rec.samples.length ? rec.samples : null;
-                st.customRecipe = rec?.metadata?.recipe || { register: 'mid', quantize: 'continuous' };
+                // When rackBypassed is true, force RAW recipe (same as Ingest Lab RAW, ensuring Track 1 RAW sounds identical)
+                st.customRecipe = (cfg && cfg.isBypassed) ? rawRecipe : (rec?.metadata?.recipe || rawRecipe);
+                // Archetype: track-level override wins, then the dataset's stored value, else single-shot sweep.
+                st.customArchetype = normalizeArchetype(track.archetype, normalizeArchetype(rec?.metadata?.archetype));
+                st.customPeriodMs = clampPeriodMs(track.periodMs != null ? track.periodMs : rec?.metadata?.periodMs);
                 if (!st.customSamples) {
                     console.error(`[SynthEngine] Dataset fetch failed: ${st.currentDataType} has no samples in the vault`);
                 }
@@ -1807,6 +1958,7 @@ export class SynthEngine {
         const buffer = this.audioCtx.createBuffer(2, st.audioDataSize, 44100);
         buffer.getChannelData(0).set(st.audioDataL);
         buffer.getChannelData(1).set(st.audioDataR);
+        
         return buffer;
     }
 
@@ -1839,11 +1991,11 @@ export class SynthEngine {
             if (!liveIds.has(id)) this._renderStates.delete(id);
         }
 
-        const buffers = await Promise.all(list.map((t) => this.generateTrackBuffer(t, globalConfig)));
+        const results = await Promise.all(list.map((t) => this.generateTrackBuffer(t, globalConfig)));
 
         list.forEach((track, idx) => {
             const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
-            const fresh = buffers[idx];
+            const fresh = results[idx];
             if (voice.buffer && voice.buffer.length === fresh.length) {
                 // Same length: overwrite in place so a playing source hot-swaps without a restart
                 voice.buffer.copyToChannel(fresh.getChannelData(0), 0);
@@ -1851,7 +2003,7 @@ export class SynthEngine {
             } else {
                 voice.buffer = fresh;
             }
-            this._syncVoiceFromTrack(voice, track);
+            this._syncVoiceFromTrack(voice, track, globalConfig);
         });
         this._refreshVoiceGains();
         this.waveformVersion++;
@@ -2032,15 +2184,16 @@ export class SynthEngine {
         const fMode = (config ? config.filtType : 'lowpass');
 
         const isDensityMapped = (config ? config.mapDensity : false);
-        const dDepth = isDensityMapped ? (config ? config.denseDepth : 75) / 100 : 0;
-        const dGridBase = (config ? config.denseGrid : 8);
-        const dGateRatio = (config ? config.denseGate : 50) / 100;
-        const dThresh = isDensityMapped ? (config ? config.denseThresh : 20) / 100 : 0;
+        const finiteOr = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+        const dDepth = isDensityMapped ? finiteOr(config ? config.denseDepth : undefined, 75) / 100 : 0;
+        const dGridBase = finiteOr(config ? config.denseGrid : undefined, 8);
+        const dGateRatio = finiteOr(config ? config.denseGate : undefined, 50) / 100;
+        const dThresh = isDensityMapped ? finiteOr(config ? config.denseThresh : undefined, 20) / 100 : 0;
 
         const isInvertMapped = (config ? config.sculptInvert : false);
         const isSlewMapped = (config ? config.sculptSlew : false);
-        const targetSlewAttack = (config ? config.slewAttack : 100);
-        const targetSlewDecay = (config ? config.slewDecay : 500);
+        const targetSlewAttack = finiteOr(config ? config.slewAttack : undefined, 100);
+        const targetSlewDecay = finiteOr(config ? config.slewDecay : undefined, 500);
 
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
@@ -2155,6 +2308,50 @@ export class SynthEngine {
             }
             return lastSlewEnv;
         }
+
+        // === [ RAW BYPASS PATH (Master Rack Bypassed) ] ====================================
+        // When `isBypassed` is true, render stock/custom targets via the shared pure L3 renderer
+        // (no processFreq slew, no offline biquad filters, no mono-bass HP, no M/S matrix).
+        // Applies unity center stereo pan so each channel peaks at 0.25 (mono buffer peak).
+        // RAW mode ALWAYS uses C0 conductorScale (ignoring Track Pitch module scale overrides).
+        if (config && config.isBypassed) {
+            const samples = st.customSamples || getStockSamples(st.currentDataType);
+            if (samples && samples.length > 0) {
+                const archetype = st.customArchetype || defaultArchetypeForId(st.currentDataType);
+                const periodMs = st.customPeriodMs || defaultPeriodMsForId(st.currentDataType);
+                // Compute RAW tonicFreq strictly from C0 conductorScale (ignoring track pitch module scale)
+                const activeScale = config.conductorScale || config.scale || 'cMajor';
+                const rawTonicFreq = tonicFreqForScale(activeScale);
+                const monoRaw = renderRawLoopBuffer({
+                    samples,
+                    archetype,
+                    periodMs,
+                    tonicFreq: rawTonicFreq,
+                    octMultiplier: 1, // no pitch register in RAW mode
+                    loopSeconds: audioDataSize / 44100,
+                    sampleRate: 44100
+                });
+                // Unity center stereo pan: cos(π/4) = sin(π/4) = √2/2, comp = √2 so each channel peaks at 0.25
+                const panLawComp = Math.sqrt(2);
+                const halfSqrt2 = 1 / Math.sqrt(2);
+                for (let i = 0; i < audioDataSize; i++) {
+                    const mono = monoRaw[i] || 0;
+                    const val = mono * halfSqrt2 * panLawComp;
+                    audioData[i] = val;
+                    // Write to stereo buffers if allocated (full generateTrackBuffer flow)
+                    if (st.audioDataL && st.audioDataR) {
+                        st.audioDataL[i] = val;
+                        st.audioDataR[i] = val;
+                    }
+                }
+                // Telemetry trace: copy the normalized source samples for visualizer parity
+                for (let i = 0; i < audioDataSize && i < samples.length; i++) {
+                    telemetryData[i] = samples[Math.floor((i / audioDataSize) * samples.length)];
+                }
+                return; // skip all DSP below
+            }
+        }
+        // === [ END RAW BYPASS ] =============================================================
         
         if (st.currentDataType === 'sdo-quiet') {
             let walk = 0; 
@@ -2796,12 +2993,31 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (st.currentDataType.startsWith('custom_') && st.customSamples && st.customSamples.length > 0) {
+        else if ((st.currentDataType.startsWith('custom_') || getStockSamples(st.currentDataType)) && st.customSamples && st.customSamples.length > 0) {
             // Custom ingest: normalized [0,1] samples are stretched across the whole metric loop.
             const samples = st.customSamples;
             const last = samples.length - 1;
             let phase = 0;
+            // Pulsars tile their single-rotation profile at the native period; all others stretch over the phrase.
+            const repeat = getRepeatInfo(st.currentDataType, config && config.repeatMode);
+            let tileCycles = repeat.repeatMode === 'native-period'
+                ? tileCycleCount(audioDataSize / 44100, repeat.periodSec)
+                : 1;
+            // Playback archetype (when set): pulse-train tiles the 1,024-point table every periodMs across the loop;
+            // event-sweep stretches once; wavetable loops the table as a single-cycle oscillator.
+            const archetype = st.customArchetype || null;
+            const isWavetable = archetype === ARCHETYPES.WAVETABLE;
+            if (archetype) {
+                const forcedStretch = config && config.repeatMode === 'phrase-stretch';
+                tileCycles = (archetype === ARCHETYPES.PULSE && !forcedStretch)
+                    ? tileCycleCount(audioDataSize / 44100, clampPeriodMs(st.customPeriodMs) / 1000)
+                    : 1;
+            }
+            const wavetable = isWavetable ? toWavetable(samples) : null;
+            st.repeatMode = repeat.repeatMode;
+            st.tileCycles = tileCycles;
             const sFreq = {val: 40 * octMultiplier}, sVel = {val: 0};
+            let wtPhase = 0;
             // Neutral audition gain whenever no dynamics module is shaping the sine (B == C parity)
             customNeutralGain = !isVelMapped && !isDensityMapped && !isFiltMapped;
             customLevelCal = true;
@@ -2827,7 +3043,9 @@ export class SynthEngine {
                 dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
 
                 // Linear read across the sample vector: i in [0, audioDataSize-1] -> [0, last]
-                const pos = audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0;
+                const pos = tileCycles > 1
+                    ? (((i * tileCycles) / audioDataSize) % 1) * last
+                    : (audioDataSize > 1 ? (i / (audioDataSize - 1)) * last : 0);
                 const i0 = Math.floor(pos);
                 const i1 = Math.min(last, i0 + 1);
                 const raw = samples[i0] + (samples[i1] - samples[i0]) * (pos - i0);
@@ -2843,7 +3061,18 @@ export class SynthEngine {
                 const freq = baseFreq * octMultiplier * Math.pow(2, (s - 0.5) * bendFactor * 2);
                 phase += (processFreq(freq, sFreq) / 44100) * Math.PI * 2;
 
-                if (customNeutralGain) {
+                if (isWavetable) {
+                    // Single-cycle oscillator: the played note frequency (tonic x register) steps through the 1,024-point table.
+                    wtPhase += (processFreq(tonicFreq * octMultiplier, sFreq) / 44100) * Math.PI * 2;
+                    const wave = readWavetable(wavetable, wtPhase);
+                    if (customNeutralGain) {
+                        audioData[i] = wave;
+                    } else {
+                        const env = processVelocity(s, sVel);
+                        const gate = processDensity(i, env);
+                        audioData[i] = applySVF(wave, getCutoffHz(env)) * gate;
+                    }
+                } else if (customNeutralGain) {
                     // Scratchpad-parity continuous wave: pure sine, no dynamics shaping
                     audioData[i] = Math.sin(phase);
                 } else {
@@ -2994,9 +3223,9 @@ export class SynthEngine {
         // WYSIWYG 5-band EQ (post-Reverb, pre tail-wrap): same curve for live playback and WAV export
         this._applyPCMEq(st.audioDataL, st.audioDataR, st.audioDataSize, config);
 
-        // Dynamics compressor (live dynComp sits post-EQ): 4:1, 10 ms attack / 100 ms release
-        if (config && config.dynComp) {
-            applyDynCompPCM(st.audioDataL, st.audioDataR, st.audioDataSize);
+        // Dynamics compressor (live dynComp sits post-EQ): dual-topology (expander/compressor) with full C2 params
+        if (config && config.dynComp && config.dynCompParams) {
+            applyDynCompPCM(st.audioDataL, st.audioDataR, st.audioDataSize, config.dynCompParams);
         }
 
         // Phrase Tail Wrapping for Seamless Loop
@@ -3048,8 +3277,10 @@ export class SynthEngine {
         const targetPanOffset = isPanMapped ? ((config ? config.panOffset : 0) / 100) : 0;
         const mode = config ? config.panMode : 'data';
 
-        const targetWidthRatio = (config ? config.stereoWidth : 100) / 100;
-        const targetCrossoverHz = config ? config.monoBass : 140;
+        const rawStereoWidth = Number(config ? config.stereoWidth : NaN);
+        const targetWidthRatio = (Number.isFinite(rawStereoWidth) ? rawStereoWidth : 100) / 100;
+        const rawMonoBass = Number(config ? config.monoBass : NaN);
+        const targetCrossoverHz = Number.isFinite(rawMonoBass) ? Math.max(0, rawMonoBass) : 140;
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
         for (let i = 0; i < st.audioDataSize; i++) {
@@ -3208,6 +3439,10 @@ export class SynthEngine {
                 const src = this.audioCtx.createBufferSource();
                 src.buffer = voice.buffer;
                 src.loop = true;
+                if (this._lastGlobalConfig?.rackBypassed === true) {
+                    if (src.playbackRate) src.playbackRate.value = 1.0;
+                    if (src.detune) src.detune.value = 0;
+                }
                 src.connect(voice.inputNode);
                 const bufDur = voice.buffer.duration || phrase;
                 src.start(t0, offset % bufDur);
@@ -3292,6 +3527,10 @@ export class SynthEngine {
             const sourceNode = this.audioCtx.createBufferSource();
             sourceNode.buffer = voice.buffer;
             sourceNode.loop = true;
+            if (this._lastGlobalConfig?.rackBypassed === true) {
+                if (sourceNode.playbackRate) sourceNode.playbackRate.value = 1.0;
+                if (sourceNode.detune) sourceNode.detune.value = 0;
+            }
             sourceNode.connect(voice.inputNode);
             const seek = this._pendingSeekSec || 0;
             sourceNode.start(startTime, voice.buffer.duration ? seek % voice.buffer.duration : 0);

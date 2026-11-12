@@ -43,13 +43,14 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
           }
         }}
         style={{
-          height: '56px',
-          minHeight: '56px',
+          height: '46px',
+          minHeight: '46px',
+          maxHeight: '46px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '6px 10px',
+          padding: '3px 10px',
           borderRadius: '6px',
           borderColor: `${activeColor}35`,
           borderLeftWidth: '3px',
@@ -236,7 +237,7 @@ export function MappingDeck() {
     >
       {/* 1. MAPPING ENGINE */}
       <div className="cyber-panel col-inspector section-box">
-        <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 items-center pt-2 pb-3 mb-2 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[68px]">
+        <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 items-center pt-1 pb-1.5 mb-1 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[56px]">
           <div className="flex flex-col items-start gap-1.5 pl-3">
             <h2>Rule The Cosmos</h2>
             <button

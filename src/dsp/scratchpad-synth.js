@@ -8,7 +8,8 @@
  * way to guarantee zero coupling.)
  */
 
-import { conditionedValueToHz } from './conditioning.js';
+import { conditionedValueToHz, toWavetable, readWavetable } from './conditioning.js';
+import { renderRawLoopBuffer } from './raw-renderer.js';
 
 export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
@@ -80,8 +81,11 @@ function sampleCurve(data, t) {
 }
 
 /** Renders one loop of preview audio from normalised [0, 1] data. Pure; returns Float32Array. */
-export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = null, loopSeconds = LOOP_SECONDS) {
+export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = null, loopSeconds = LOOP_SECONDS, cycles = 1) {
   const len = Math.floor(loopSeconds * sampleRate);
+  const reps = Number(cycles) > 1 ? Number(cycles) : 1;
+  // cycles > 1 tiles the data (native-period pulse train); 1 stretches it across the loop (identical to before).
+  const readAt = (i) => sampleCurve(data, reps > 1 ? ((i * reps) / len) % 1 : i / len);
   const out = new Float32Array(len);
   if (!data || data.length < 2) return out;
 
@@ -92,7 +96,7 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = 
     const decay = Math.floor(0.045 * sampleRate);
     for (let c = 0; c < clicks; c++) {
       const start = c * spacing;
-      const v = sampleCurve(data, c / clicks);
+      const v = sampleCurve(data, reps > 1 ? ((c / clicks) * reps) % 1 : c / clicks);
       const freq = conditionedValueToHz(v, recipe, tonicFreq);
       const amp = 0.35 + 0.65 * v;
       for (let k = 0; k < decay && start + k < len; k++) {
@@ -106,7 +110,7 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = 
     const weights = [1, 0.5, 0.25];
     const phases = [0, 0, 0];
     for (let i = 0; i < len; i++) {
-      const v = sampleCurve(data, i / len);
+      const v = readAt(i);
       const f0 = conditionedValueToHz(v, recipe, tonicFreq);
       let s = 0;
       for (let h = 0; h < ratios.length; h++) {
@@ -120,7 +124,7 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = 
     // Pure Sub-Sine: single oscillator, 40 .. 160 Hz.
     let phase = 0;
     for (let i = 0; i < len; i++) {
-      const v = sampleCurve(data, i / len);
+      const v = readAt(i);
       const f = conditionedValueToHz(v, recipe, tonicFreq);
       phase += (TWO_PI * f) / sampleRate;
       phase %= TWO_PI;
@@ -138,6 +142,28 @@ export function renderPreviewLoop(data, timbre, sampleRate, recipe, tonicFreq = 
 
   // Normalise to the shared preview buffer peak (0.25) so timbres audition at comparable loudness
   // and match the track neutral buffer level (see PEAK_GAIN for the destination chain).
+  let peak = 0;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
+  if (peak > 0) for (let i = 0; i < len; i++) out[i] = (out[i] / peak) * PREVIEW_BUFFER_PEAK;
+  return out;
+}
+
+/** Renders one loop of a single-cycle wavetable oscillator (1,024-pt table) at the given note frequency. Pure. */
+export function renderWavetableLoop(data, sampleRate, loopSeconds = LOOP_SECONDS, freq = 110) {
+  const len = Math.floor(loopSeconds * sampleRate);
+  const out = new Float32Array(len);
+  if (!data || data.length < 2) return out;
+  const table = toWavetable(data);
+  const f = Number(freq) > 0 ? Number(freq) : 110;
+  // Round to a whole number of cycles so the loop seam is phase-continuous.
+  const cycles = Math.max(1, Math.round(f * loopSeconds));
+  for (let i = 0; i < len; i++) out[i] = readWavetable(table, ((i * cycles) / len) * TWO_PI);
+  const edge = Math.min(Math.floor(EDGE_FADE_SECONDS * sampleRate), len >> 1);
+  for (let i = 0; i < edge; i++) {
+    const g = Math.sin(0.5 * Math.PI * (i / edge));
+    out[i] *= g;
+    out[len - 1 - i] *= g;
+  }
   let peak = 0;
   for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
   if (peak > 0) for (let i = 0; i < len; i++) out[i] = (out[i] / peak) * PREVIEW_BUFFER_PEAK;
@@ -172,7 +198,8 @@ export class ScratchpadSynthPlayer {
     if (!this.audioCtx) {
       const Ctx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
       if (!Ctx) return false;
-      this.audioCtx = new Ctx();
+      // Create AudioContext with 44100 Hz sample rate (matching main SynthEngine for acoustic parity)
+      this.audioCtx = new Ctx({ sampleRate: 44100 });
       this.previewGainNode = this.audioCtx.createGain();
       // Static bus gain; the audible envelope lives on each per-source gain node.
       this.previewGainNode.gain.value = 1;
@@ -200,7 +227,26 @@ export class ScratchpadSynthPlayer {
     const ctx = this.audioCtx;
     const requested = Number(opts.loopSeconds);
     this.loopSeconds = requested > 0 ? requested : LOOP_SECONDS;
-    const samples = renderPreviewLoop(float32Array, timbre, ctx.sampleRate, opts.recipe, opts.tonicFreq, this.loopSeconds);
+
+    let samples;
+    if (opts.auditionMode === 'A') {
+      // RAW path: delegate to shared pure L3 renderer (no timbre harmonics, no Ingest DSP)
+      samples = renderRawLoopBuffer({
+        samples: float32Array,
+        archetype: opts.archetype || 'event-sweep',
+        periodMs: opts.periodMs || 89.3,
+        tonicFreq: opts.tonicFreq,
+        octMultiplier: 1,
+        loopSeconds: this.loopSeconds,
+        sampleRate: ctx.sampleRate
+      });
+    } else {
+      // MASTERED path: legacy preview loop with timbre harmonics + Ingest DSP
+      samples = opts.archetype === 'wavetable'
+        ? renderWavetableLoop(float32Array, ctx.sampleRate, this.loopSeconds, opts.tonicFreq)
+        : renderPreviewLoop(float32Array, timbre, ctx.sampleRate, opts.recipe, opts.tonicFreq, this.loopSeconds, opts.cycles);
+    }
+
     const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
 

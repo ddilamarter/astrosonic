@@ -527,9 +527,9 @@ describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, wave
     const { container } = render(<VisualizerDeck synth={null} />);
     const panel = container.querySelector('[data-slot="c2-visualizer"]');
     // The panel should have h-[175px] class which is ~117px effective canvas height (after header/controls)
-    expect(panel.className).toContain('h-[175px]');
+    expect(panel.className).toContain('h-[160px]');
     // Verify it's less than the old 150px baseline
-    expect(175).toBeLessThanOrEqual(150 * 1.2); // flexible tolerance
+    expect(160).toBeLessThanOrEqual(150 * 1.2); // flexible tolerance
   });
 });
 
@@ -838,20 +838,18 @@ describe('Lab render-state contracts', () => {
     expect(container.firstChild).not.toBeNull();
   });
 
-  it('ObservatoryModal catalog mode exposes catalog-view and launch-ingest slots', () => {
+  it('ObservatoryModal catalog mode exposes catalog-view slot (no launch-ingest button in header)', () => {
     const { container } = render(<ObservatoryModal onClose={() => {}} />);
     expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(1);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest).length).toBe(1);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest)[0].tagName.toLowerCase()).toBe('button');
+    // The stray launch-ingest button was removed from the header per cleanup requirements
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest).length).toBe(0);
   });
 
-  it('ObservatoryModal ingest mode exposes ingest-view and breadcrumb-back slots', () => {
+  it('ObservatoryModal no longer nests the Ingest Lab (pure read-only Vault)', () => {
     const { container } = render(<ObservatoryModal onClose={() => {}} initialMode="ingest" />);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.ingestView).length).toBe(1);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack).length).toBe(1);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack)[0].tagName.toLowerCase()).toBe('button');
-    // Catalog slots should not be present in ingest mode
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(0);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.ingestView).length).toBe(0);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack).length).toBe(0);
+    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(1);
   });
 
   it('toggleFloatingLab keeps multiple labs open independently with monotonic z-index', () => {
@@ -1194,7 +1192,7 @@ describe('Blueprint contract: Phase 3 PCM live-strip parity (delay clamp, gate, 
 
   it('bypassed parity stages are identity pass-through (rack bypass forces them off)', () => {
     const synth = new SynthEngine();
-    const track = { id: 'b', mappingModules: { sculpt: { enabled: true, bite: 1 }, density: { enabled: true, kineticGate: true }, dynamics: { enabled: true } } };
+    const track = { id: 'b', mappingModules: { sculpt: { enabled: true, bite: 1 }, density: { enabled: true, kineticGate: true }, velocity: { enabled: true } } };
     const on = synth._buildTrackConfig(track, {});
     expect(on.sculptBite).toBe(1);
     expect(on.kineticGate).toBe(true);
@@ -1234,13 +1232,15 @@ describe('Blueprint contract: Phase 3 PCM live-strip parity (delay clamp, gate, 
 
   it('dynComp: 4:1 reduction above threshold, transparent below', () => {
     const n = 44100;
+    // Use compressor mode with depth=0 (threshold at -12 dBFS) for backward compatibility
+    const params = { mode: 'compressor', depth: 0, floor: 0, drive: 0, smooth: 10 };
     const loud = new Float32Array(n).fill(1.0); // 0 dBFS, 12 dB over -12
-    applyDynCompPCM(loud, null, n);
+    applyDynCompPCM(loud, null, n, params);
     // steady state: 12 dB over -> 9 dB reduction (4:1) => ~0.355; envelope smoothing makes it settle
     expect(loud[n - 1]).toBeCloseTo(Math.pow(10, -9 / 20), 1);
     expect(loud[n - 1]).toBeLessThan(0.5);
     const quiet = new Float32Array(n).fill(0.1); // -20 dBFS
-    applyDynCompPCM(quiet, null, n);
+    applyDynCompPCM(quiet, null, n, params);
     expect(quiet[n - 1]).toBeCloseTo(0.1, 6);
   });
 });

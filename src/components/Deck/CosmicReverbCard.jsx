@@ -201,13 +201,14 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
           }
         }}
         style={{
-          height: '74px',
-          minHeight: '74px',
+          height: '46px',
+          minHeight: '46px',
+          maxHeight: '46px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '8px 12px',
+          padding: '3px 10px',
           borderRadius: '6px',
           borderColor: `${activeColor}35`,
           borderLeftWidth: '3px',
@@ -246,9 +247,9 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
             {mode === 'conv' ? 'CONV' : 'ALG'}
           </span>
           <span
-            className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default"
+            className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default py-0 px-1.5 leading-none text-[10px]"
             title="Post-insert aux send: sits after Pan at the end of the chain"
-            style={{ fontSize: '0.625rem', fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
+            style={{ fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
           >
             [ POST-FX ]
           </span>

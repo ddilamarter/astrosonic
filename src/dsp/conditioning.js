@@ -11,7 +11,7 @@
  * `sigma` is Gaussian smoothing standard deviation (0 = Off, higher = more smoothing).
  */
 
-import { scaleRootMidi } from './data-generators.js';
+import { scaleRootMidi } from '../constants/scaleConstants.js';
 
 export const DEFAULT_RECIPE = Object.freeze({
   detrend: false,
@@ -184,4 +184,38 @@ export function conditionedValueToHz(v, recipe, tonicFreq = null) {
     return base * Math.pow(2, (octave * 12 + best) / 12);
   }
   return f;
+}
+
+/**
+ * Single-cycle wavetable from a normalised curve: DC-removed (mean-centred) and peak-normalised to [-1, 1].
+ * Pure; returns a finite Float32Array (all zeros when the input is empty or flat).
+ */
+export function toWavetable(samples) {
+  const n = samples ? samples.length : 0;
+  const out = new Float32Array(n);
+  if (n < 1) return out;
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < n; i++) { if (Number.isFinite(samples[i])) { sum += samples[i]; count++; } }
+  const mean = count ? sum / count : 0;
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const v = Number.isFinite(samples[i]) ? samples[i] - mean : 0;
+    out[i] = v;
+    peak = Math.max(peak, Math.abs(v));
+  }
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] /= peak;
+  return out;
+}
+
+/** Linear, wrapping read of a single-cycle table at phase (radians). */
+export function readWavetable(table, phase) {
+  const n = table.length;
+  if (n < 1) return 0;
+  const TWO_PI = Math.PI * 2;
+  const t = ((phase % TWO_PI) + TWO_PI) % TWO_PI / TWO_PI;
+  const pos = t * n;
+  const i0 = Math.floor(pos) % n;
+  const i1 = (i0 + 1) % n;
+  return table[i0] + (table[i1] - table[i0]) * (pos - Math.floor(pos));
 }

@@ -1,6 +1,8 @@
 // Astrophysical provenance for each built-in dataset id (see DatasetLibrary STATIC_DATASET_GROUPS).
 // Descriptive metadata only: AstroSonic's generators render the signal; cite the primary source for measured values.
 
+import { loadStockDataset } from '../data/telemetryLoader.js';
+
 const p = (object, mission, instrument, archive, url) =>
   Object.freeze({ object, mission, instrument, archive, url });
 
@@ -229,6 +231,17 @@ const PROVENANCE_ALIASES = Object.freeze({ 'vela-pulsar': 'pulsar-vela' });
 export function getProvenanceForDataset(datasetId, customDatasets = []) {
   const key = PROVENANCE_ALIASES[datasetId] || datasetId;
   if (DATASET_PROVENANCE[key]) return DATASET_PROVENANCE[key];
+  const stock = loadStockDataset(datasetId);
+  if (stock) {
+    return {
+      target: stock.name,
+      facility: stock.provenance.observatory,
+      modality: stock.provenance.instrument,
+      coordinates: stock.provenance.observationDate,
+      context: stock.provenance.scienceBlurb,
+      sizzle: stock.provenance.scienceBlurb
+    };
+  }
   if (typeof datasetId === 'string' && datasetId.startsWith('custom_')) {
     const custom = (customDatasets || []).find((d) => d?.id === datasetId);
     if (custom) {
@@ -261,6 +274,16 @@ const UNKNOWN = Object.freeze({
  */
 export function getDatasetProvenance(id, customDatasets = []) {
   if (DATASET_PROVENANCE[id]) return DATASET_PROVENANCE[id];
+  const stock = loadStockDataset(id);
+  if (stock) {
+    return Object.freeze({
+      object: stock.name,
+      mission: stock.provenance.observatory,
+      instrument: stock.provenance.instrument,
+      archive: stock.provenance.observationDate,
+      url: stock.provenance.archiveUrl
+    });
+  }
   const custom = (customDatasets || []).find((d) => d?.id === id);
   if (custom) {
     return Object.freeze({

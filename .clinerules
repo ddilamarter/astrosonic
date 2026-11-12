@@ -17,3 +17,18 @@
 - **No Dangerous Deletions:** NEVER run recursive deletion commands (`rm -rf`, `rmdir /s`) on any directory other than `node_modules/.vite` or `dist/`.
 - **No Unapproved Packages:** NEVER install new npm packages (`npm i`, `npm install`, `npx`) without first stating the exact package name, reason, and waiting for explicit user confirmation.
 - **Bug Loop Hard-Stop:** If a terminal command errors out twice in a row, do not attempt a third permutation. Stop immediately, summarize the exact failure in one sentence, and wait for operator guidance.
+
+## 4. EOSS LAYER 3 SIGNAL FLOW & AUDIO CDV
+- **Signal Topology Lockdown:** All changes to `src/dsp/synth-engine.js`, channel strip routing, bypass relays, or gain nodes MUST preserve the canonical topology documented in `docs/SIGNAL_FLOW.md` and pass `npx vitest run src/test/signalFlowContract.test.js`.
+- **Dry/Wet Relay Invariant:** RAW mode requires `dryGainNode.gain = 1.0, wetGainNode.gain = 0.0`. MASTERED mode requires `dryGainNode.gain = 0.0, wetGainNode.gain = 1.0`. NEVER set both gains to 0 (silent) or both to 1 (phase-doubled).
+- **C0 Conductor Immutability:** Toggling `rackBypassed` (RAW) or Amalgamation presets NEVER alters `bpm`, `totalBars`, or `scale`. The C0 Conductor (global timeline) is architectural bedrock that never bypasses.
+- **Acoustic Parity Obligation:** When implementing new DSP or testing RAW mode, render the same dataset in RAW (Track 1) and Ingest Lab Raw Audition and verify RMS equality (< 0.05 dB) and frequency match (< 1 ms period difference).
+
+## 5. DATASET ACCESS RULES
+- **Query dataset schemas via `src/data/telemetryLoader.js` rather than attempting to read `telemetryRegistry.json` directly to avoid token bloat from large numeric payloads.**
+
+## 6. MANDATORY SUB-C EOSS & TOKEN HYGIENE GATE
+- **Token Hygiene:** Never read files over 300 lines (`src/dsp/synth-engine.js`, `src/test/blueprintContract.test.jsx`) in full. Locate the target with `grep -n`, then read only a `±30` line slice.
+- **Verification Gate:** Before completing ANY task that touches DSP, the store, or UI/CSS, run `npm run test:eoss`. For UI, layout, or audio-flow changes, also run `npm run test:e2e`. Fix every failure before reporting completion.
+- **Test Harness Scope:** New EOSS tests belong in `src/test/eoss/` and must reuse `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`. Keep each file under 150 lines.
+- **Playwright Scope:** E2E specs live in `e2e/`. The Playwright config auto-starts the dev server on port 5173 (`reuseExistingServer: true`). Never start it manually.

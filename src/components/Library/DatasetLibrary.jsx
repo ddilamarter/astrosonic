@@ -1,66 +1,19 @@
 ﻿import React from 'react';
+import { STOCK_TARGETS_BY_CATEGORY, loadStockDataset } from '../../data/telemetryLoader.js';
 import { useAppStore } from '../../store/useAppStore.js';
 import { combineDatasetGroups, useDatasetCatalog } from '../../constants/datasetCatalog.js';
 import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 
 // Immutable built-in catalog. Always combine with customDatasets via combineDatasetGroups().
-export const STATIC_DATASET_GROUPS = [
-  {
-    category: 'Solar Dynamics (SDO)',
-    items: [
-      { id: 'sdo-quiet', title: 'Quiet Sun Convection', desc: '14 days of magnetic bubbling. Evolving ambient pads.' },
-      { id: 'sdo-flare', title: 'X-Class Flare (2017)', desc: 'Extreme x-ray flux. Aggressive transient modulations.' },
-      { id: 'sdo-cme', title: 'CME Shockwave', desc: 'Coronal mass ejection. Supersonic plasma rumble.' },
-      { id: 'solar-parker', title: 'Parker: Alfvénic Switchback', desc: 'Magnetic S-kink stepped pitch jumps.' }
-    ]
-  },
-  {
-    category: 'Pulsars & Magnetars',
-    items: [
-      { id: 'pulsar-vela', title: 'Vela Pulsar (PSR B0833-45)', desc: '11 bursts/sec. Precise cosmic techno metronome.' },
-      { id: 'pulsar-crab', title: 'Crab Pulsar', desc: '30 rotations/sec. Machine-gun transient roll.' },
-      { id: 'magnetar-sgr', title: 'SGR 1806-20 Starquake', desc: 'Ringing quasi-periodic crust oscillations (QPO).' },
-      { id: 'pulsar-grs1915', title: 'GRS 1915+105: Heartbeat', desc: 'Microquasar accretion double pulse.' }
-    ]
-  },
-  {
-    category: 'Gravitational Waves (LIGO)',
-    items: [
-      { id: 'ligo-chirp', title: 'LIGO GW150914', desc: 'Black hole merger. Classic upward sweeping chirp.' },
-      { id: 'ligo-neutron', title: 'LIGO GW170817', desc: 'Neutron star collision. Dense, high-frequency riser.' },
-      { id: 'ligo-gw190412', title: 'GW190412: Asymmetric Binary', desc: 'Chirp with 3:2 musical fifth harmonic.' },
-      { id: 'ligo-gw190521', title: 'GW190521: Sub-Bass Impact', desc: '142 M☉ intermediate-mass BH thump.' }
-    ]
-  },
-  {
-    category: 'Exoplanet Photometry',
-    items: [
-      { id: 'exo-trappist', title: 'TRAPPIST-1b Transit', desc: 'Wide U-shaped light dip. Ideal for rhythmic ducking.' },
-      { id: 'exo-kepler', title: 'Kepler-22b Transit', desc: 'Habitable zone transit with steep V-cut & noise.' },
-      { id: 'exo-wasp', title: 'WASP-12b Hot Jupiter', desc: 'Tidally distorted egg planet with phase-curve curve.' },
-      { id: 'exo-hd189733b', title: 'HD 189733 b: Silicate Storms', desc: 'Scorched wind Doppler & glass rain.' }
-    ]
-  },
-  {
-    category: 'Primordial & Interstellar',
-    items: [
-      { id: 'cmb-planck', title: 'Planck CMB Anisotropy', desc: 'Early universe acoustic peaks. Ethereal primordial hum.' },
-      { id: 'voyager-plasma', title: 'Voyager 1 Heliopause', desc: 'Interstellar plasma density whistling glissando.' },
-      { id: 'plasma-juno', title: 'Juno: Jovian Auroral Chorus', desc: 'Whistler-mode ascending sci-fi chirps.' },
-      { id: 'plasma-cassini', title: 'Cassini: Saturn Ring Rain', desc: 'Micron dust impacts & vinyl crackle.' }
-    ]
-  },
-  {
-    category: 'Deep Cosmic Transients',
-    items: [
-      { id: 'smbh-perseus', title: 'Perseus Cluster SMBH', desc: 'Acoustic pressure ripples. Infrasonic sub-bass drone.' },
-      { id: 'frb-repeater', title: 'FRB 121102 (Repeater)', desc: 'Fast Radio Burst with chromatic dispersion sweep.' },
-      { id: 'quasar-3c273', title: '3C 273 Quasar Disk', desc: 'Relativistic accretion disk optical reverberation flicker.' },
-      { id: 'transient-kic', title: 'Kepler: Red Giant p-Modes', desc: 'Acoustic stellar standing wave chime.' }
-    ]
-  }
-];
+export const STATIC_DATASET_GROUPS = STOCK_TARGETS_BY_CATEGORY.map((cat) => ({
+  category: cat.label,
+  items: cat.targets.map((t) => ({
+    id: t.id,
+    title: t.name,
+    desc: (loadStockDataset(t.id)?.provenance.observatory || '')
+  }))
+}));
 
 // Live catalog (static + 'Custom Ingests'), kept in sync in place with the store so legacy
 // consumers that map DATASET_GROUPS at render time (the Track Manager dataset popover) see
@@ -114,7 +67,7 @@ export function DatasetLibrary() {
       </div>
 
       <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-[var(--border)]">
-        <LabLauncher className="w-full" icon="telescope" labId="OBSERVATORY" label="Observatory Lab" tone="cyan" />
+        <LabLauncher className="w-full" icon="telescope" labId="OBSERVATORY" label="Observatory..." tone="cyan" />
         <LabLauncher className="w-full" icon="flask" labId="INGEST" label="Ingest Lab" tone="emerald" />
       </div>
     </div>

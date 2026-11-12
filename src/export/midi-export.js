@@ -1,4 +1,4 @@
-import { scaleRootMidi, scalePitchClasses } from '../dsp/data-generators.js';
+import { scaleRootMidi, scalePitchClasses } from '../constants/scaleConstants.js';
 
 function toVLQ(n) {
     const bytes = [];

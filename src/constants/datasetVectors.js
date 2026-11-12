@@ -1,5 +1,6 @@
 // Canonical registry of per-dataset telemetry vectors and factory modulation presets.
 // Keyed by track `dataType`. UI-first prototype: consumed by ModulationLabView only (no DSP wiring).
+import { loadStockDataset } from '../data/telemetryLoader.js';
 
 export const DATASET_VECTORS = {
   'pulsar-vela': {
@@ -77,6 +78,13 @@ export const DATASET_VECTORS = {
   },
 };
 
+// Registry stock target category -> vector registry entry (other categories use the generic fallback below).
+const CATEGORY_VECTOR_IDS = {
+  'pulsars-magnetars': 'pulsar-vela',
+  'gravitational-waves': 'gw-binary',
+  'exoplanet-transits': 'exo-kepler',
+};
+
 // Catalog dataset ids that share a registry entry (the LIGO catalog ids resolve to 'gw-binary').
 const DATASET_ALIASES = {
   'ligo-chirp': 'gw-binary',
@@ -89,7 +97,8 @@ const DATASET_ALIASES = {
 export function getDatasetVectorConfig(dataType) {
   return (
     DATASET_VECTORS[dataType] ||
-    DATASET_VECTORS[DATASET_ALIASES[dataType]] || {
+    DATASET_VECTORS[DATASET_ALIASES[dataType]] ||
+    DATASET_VECTORS[CATEGORY_VECTOR_IDS[loadStockDataset(dataType)?.category]] || {
       displayName: 'Celestial Telemetry',
       vectors: [{ id: 'primary-flux', label: 'Normalized Telemetry Stream', scopeType: 'dip' }],
       defaultMatrix: DATASET_VECTORS['pulsar-vela'].defaultMatrix,

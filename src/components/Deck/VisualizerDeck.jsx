@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, computeScrubSnap } from '../../store/useAppStore.js';
-import { nerdBlurbs } from '../../dsp/data-generators.js';
+import { nerdBlurbs } from '../../data/telemetryLoader.js';
 import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import { SpectralVisualizer } from '../../ui/spectral-visualizer.js';
 
@@ -42,6 +42,7 @@ export function VisualizerDeck({ synth }) {
 
   const bpm = useAppStore((s) => s.bpm);
   const totalBars = useAppStore((s) => s.totalBars);
+  const rackBypassed = useAppStore((s) => s.rackBypassed);
 
   // Find dataset title (static catalog, then inducted custom datasets, then legacy default)
   const customDatasets = useAppStore((s) => s.customDatasets);
@@ -110,6 +111,13 @@ export function VisualizerDeck({ synth }) {
     }
   }, [accentColor]);
 
+  // Immediate visualizer refresh when rackBypassed toggles (RAW strips CV overlays, invalidates peak cache)
+  useEffect(() => {
+    if (visualizerRef.current) {
+      visualizerRef.current._peakBuffer = null; // Force peak rebuild
+    }
+  }, [rackBypassed]);
+
   // --- Silent transport jog (Phrase Waveform only): drag to scrub, snap to beat grid on release ---
   const scrubRef = useRef({ active: false, snap: null });
 
@@ -153,7 +161,7 @@ export function VisualizerDeck({ synth }) {
   };
 
   return (
-    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[175px] overflow-hidden">
+    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[160px] overflow-hidden">
       <div className="deck-top-row">
         <div className="deck-title-group">
           <div className="visualizer-label">
@@ -246,38 +254,40 @@ export function VisualizerDeck({ synth }) {
             </button>
           ))}
         </div>
-        <div
-          data-slot="c2-vis-source"
-          role="group"
-          aria-label="Visualizer Source"
-          style={{ display: 'inline-flex', gap: '2px', fontFamily: 'monospace' }}
-        >
-          {[
-            { id: 'track', label: 'TRACK' },
-            { id: 'master', label: 'MASTER' }
-          ].map((o) => (
-            <button
-              key={o.id}
-              data-vis-source={o.id}
-              aria-pressed={visualizerSource === o.id}
-              onClick={() => setVisualizerSource(o.id)}
-              title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
-              style={{
-                background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
-                border: '1px solid var(--border)',
-                padding: '2px 8px',
-                borderRadius: '4px',
-                fontSize: '0.75rem',
-                fontFamily: 'monospace',
-                fontWeight: visualizerSource === o.id ? 900 : 600,
-                letterSpacing: '0.08em',
-                cursor: 'pointer'
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
+        <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+          <div
+            data-slot="c2-vis-source"
+            role="group"
+            aria-label="Visualizer Source"
+            style={{ display: 'inline-flex', gap: '2px', fontFamily: 'monospace' }}
+          >
+            {[
+              { id: 'track', label: 'TRACK' },
+              { id: 'master', label: 'MASTER' }
+            ].map((o) => (
+              <button
+                key={o.id}
+                data-vis-source={o.id}
+                aria-pressed={visualizerSource === o.id}
+                onClick={() => setVisualizerSource(o.id)}
+                title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
+                style={{
+                  background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
+                  color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
+                  border: '1px solid var(--border)',
+                  padding: '2px 8px',
+                  borderRadius: '4px',
+                  fontSize: '0.75rem',
+                  fontFamily: 'monospace',
+                  fontWeight: visualizerSource === o.id ? 900 : 600,
+                  letterSpacing: '0.08em',
+                  cursor: 'pointer'
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

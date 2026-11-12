@@ -6,6 +6,7 @@ import React from 'react';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import { IngestLabView } from '../components/Modal/IngestLabView.jsx';
+import { sanitizeDataset } from '../dsp/dataset-intake.js';
 
 // Minimal in-memory IndexedDB stub (fake-indexeddb is not a project dependency).
 function createFakeIndexedDB() {
@@ -265,11 +266,11 @@ describe('Shared DatasetPickerPopover extraction contract', () => {
     expect(trackManagerCode).toContain('Common/DatasetPickerPopover');
   });
 
-  it('IngestLabView uses the shared DatasetPickerPopover', async () => {
+  it('IngestLabView no longer hosts a stock picker (moved to ObservatoryModal)', async () => {
     const fs = await import('fs');
     const ingestLabCode = fs.readFileSync('./src/components/Modal/IngestLabView.jsx', 'utf-8');
-    expect(ingestLabCode).toContain('DatasetPickerPopover');
-    expect(ingestLabCode).toContain('Common/DatasetPickerPopover');
+    expect(ingestLabCode).not.toContain('DatasetPickerPopover');
+    expect(ingestLabCode).not.toContain('ingest-mode-b-dataset-picker');
   });
 });
 
@@ -338,21 +339,11 @@ describe('IngestLabView Phase 2 Deep Conditioning contract (Mode B)', () => {
   beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
   afterAll(() => { vi.unstubAllGlobals(); });
 
-  it('renders the inline dataset picker with data-slot="ingest-mode-b-dataset-picker"', () => {
+  it('stock dataset picker and stock metadata live in ObservatoryModal, not the Sanitizer', () => {
     const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
-    const picker = container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]');
-    expect(picker, 'missing Mode B dataset picker').not.toBeNull();
-    const select = picker.querySelector('select');
-    expect(select, 'missing select inside picker').not.toBeNull();
-    expect(select.classList.contains('tactile-select')).toBe(true);
-  });
-
-  it('dataset picker includes stock dataset optgroups from STATIC_DATASET_GROUPS', () => {
-    const { container } = render(<IngestLabView payload={{ mode: 'dsp_tuning' }} />);
-    const picker = container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]');
-    const optgroups = picker.querySelectorAll('optgroup');
-    // At minimum: the 6 stock groups (SDO, Pulsars, LIGO, Exoplanet, Primordial, Deep Cosmic)
-    expect(optgroups.length).toBeGreaterThanOrEqual(6);
+    expect(container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]')).toBeNull();
+    expect(container.querySelector('[data-slot="ingest-mode-b-metadata"]')).toBeNull();
+    expect(container.querySelector('[data-slot="ingest-stock-popover-trigger"]')).toBeNull();
   });
 
   it('renders A/B audition buttons with correct data-slots', async () => {
@@ -396,12 +387,11 @@ describe('IngestLabView Phase 2 Deep Conditioning contract (Mode B)', () => {
     await loadFileIntoIngest(modeBResult.container, MULTI_COL_CSV);
     // Slots visible in Mode B
     expect(modeBResult.container.querySelector('[data-slot="ingest-deck-mode-toggle"]')).not.toBeNull();
-    expect(modeBResult.container.querySelector('[data-slot="ingest-mode-b-dataset-picker"]')).not.toBeNull();
     expect(modeBResult.container.querySelector('[data-slot="ingest-ab-raw-btn"]')).not.toBeNull();
     expect(modeBResult.container.querySelector('[data-slot="ingest-ab-mastered-btn"]')).not.toBeNull();
     expect(modeBResult.container.querySelector('[data-slot="ingest-induct-mastered-btn"]')).not.toBeNull();
 
-    // Popover slots (rendered via DatasetPickerPopover which portals to document.body)
+    // Popover slots (DatasetPickerPopover is still used by TrackManager)
     const fs = await import('fs');
     const code = fs.readFileSync('./src/components/Common/DatasetPickerPopover.jsx', 'utf-8');
     expect(code).toContain('popover-new-dataset-btn');
@@ -416,5 +406,93 @@ describe('IngestLabView Phase 2 Deep Conditioning contract (Mode B)', () => {
     // Idle state: should show play symbols
     expect(abRaw.textContent).toContain('A: Raw');
     expect(abMastered.textContent).toContain('B: Mastered');
+  });
+});
+
+describe('Mode A playback archetypes + sanitizer', () => {
+  beforeAll(() => { vi.stubGlobal('indexedDB', createFakeIndexedDB()); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('renders the 3 archetype options in Mode A, defaulting to event-sweep', async () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    const sel = container.querySelector('[data-slot="ingest-archetype-selector"]');
+    expect(sel).not.toBeNull();
+    const opts = [...sel.querySelectorAll('[data-archetype]')].map((b) => b.getAttribute('data-archetype'));
+    expect(opts).toEqual(['event-sweep', 'pulse-train', 'wavetable']);
+    expect(sel.querySelector('[data-archetype="event-sweep"]').getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('[data-slot="ingest-pulse-period-input"]')).toBeNull();
+  });
+
+  it('Mode A renders the archetype tooltip; Mode B renders no archetype/period controls and no stock metadata', async () => {
+    const a = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await loadFileIntoIngest(a.container, MULTI_COL_CSV);
+    const header = a.container.querySelector('[data-slot="ingest-archetype-header"]');
+    expect(header).not.toBeNull();
+    expect(header.querySelector('.tooltip-hint')).not.toBeNull();
+    a.unmount();
+
+    const b = render(<IngestLabView payload={{ mode: 'dsp_tuning', sourceDatasetId: 'psr-vela' }} />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(b.container.querySelector('[data-slot="ingest-archetype-selector"]')).toBeNull();
+    expect(b.container.querySelector('[data-archetype]')).toBeNull();
+    expect(b.container.querySelector('[data-slot="ingest-pulse-period-input"]')).toBeNull();
+    expect(b.container.querySelector('[data-slot="ingest-mode-b-metadata"]')).toBeNull();
+  });
+
+  it('Observatory bridge: ingestDraft hydrates the Sanitizer with name, archetype and period, then clears', async () => {
+    const { useAppStore } = await import('../store/useAppStore.js');
+    const { loadStockDataset } = await import('../data/telemetryLoader.js');
+    const ds = loadStockDataset('psr-vela');
+    const { container } = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await act(async () => {
+      useAppStore.getState().sendToSanitizer({
+        id: ds.id, name: ds.name, points: ds.datapoints, domainUnit: ds.metrics.domainUnit,
+        archetype: 'pulse-train', periodMs: 89.3
+      });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(container.querySelector('[data-archetype="pulse-train"]').getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('[data-slot="ingest.dataset-name"]').value).toBe(`${ds.name} (Sanitizer Test)`);
+    expect(Number(container.querySelector('[data-slot="ingest-pulse-period-input"]').value)).toBe(89.3);
+    expect(useAppStore.getState().ingestDraft).toBeNull();
+    expect(useAppStore.getState().floatingLabs.INGEST.open).toBe(true);
+  });
+
+  it('pulse-train reveals the period input (default 89.3 ms)', async () => {
+    const { container } = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    await act(async () => { fireEvent.click(container.querySelector('[data-archetype="pulse-train"]')); });
+    const input = container.querySelector('[data-slot="ingest-pulse-period-input"]');
+    expect(input).not.toBeNull();
+    expect(Number(input.value)).toBe(89.3);
+  });
+
+  it('sanitizeDataset yields exactly 1,024 finite values without NaN', () => {
+    const dirty = ['time', 'flux', 'abc', null, undefined, NaN, Infinity, '3.5', 4, 10, '', 7, 1];
+    const uni = sanitizeDataset(dirty, { polarity: 'unipolar' });
+    expect(uni.length).toBe(1024);
+    expect([...uni].every(Number.isFinite)).toBe(true);
+    expect(Math.min(...uni)).toBeCloseTo(0, 6);
+    expect(Math.max(...uni)).toBeLessThanOrEqual(1);
+    const bi = sanitizeDataset([5, 6, 7, 6, 5, 4, 3, 4], { polarity: 'bipolar' });
+    expect(bi.length).toBe(1024);
+    expect(Math.max(...bi.map(Math.abs))).toBeLessThanOrEqual(1);
+    expect(sanitizeDataset([], {}).length).toBe(1024);
+  });
+
+  it('custom upload sanitizes to 1,024 points and pulse-train attaches periodMs on induction', async () => {
+    const { useAppStore } = await import('../store/useAppStore.js');
+    const { container } = render(<IngestLabView payload={{ mode: 'raw_intake' }} />);
+    await loadFileIntoIngest(container, MULTI_COL_CSV);
+    await act(async () => { fireEvent.click(container.querySelector('[data-archetype="pulse-train"]')); });
+    const input = container.querySelector('[data-slot="ingest-pulse-period-input"]');
+    await act(async () => { fireEvent.change(input, { target: { value: '120.5' } }); });
+    await act(async () => { fireEvent.click(container.querySelector('[data-slot="ingest-induct-raw-btn"]')); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    const entries = useAppStore.getState().customDatasets.filter((d) => d.archetype === 'pulse-train');
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries[entries.length - 1].periodMs).toBeCloseTo(120.5, 6);
+    expect(entries[entries.length - 1].points).toBe(1024);
   });
 });

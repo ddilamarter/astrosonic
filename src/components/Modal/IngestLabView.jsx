@@ -1,12 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { saveCustomDataset, getCustomDataset } from '../../store/customDatasetDb.js';
-import { parseDatasetBuffer, createCustomDatasetId, extractColumn, cleanData } from '../../dsp/dataset-intake.js';
-import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
-import { applyConditioning } from '../../dsp/conditioning.js';
+import { parseDatasetBuffer, createCustomDatasetId, extractColumn, cleanData, sanitizeDataset } from '../../dsp/dataset-intake.js';
+import { ScratchpadSynth, loopSecondsForBars, PEAK_GAIN } from '../../dsp/scratchpad-synth.js';
+import { applyConditioning, tonicFreqForScale } from '../../dsp/conditioning.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { DatasetPickerPopover } from '../Common/DatasetPickerPopover.jsx';
-import { DATASET_GROUPS, STATIC_DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
+import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
+import {
+  loadStockDataset as loadRegistryDataset, getRepeatInfo, tileCycleCount,
+  ARCHETYPES, DEFAULT_PULSE_PERIOD_MS, PULSE_PERIOD_MIN_MS, PULSE_PERIOD_MAX_MS,
+  clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId
+} from '../../data/telemetryLoader.js';
+
+const ARCHETYPE_OPTIONS = [
+  { id: ARCHETYPES.SWEEP, label: 'Event Sweep (Single-Shot)' },
+  { id: ARCHETYPES.PULSE, label: 'Rotational Pulse Train' },
+  { id: ARCHETYPES.WAVETABLE, label: 'Pitched Wavetable' }
+];
+
+const ARCHETYPE_TOOLTIP = [
+  'Event Sweep (Single-Shot): Stretches data across the 4-bar loop (chirps, flares, transits).',
+  'Rotational Pulse Train: Continuous repetition at the period in ms (pulsars, rotators).',
+  'Pitched Wavetable: Continuous single-cycle oscillator tracking musical pitch (spectra, melodic curves).'
+].join(' \u2022 ');
+
+// Track fader default (80 / 0.8) expressed as the Lab audition volume: fader x master 0.8 x monitor pad 0.2 / PEAK_GAIN.
+// RAW parity: 0.25 (buffer peak) * 0.8 (fader) * 0.8 (master) * 0.2 (pad) = 0.032 end-to-end
+// Lab audition at 0.5 slider = 0.25 * PEAK_GAIN * 0.5 => PEAK_GAIN = 0.032 / (0.25 * 0.5) = 0.256 (existing)
+// For 1:1 parity, rawParityVolume must match: (0.8 * 0.8 * 0.2) / PEAK_GAIN = 0.128 / 0.256 = 0.5
+const TRACK_PARITY_FADER = 0.8;
+const rawParityVolume = () => (TRACK_PARITY_FADER * 0.8 * 0.2) / PEAK_GAIN;
 
 const SMOOTHING_OPTIONS = [
   { value: 1, label: 'Off' },
@@ -40,6 +63,13 @@ const NOISE_THRESHOLD = 0.05;
 function samplesToCsv(samples) {
   const lines = ['value'];
   for (let i = 0; i < samples.length; i++) lines.push(samples[i].toString());
+  return new TextEncoder().encode(lines.join('\n')).buffer;
+}
+
+/** Registry datapoints -> two-column CSV (index,value) so they flow through the normal intake pipeline. */
+function registryPointsToCsv(points, domainUnit) {
+  const lines = [`index,${String(domainUnit || 'value').replace(/[^A-Za-z0-9]+/g, '_')}`];
+  for (let i = 0; i < points.length; i++) lines.push(`${i},${points[i]}`);
   return new TextEncoder().encode(lines.join('\n')).buffer;
 }
 
@@ -131,28 +161,16 @@ const STOCK_DATASETS = [
   { id: 'pulsar-burst', label: 'Pulsar Burst Train', fileName: 'vela_pulsar_burst.csv', build: buildPulsarBurstBuffer }
 ];
 
-// Map DATASET_GROUPS ids to stock dataset builders for Ingest Lab
-const DATASET_ID_TO_STOCK = {
-  'exo-kepler': STOCK_DATASETS[0],
-  'exo-trappist': STOCK_DATASETS[0],
-  'exo-wasp': STOCK_DATASETS[0],
-  'exo-hd189733b': STOCK_DATASETS[0],
-  'ligo-chirp': STOCK_DATASETS[1],
-  'ligo-neutron': STOCK_DATASETS[1],
-  'ligo-gw190412': STOCK_DATASETS[1],
-  'ligo-gw190521': STOCK_DATASETS[1],
-  'sdo-flare': STOCK_DATASETS[2],
-  'sdo-quiet': STOCK_DATASETS[2],
-  'sdo-cme': STOCK_DATASETS[2],
-  'solar-parker': STOCK_DATASETS[2],
-  'pulsar-vela': STOCK_DATASETS[3],
-  'pulsar-crab': STOCK_DATASETS[3],
-  'magnetar-sgr': STOCK_DATASETS[3],
-  'pulsar-grs1915': STOCK_DATASETS[3],
-};
-
+// Stock targets come from the canonical telemetryRegistry (1,024 points + provenance); legacy ids resolve via alias map.
 const getStockDatasetForId = (datasetId) => {
-  return DATASET_ID_TO_STOCK[datasetId] || STOCK_DATASETS[0]; // fallback to Kepler
+  const ds = loadRegistryDataset(datasetId);
+  if (!ds) return STOCK_DATASETS[0]; // unknown id: fall back to the Kepler demo builder
+  return {
+    id: ds.id,
+    label: ds.name,
+    fileName: `${ds.id}.csv`,
+    build: () => registryPointsToCsv(ds.datapoints, ds.metrics.domainUnit)
+  };
 };
 
 const getDatasetTitleForId = (datasetId) => {
@@ -240,17 +258,15 @@ export function IngestLabView({ onInducted, payload = {} }) {
   const [volume, setVolume] = useState(() => Math.round(ScratchpadSynth.currentVolume * 100)); // audition volume 0..100 (default 50% / -6 dB; synced with the singleton on remount)
   const [selectedColumnIndex, setSelectedColumnIndex] = useState(-1);
   const [datasetName, setDatasetName] = useState('');
-  const [stockPopoverOpen, setStockPopoverOpen] = useState(false);
-  const [stockPopoverPosition, setStockPopoverPosition] = useState({ top: 0, left: 0 });
   const [deckMode, setDeckMode] = useState(payload?.mode || 'raw_intake');
   const [rawAuditioning, setRawAuditioning] = useState(false);
   const [modeBSourceId, setModeBSourceId] = useState(payload?.sourceDatasetId || null);
+  const [archetype, setArchetype] = useState(ARCHETYPES.SWEEP); // custom uploads default to single-shot sweep
+  const [periodMs, setPeriodMs] = useState(DEFAULT_PULSE_PERIOD_MS);
 
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
   const parsedRef = useRef(null);
-  const stockPopoverRef = useRef(null);
-  const stockTriggerRef = useRef(null);
 
   // Sync deckMode if payload.mode updates while the lab is open
   useEffect(() => {
@@ -275,6 +291,11 @@ export function IngestLabView({ onInducted, payload = {} }) {
         loadBuffer(`${sourceTitle.replace(/\s+/g, '_')}_tuned.csv`, samplesToCsv(rec.samples));
         setTitle(`${sourceTitle} (Tuned)`);
         setModeBSourceId(sourceId);
+        // Harmonize pitch recipe with stored dataset metadata
+        if (rec?.metadata?.recipe) {
+          setRegister(rec.metadata.recipe.register || 'mid');
+          setQuantize(rec.metadata.recipe.quantize || 'continuous');
+        }
       }).catch(() => { /* vault unavailable: keep current state */ });
     } else {
       loadStockDataset(sourceId, sourceTitle);
@@ -315,7 +336,9 @@ export function IngestLabView({ onInducted, payload = {} }) {
   const result = processed?.result || null;
   const diag = processed?.diag || null;
   // rawPoints is cached from intake; conditioning re-runs only on recipe changes (no file re-parse).
-  const rawPoints = result?.points || null;
+  const parsedPoints = result?.points || null;
+  // Universal sanitizer: finite-only, DC-aligned, resampled to exactly 1,024 points, normalised to [0, 1].
+  const rawPoints = useMemo(() => (parsedPoints ? sanitizeDataset(parsedPoints, { polarity: 'unipolar' }) : null), [parsedPoints]);
   const conditionedPoints = useMemo(
     () => (rawPoints ? applyConditioning(rawPoints, { detrend, smoothing, contrast, sigma, deltaMode }) : null),
     [rawPoints, detrend, smoothing, contrast, sigma, deltaMode]
@@ -328,6 +351,22 @@ export function IngestLabView({ onInducted, payload = {} }) {
     () => ({ detrend, smoothing, contrast, sigma, deltaMode, register, quantize }),
     [detrend, smoothing, contrast, sigma, deltaMode, register, quantize]
   );
+  // Main Deck parity: same loop length, Conductor tonic and (for pulsars) native-period tiling as the track render.
+  const transportBpm = useAppStore((s) => s.bpm);
+  const transportBars = useAppStore((s) => s.totalBars);
+  const transportScale = useAppStore((s) => s.scale);
+  const transportOpts = useMemo(() => {
+    const loopSeconds = loopSecondsForBars(transportBars, transportBpm);
+    const tonicFreq = tonicFreqForScale(transportScale);
+    if (deckMode === 'raw_intake') {
+      // Mode A: the selected archetype + period drive the audition (pulse-train tiles every periodMs).
+      const cycles = archetype === ARCHETYPES.PULSE ? tileCycleCount(loopSeconds, clampPeriodMs(periodMs) / 1000) : 1;
+      return { loopSeconds, tonicFreq, cycles, archetype, periodMs: clampPeriodMs(periodMs) };
+    }
+    const repeat = getRepeatInfo(modeBSourceId);
+    const cycles = repeat.repeatMode === 'native-period' ? tileCycleCount(loopSeconds, repeat.periodSec) : 1;
+    return { loopSeconds, tonicFreq, cycles, archetype: defaultArchetypeForId(modeBSourceId), periodMs: defaultPeriodMsForId(modeBSourceId) };
+  }, [transportBpm, transportBars, transportScale, modeBSourceId, deckMode, archetype, periodMs]);
   const outlierRatio = diag && diag.originalCount > 0 ? diag.outlierCount / diag.originalCount : 0;
   const highNoise = outlierRatio > NOISE_THRESHOLD;
 
@@ -351,6 +390,8 @@ export function IngestLabView({ onInducted, payload = {} }) {
 
   const handleFile = useCallback(async (file) => {
     if (!file) return;
+    setArchetype(ARCHETYPES.SWEEP);
+    setPeriodMs(DEFAULT_PULSE_PERIOD_MS);
     try {
       loadBuffer(file.name, await file.arrayBuffer());
     } catch (err) {
@@ -362,16 +403,48 @@ export function IngestLabView({ onInducted, payload = {} }) {
     loadBuffer('kepler_demo_transit.csv', buildDemoKeplerBuffer());
   }, [loadBuffer]);
 
-  const loadStockDataset = useCallback((datasetId, datasetTitle) => {
+  const loadStockDataset = useCallback(async (datasetId, datasetTitle) => {
     const preset = getStockDatasetForId(datasetId);
     loadBuffer(preset.fileName, preset.build());
     // Auto-populate dataset name with the sanitized title
     const sanitizedName = datasetTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
     setDatasetName(sanitizedName);
     setTitle(datasetTitle);
-    setStockPopoverOpen(false);
     setModeBSourceId(datasetId);
+    // Stock defaults: pulsars -> pulse-train (native period), everything else -> event-sweep.
+    setArchetype(defaultArchetypeForId(datasetId));
+    setPeriodMs(defaultPeriodMsForId(datasetId));
+    
+    // Harmonize pitch recipe: load the stored recipe from the dataset if it exists
+    const isCustom = typeof datasetId === 'string' && datasetId.startsWith('custom_');
+    if (isCustom) {
+      try {
+        const rec = await getCustomDataset(datasetId);
+        if (rec?.metadata?.recipe) {
+          setRegister(rec.metadata.recipe.register || 'mid');
+          setQuantize(rec.metadata.recipe.quantize || 'continuous');
+        }
+      } catch {
+        // Vault unavailable: keep default 'mid' / 'continuous'
+      }
+    }
   }, [loadBuffer]);
+
+  // Observatory bridge: a stock target cloned via [ Test in Sanitizer ] arrives as `ingestDraft`.
+  const ingestDraft = useAppStore((s) => s.ingestDraft);
+  const clearIngestDraft = useAppStore((s) => s.clearIngestDraft);
+  useEffect(() => {
+    if (!ingestDraft || !ingestDraft.points || ingestDraft.points.length < 2) return;
+    setDeckMode('raw_intake');
+    setModeBSourceId(null);
+    loadBuffer(`${ingestDraft.id || 'stock'}.csv`, registryPointsToCsv(ingestDraft.points, ingestDraft.domainUnit));
+    const draftName = ingestDraft.name || ingestDraft.id || 'Stock Clone';
+    setDatasetName(draftName);
+    setTitle(draftName);
+    setArchetype(ingestDraft.archetype || ARCHETYPES.SWEEP);
+    setPeriodMs(ingestDraft.periodMs || DEFAULT_PULSE_PERIOD_MS);
+    clearIngestDraft();
+  }, [ingestDraft, loadBuffer, clearIngestDraft]);
 
   // Surface parse errors from the memoised pipeline.
   useEffect(() => {
@@ -381,9 +454,15 @@ export function IngestLabView({ onInducted, payload = {} }) {
 
   // Live re-audition when the data or timbre changes while playing.
   useEffect(() => {
-    if (auditioning && auditionPoints) ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode });
+    if (auditioning && auditionPoints) ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode, ...transportOpts });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auditionPoints, timbre, recipe, auditionMode]);
+  }, [auditionPoints, timbre, recipe, auditionMode, transportOpts]);
+
+  // Live re-audition of the Raw button when the archetype / period changes while it is playing.
+  useEffect(() => {
+    if (rawAuditioning && rawPoints) ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A', ...transportOpts });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transportOpts]);
 
   // Never leave preview audio behind.
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
@@ -469,7 +548,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
     if (auditioning) {
       stopAudition();
     } else {
-      ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode });
+      ScratchpadSynth.playPreview(auditionPoints, { timbre, recipe, auditionMode, ...transportOpts });
       setAuditioning(true);
     }
   };
@@ -486,6 +565,8 @@ export function IngestLabView({ onInducted, payload = {} }) {
         format: result.detectedFormat,
         dateAdded: new Date().toISOString(),
         recipe: { detrend, smoothing, contrast, sigma, deltaMode, register, quantize },
+        archetype,
+        periodMs: clampPeriodMs(periodMs),
         ...(sizzle.trim() ? { sizzle: sizzle.trim() } : {}),
         ...(facility.trim() ? { facility: facility.trim() } : {})
       };
@@ -517,7 +598,11 @@ export function IngestLabView({ onInducted, payload = {} }) {
       ScratchpadSynth.stopPreview();
       setRawAuditioning(false);
     } else {
-      ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A' });
+      // Gain parity with Track 1 at its default 90 fader; loop length follows transport (bars x BPM).
+      const parityVol = rawParityVolume();
+      ScratchpadSynth.setPreviewVolume(parityVol);
+      setVolume(Math.round(parityVol * 100));
+      ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A', ...transportOpts });
       setRawAuditioning(true);
     }
   };
@@ -535,6 +620,8 @@ export function IngestLabView({ onInducted, payload = {} }) {
         format: result.detectedFormat,
         dateAdded: new Date().toISOString(),
         recipe: { detrend: false, smoothing: 1, contrast: 1, sigma: 0, deltaMode: false, register: 'mid', quantize: 'continuous' },
+        archetype,
+        periodMs: clampPeriodMs(periodMs),
         ...(facility.trim() ? { facility: facility.trim() } : {})
       };
       await saveCustomDataset(id, metadata, rawPoints);
@@ -594,34 +681,6 @@ export function IngestLabView({ onInducted, payload = {} }) {
               onChange={(e) => { handleFile(e.target.files && e.target.files[0]); e.target.value = ''; }}
             />
           </div>
-          <div className="relative mt-2 inline-block">
-            <button
-              ref={stockTriggerRef}
-              type="button"
-              className="text-sm font-mono px-2 py-1 rounded"
-              style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (stockTriggerRef.current) {
-                  const rect = stockTriggerRef.current.getBoundingClientRect();
-                  setStockPopoverPosition({ top: rect.bottom + 4, left: rect.left });
-                }
-                setStockPopoverOpen((prev) => !prev);
-              }}
-              data-slot="ingest-stock-popover-trigger"
-            > {'\u26a1'} Load Stock Dataset {'\u25be'} ]
-            </button>
-          </div>
-          <DatasetPickerPopover
-            isOpen={stockPopoverOpen}
-            onClose={() => setStockPopoverOpen(false)}
-            onSelectDataset={(datasetId) => {
-              const stockTitle = getDatasetTitleForId(datasetId);
-              loadStockDataset(datasetId, stockTitle);
-            }}
-            title="LOAD STOCK DATASET // INGEST LAB"
-            position={stockPopoverPosition}
-          />
           {error && (
             <div className="mt-2 text-sm font-mono" style={{ color: '#ffb74d' }}>{'\u26a0'} {error}</div>
           )}
@@ -666,6 +725,60 @@ export function IngestLabView({ onInducted, payload = {} }) {
             )}
           </section>
         )}
+
+        {/* 3b. PLAYBACK ARCHETYPE */}
+        <section className="ingest-machined-panel p-3 space-y-2" data-slot="ingest-archetype-panel">
+          <div className="text-xs font-mono font-bold uppercase flex items-center gap-1" style={labelStyle} data-slot="ingest-archetype-header">
+            Playback Archetype <Tooltip tip={ARCHETYPE_TOOLTIP} />
+          </div>
+          <div
+            role="radiogroup"
+            data-slot="ingest-archetype-selector"
+            className="flex flex-wrap gap-2"
+          >
+            {ARCHETYPE_OPTIONS.map((opt) => {
+              const active = archetype === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-archetype={opt.id}
+                  className="text-xs font-mono font-bold px-2 py-1 rounded transition-colors"
+                  style={{
+                    border: '1px solid var(--accent)',
+                    color: active ? 'var(--panel-bg)' : 'var(--accent)',
+                    background: active ? 'var(--accent)' : 'transparent'
+                  }}
+                  onClick={() => setArchetype(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          {archetype === ARCHETYPES.PULSE && (
+            <label className="flex items-center gap-2 text-sm font-mono">
+              <span style={labelStyle}>Rotational Period (ms)</span>
+              <input
+                type="number"
+                data-slot="ingest-pulse-period-input"
+                className="w-28 px-2 py-1 rounded text-sm font-mono"
+                style={inputStyle}
+                min={PULSE_PERIOD_MIN_MS}
+                max={PULSE_PERIOD_MAX_MS}
+                step="0.1"
+                value={periodMs}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPeriodMs(raw === '' ? '' : Number(raw));
+                }}
+                onBlur={() => setPeriodMs(clampPeriodMs(periodMs))}
+              />
+            </label>
+          )}
+        </section>
 
         {/* 4. ACTION ROW */}
         <section className="ingest-machined-panel p-3 space-y-2">
@@ -756,54 +869,6 @@ export function IngestLabView({ onInducted, payload = {} }) {
         [ &#9652; SWITCH TO RAW INTAKE ]
       </button>
 
-      {/* MODE B: INLINE DATASET PICKER (Phase 2) */}
-      <div data-slot="ingest-mode-b-dataset-picker" className="flex items-center gap-2 px-1">
-        <span className="text-xs font-mono shrink-0" style={labelStyle}>Dataset Picker:</span>
-        <select
-          className="tactile-select flex-1 px-2 py-1 rounded text-xs font-mono"
-          value={modeBSourceId || ''}
-          onChange={(e) => {
-            const id = e.target.value;
-            if (!id) return;
-            const isCustomDs = typeof id === 'string' && id.startsWith('custom_');
-            const dsTitle = isCustomDs
-              ? (customDatasets.find((d) => d.id === id)?.title || id)
-              : getDatasetTitleForId(id);
-            if (isCustomDs) {
-              getCustomDataset(id).then((rec) => {
-                if (!rec || !rec.samples || rec.samples.length < 2) return;
-                loadBuffer(`${dsTitle.replace(/\s+/g, '_')}_raw.csv`, samplesToCsv(rec.samples));
-                setTitle(`${dsTitle} (Tuned)`);
-                setModeBSourceId(id);
-              }).catch(() => {});
-            } else {
-              loadStockDataset(id, dsTitle);
-              setTitle(`${dsTitle} (Tuned)`);
-            }
-          }}
-        >
-          <option value="" disabled style={{ background: 'var(--panel-bg)' }}>Select dataset...</option>
-          {customDatasets.length > 0 && (
-            <optgroup label="User Datasets">
-              {customDatasets.map((d) => (
-                <option key={d.id} value={d.id} style={{ background: 'var(--panel-bg)' }}>
-                  {d.title || d.id}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {STATIC_DATASET_GROUPS.map((group, gi) => (
-            <optgroup key={gi} label={group.category}>
-              {group.items.map((item) => (
-                <option key={item.id} value={item.id} style={{ background: 'var(--panel-bg)' }}>
-                  {item.title}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </div>
-
       {/* STAGE 1: DROPZONE */}
       <section className="ingest-machined-panel p-3 space-y-3">
         <StageHeader n="1" title="Dropzone" />
@@ -834,35 +899,6 @@ export function IngestLabView({ onInducted, payload = {} }) {
             onChange={(e) => { handleFile(e.target.files && e.target.files[0]); e.target.value = ''; }}
           />
         </div>
-        <div className="relative mt-2 inline-block">
-          <button
-            ref={stockTriggerRef}
-            type="button"
-            className="text-sm font-mono px-2 py-1 rounded"
-            style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (stockTriggerRef.current) {
-                const rect = stockTriggerRef.current.getBoundingClientRect();
-                setStockPopoverPosition({ top: rect.bottom + 4, left: rect.left });
-              }
-              setStockPopoverOpen((prev) => !prev);
-            }}
-            data-slot="ingest-stock-popover-trigger"
-          >
-            [ {'\u26a1'} Load Stock Dataset {'\u25be'} ]
-          </button>
-        </div>
-        <DatasetPickerPopover
-          isOpen={stockPopoverOpen}
-          onClose={() => setStockPopoverOpen(false)}
-          title="LOAD STOCK DATASET // INGEST LAB"
-          onSelectDataset={(datasetId) => {
-            const title = getDatasetTitleForId(datasetId);
-            loadStockDataset(datasetId, title);
-          }}
-          position={stockPopoverPosition}
-        />
         {error && (
           <div className="mt-2 text-sm font-mono" style={{ color: '#ffb74d' }}>{'\u26a0'} {error}</div>
         )}
@@ -1108,7 +1144,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
                 setAuditioning(false);
               } else {
                 setAuditionMode('A');
-                ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A', timbre, recipe });
+                ScratchpadSynth.playPreview(rawPoints, { auditionMode: 'A', timbre, recipe, ...transportOpts });
                 setAuditioning(true);
               }
             }}
@@ -1132,7 +1168,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
                 setAuditioning(false);
               } else {
                 setAuditionMode('B');
-                ScratchpadSynth.playPreview(conditionedPoints, { auditionMode: 'B', timbre, recipe });
+                ScratchpadSynth.playPreview(conditionedPoints, { auditionMode: 'B', timbre, recipe, ...transportOpts });
                 setAuditioning(true);
               }
             }}

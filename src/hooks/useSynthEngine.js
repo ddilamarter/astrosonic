@@ -91,15 +91,24 @@ export function useSynthEngine() {
     });
   }, [trackReverb, rackBypassed]);
 
-  // 2c-bis. Global Rack Bypass: live pan offsets are zeroed (or restored from module state), then the
-  // full PCM regeneration below (rackBypassed is a trigger dependency) applies RAW / FX immediately.
+  // 2c-bis. Global Rack Bypass: immediate relay flip (dry/wet gains) + CV depth zeroing + pan restore.
+  // The full PCM regeneration below (rackBypassed is a trigger dependency) applies RAW / FX to buffers.
   useEffect(() => {
-    (useAppStore.getState().tracks || []).forEach((t) => {
+    const state = useAppStore.getState();
+    const tracks = state.tracks || [];
+    // 1. Immediate mixer + relay sync (flips dry/wet gains instantly without waiting for async buffer regen)
+    synth.syncMixer(tracks, getConfigSnapshot());
+    // 2. Refresh all live CV depths (zeroes attenuverters in RAW, restores in FX)
+    if (synth.setAmalgamationMasterBypass) {
+      synth.setAmalgamationMasterBypass(state.amalgamationEnabled !== false);
+    }
+    // 3. Restore pan offsets (zeroed in RAW, restored from module state in FX)
+    tracks.forEach((t) => {
       const pm = t.mappingModules?.pan;
       const restored = pm && pm.enabled !== false ? Number(pm.offset) || 0 : 0;
       synth.updateLiveParam(t.id, 'pan', 'offset', rackBypassed ? 0 : restored);
     });
-  }, [synth, rackBypassed]);
+  }, [synth, rackBypassed, getConfigSnapshot]);
 
   // 3. Synthesis Buffer Regeneration (Debounced via requestAnimationFrame)
   const triggerBufferUpdate = useCallback(() => {
@@ -198,6 +207,11 @@ export function useSynthEngine() {
         })
         .finally(() => {
           isUpdatingRef.current = false;
+          // Replay any queued rapid RAW toggles that arrived during render
+          if (pendingUpdateRef.current) {
+            pendingUpdateRef.current = false;
+            triggerBufferUpdateRef.current?.();
+          }
           if (!disposed && pendingRegen.size > 0 && frame === null) {
             frame = requestAnimationFrame(flushRegen);
           }

@@ -1,5 +1,5 @@
 import { SynthEngine } from './dsp/synth-engine.js';
-import { nerdBlurbs } from './dsp/data-generators.js';
+import { nerdBlurbs } from './data/telemetryLoader.js';
 import { updateEQTopology } from './dsp/eq-engine.js';
 import { SpectralVisualizer } from './ui/spectral-visualizer.js';
 import { ThemeManager } from './ui/theme-manager.js';

@@ -1,3 +1,5 @@
+import { isStockTargetId } from '../data/telemetryLoader.js';
+
 const SPEC_COL_WIDTH = 2;
 const SPEC_BINS = 128;
 
@@ -259,9 +261,12 @@ export class SpectralVisualizer {
   /**
    * Resolves the live CV buffer + effective depth (-1..1) of the active track, or null when
    * no CV source with an unmuted target is running (static peak layer is used instead).
+   * Returns null immediately when rackBypassed (RAW) to strip CV deformation overlays.
    */
   _getActiveCv() {
     const synth = this.synth;
+    // RAW mode: no CV deformation overlay
+    if (synth?._lastGlobalConfig?.rackBypassed === true) return null;
     const voice = synth?.trackVoices?.get?.(this.trackId);
     const activeMod = voice?.modNodes;
     const cvBySource = activeMod?.cvBySource;
@@ -334,10 +339,11 @@ export class SpectralVisualizer {
 
   /**
    * Re-renders the static peak lines into the offscreen layer only when
-   * (_peakVersion, _peakTrackId, w, h, accentColor) or the peak data changed.
+   * (_peakVersion, _peakTrackId, w, h, accentColor, rackBypassed) or the peak data changed.
    */
   _ensurePeakLayer(w, h) {
-    const key = `${this._peakVersion}|${this._peakTrackId}|${w}|${h}|${this.accentColor}|${this._peakStamp}`;
+    const rackBypassed = this.synth?._lastGlobalConfig?.rackBypassed === true;
+    const key = `${this._peakVersion}|${this._peakTrackId}|${w}|${h}|${this.accentColor}|${this._peakStamp}|${rackBypassed}`;
     if (this._peakLayer && this._peakLayerKey === key) return;
 
     if (!this._peakLayer) {
@@ -416,6 +422,23 @@ export class SpectralVisualizer {
       if (min > max) { min = 0; max = 0; }
       peaks[i * 2] = min;
       peaks[i * 2 + 1] = max;
+    }
+    // Registry / custom datasets render as a constant-amplitude sine (the data drives pitch), so raw PCM peaks
+    // look identical for every dataset. Scale each column by the track's normalized data profile instead.
+    const st = synth._renderStates && synth._renderStates.get(this.trackId);
+    const profile = st && st.telemetryData;
+    const dt = String((st && st.currentDataType) || '');
+    if (profile && profile.length > 1 && (dt.startsWith('custom_') || dt.startsWith('custom-') || isStockTargetId(dt))) {
+      const last = profile.length - 1;
+      for (let i = 0; i < w; i++) {
+        const lo = Math.floor((i / w) * profile.length);
+        const hi = Math.max(lo, Math.min(last, Math.floor(((i + 1) / w) * profile.length) - 1));
+        let env = 0;
+        for (let j = lo; j <= hi; j++) if (profile[j] > env) env = profile[j];
+        const g = 0.08 + 0.92 * Math.max(0, Math.min(1, env));
+        peaks[i * 2] *= g;
+        peaks[i * 2 + 1] *= g;
+      }
     }
     this._peakBuffer = data;
     this._peakStamp = (this._peakStamp || 0) + 1; // invalidates the offscreen peak layer

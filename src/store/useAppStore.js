@@ -3,11 +3,14 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
 import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
 import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
+import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 
 // Safe dataset for tracks whose custom_ vault record no longer exists
-const CUSTOM_FALLBACK_DATA_TYPE = 'pulsar-vela';
+const CUSTOM_FALLBACK_DATA_TYPE = 'psr-vela';
 const isCustomId = (id) => typeof id === 'string' && id.startsWith('custom_');
+// Stock targets carry their full 1,024-point datapoints + provenance in track state (null for custom / unknown ids).
+const stockTrackFields = (id) => (isStockTargetId(id) ? getStockTrackFields(id) : { datapoints: null, provenance: null });
 // Vault records keep provenance fields flat on their metadata; the store exposes them under `metadata`.
 const PROVENANCE_META_KEYS = ['sizzle', 'facility', 'target', 'modality', 'coordinates'];
 const pickProvenanceMeta = (m) => {
@@ -16,6 +19,13 @@ const pickProvenanceMeta = (m) => {
     if (typeof m?.[k] === 'string' && m[k].trim()) out[k] = m[k];
   });
   return out;
+};
+
+// Playback archetype fields ride on the dataset entry (top level) and are passed to the destination track.
+const pickArchetypeFields = (m) => {
+  const archetype = normalizeArchetype(m?.archetype, null);
+  if (!archetype) return {};
+  return { archetype, periodMs: clampPeriodMs(m?.periodMs) };
 };
 
 const DEFAULT_LAB_RECTS = {
@@ -66,14 +76,14 @@ export const TRACK_PALETTE_NAMES = [
 
 // Order in which new tracks are assigned datasets (first unused wins, then cycles)
 export const TRACK_DATASET_ORDER = [
-  'pulsar-vela',
-  'exo-kepler',
-  'magnetar-sgr',
-  'sdo-quiet',
-  'ligo-chirp',
-  'cmb-planck',
-  'frb-repeater',
-  'sdo-flare'
+  'psr-vela',
+  'exo-kepler186f',
+  'mag-sgr1806',
+  'sol-cycle24',
+  'gw-150914',
+  'cosmo-cmb',
+  'res-galilean',
+  'sol-halloween03'
 ];
 
 // --- METRIC BAR MATH (single source of truth for duration + buffer size) ---
@@ -139,18 +149,19 @@ export const INITIAL_BOOT_STATE = Object.freeze({
   eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
 });
 
-const createTrack = (id, toneIndex = 1, dataType = 'pulsar-vela') => ({
+const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = resolveDatasetId(rawDataType)) => ({
   id,
   name: `Track ${id}`,
   toneIndex,
   toneName: TRACK_PALETTE_NAMES[(toneIndex - 1) % TRACK_PALETTE.length],
   color: TRACK_PALETTE[(toneIndex - 1) % TRACK_PALETTE.length],
   dataType,
+  ...stockTrackFields(dataType),
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, mute: false, solo: false },
   mappingModules: {
-    pitch: { enabled: true, coarse: 0, fine: 0 },
-    velocity: { enabled: true, sensitivity: 80 },
+    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0 },
+    velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
     filter: { enabled: true, cutoff: 2500, resonance: 1.5 },
     overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
@@ -206,14 +217,15 @@ const readUserGlobalPresets = () => {
 
 // Build a full track list from a preset snapshot (merged over fresh createTrack defaults).
 const buildTracksFromSnapshot = (snapTracks) => snapTracks.map((t, i) => {
-  const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || i + 1, t?.dataType || CUSTOM_FALLBACK_DATA_TYPE);
+  const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || i + 1, resolveDatasetId(t?.dataType || CUSTOM_FALLBACK_DATA_TYPE));
   const mm = { ...base.mappingModules };
   Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
-  const dataType = t?.dataType || base.dataType;
+  const dataType = resolveDatasetId(t?.dataType || base.dataType);
   return {
     ...base,
     ...deepClone(t),
     dataType,
+    ...stockTrackFields(dataType),
     mixer: { ...base.mixer, ...(t?.mixer || {}) },
     mappingModules: mm,
     dataSculpting: { ...base.dataSculpting, ...(t?.dataSculpting || {}) },
@@ -331,7 +343,7 @@ export const useAppStore = create(persist((set, get) => ({
   masterVolume: FLAGSHIP_TRANSPORT.masterVolume ?? INITIAL_BOOT_STATE.masterVolume,
   visualizerSource: INITIAL_BOOT_STATE.visualizerSource,
   masterLimiterMode: normalizeLimiterMode(FLAGSHIP_PRESET?.masterBus?.masterLimiterMode ?? DEFAULT_LIMITER_MODE), // Event Horizon Ceiling: 'clean' | 'warm' | 'brickwall'
-  currentDataType: FLAGSHIP_PRESET?.tracks?.[0]?.dataType || 'pulsar-vela', // mirrors the selected track's dataType
+  currentDataType: resolveDatasetId(FLAGSHIP_PRESET?.tracks?.[0]?.dataType || 'psr-vela'), // mirrors the selected track's dataType
 
   // --- CUSTOM INGESTS (metadata only; Float32Array payloads live in IndexedDB 'AstroSonicVault') ---
   // Item shape: { id, title, desc, category: 'Custom Ingests', points, format, dateAdded }
@@ -349,12 +361,13 @@ export const useAppStore = create(persist((set, get) => ({
     glide: 0
   },
   velocity: {
-    enabled: true,
+    enabled: false,
     mode: 'expander',
-    depth: 100,
     floor: 0,
-    curve: 0,
-    smooth: 0
+    depth: 100,
+    drive: 0,
+    smooth: 10,
+    curve: 0
   },
   filter: {
     enabled: false,
@@ -422,6 +435,28 @@ export const useAppStore = create(persist((set, get) => ({
     MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
   },
   labZCounter: 50,
+  // Observatory -> Sanitizer bridge draft (volatile): { id, name, points, archetype, periodMs, domainUnit } | null
+  ingestDraft: null,
+  clearIngestDraft: () => set({ ingestDraft: null }),
+  sendToSanitizer: (draft) => set((s) => {
+    const z = s.labZCounter + 1;
+    const ing = s.floatingLabs.INGEST;
+    const obs = s.floatingLabs.OBSERVATORY;
+    // Append "(Sanitizer Test)" suffix to the name
+    const sanitizedDraft = {
+      ...draft,
+      name: draft.name ? `${draft.name} (Sanitizer Test)` : 'Sanitizer Test'
+    };
+    return {
+      ingestDraft: sanitizedDraft,
+      labZCounter: z,
+      floatingLabs: {
+        ...s.floatingLabs,
+        OBSERVATORY: { ...obs, open: false, isMaximized: false },
+        INGEST: { ...ing, open: true, zIndex: z, payload: { mode: 'raw_intake' } },
+      },
+    };
+  }),
   openFloatingLab: (type, payload = null) => set((s) => {
     const cur = s.floatingLabs[type];
     if (!cur) return {};
@@ -582,7 +617,8 @@ export const useAppStore = create(persist((set, get) => ({
       return {
         ...base,
         ...t,
-        dataType: guard(t?.dataType) || base.dataType,
+        dataType: resolveDatasetId(guard(t?.dataType) || base.dataType),
+        ...stockTrackFields(resolveDatasetId(guard(t?.dataType) || base.dataType)),
         mixer: { ...base.mixer, ...(t?.mixer || {}) },
         mappingModules: mm,
         dataSculpting: { ...base.dataSculpting, ...(t?.dataSculpting || {}) }
@@ -593,6 +629,7 @@ export const useAppStore = create(persist((set, get) => ({
     return {
       isPlaying: false,
       activeModal: null,
+      ingestDraft: null,
       rackBypassed: false,
       floatingLabs: Object.fromEntries(
         Object.entries(s.floatingLabs).map(([k, l]) => [k, { ...l, open: false, isMaximized: false }])
@@ -658,19 +695,28 @@ export const useAppStore = create(persist((set, get) => ({
   setScale: (scale) => set({ scale }),
   setMasterVolume: (masterVolume) => set({ masterVolume: Math.max(0, Math.min(100, Number(masterVolume) || 0)) }),
   setMasterLimiterMode: (mode) => set({ masterLimiterMode: normalizeLimiterMode(mode) }),
-  setDataType: (currentDataType) => set((s) => {
+  setDataType: (rawDataType) => set((s) => {
+    const currentDataType = resolveDatasetId(rawDataType);
     const customDataset = (s.customDatasets || []).find((d) => d.id === currentDataType);
     const trackName = customDataset?.name || customDataset?.title;
     return {
       currentDataType,
       tracks: s.tracks.map((t) =>
         t.id === s.selectedTrackId
-          ? { ...t, dataType: currentDataType, modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix, ...(trackName ? { name: trackName } : {}) }
+          ? { ...t, dataType: currentDataType, ...stockTrackFields(currentDataType), modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix, ...(trackName ? { name: trackName } : {}) }
           : t
       ),
     };
   }),
-  setTrackDataType: (trackId, dataType) => set((s) => {
+  setTrackDataType: (trackId, rawDataType) => set((s) => {
+    const dataType = resolveDatasetId(rawDataType);
+    // Custom datasets hand their { archetype, periodMs } to the destination track.
+    const customEntry = isCustomId(dataType) ? (s.customDatasets || []).find((d) => d.id === dataType) : null;
+    const archetypeFields = customEntry && customEntry.archetype
+      ? { archetype: customEntry.archetype, periodMs: customEntry.periodMs }
+      : isStockTargetId(dataType)
+        ? { archetype: defaultArchetypeForId(dataType), periodMs: defaultPeriodMsForId(dataType) }
+        : { archetype: undefined, periodMs: undefined };
     return {
       currentDataType: s.selectedTrackId === trackId ? dataType : s.currentDataType,
       tracks: s.tracks.map((t) =>
@@ -678,6 +724,8 @@ export const useAppStore = create(persist((set, get) => ({
           ? {
               ...t,
               dataType,
+              ...stockTrackFields(dataType),
+              ...archetypeFields,
               modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
               // Neutral zero-module default: custom datasets start with filter / velocity / density bypassed
               ...(isCustomId(dataType) ? { mappingModules: { ...t.mappingModules, filter: { ...t.mappingModules?.filter, enabled: false }, velocity: { ...t.mappingModules?.velocity, enabled: false }, density: { ...t.mappingModules?.density, enabled: false } } } : {})
@@ -703,7 +751,8 @@ export const useAppStore = create(persist((set, get) => ({
       points: Number(metadata.points) || 0,
       format: metadata.format || 'unknown',
       dateAdded: metadata.dateAdded || new Date().toISOString(),
-      metadata: pickProvenanceMeta(metadata)
+      metadata: pickProvenanceMeta(metadata),
+      ...pickArchetypeFields(metadata)
     };
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
     return {
@@ -722,7 +771,8 @@ export const useAppStore = create(persist((set, get) => ({
       points: Number(metadata.points) || 0,
       format: metadata.format || 'unknown',
       dateAdded: metadata.dateAdded || new Date().toISOString(),
-      metadata: pickProvenanceMeta(metadata)
+      metadata: pickProvenanceMeta(metadata),
+      ...pickArchetypeFields(metadata)
     };
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
     return {
@@ -744,7 +794,8 @@ export const useAppStore = create(persist((set, get) => ({
           points: Number(m.points) || 0,
           format: m.format || 'unknown',
           dateAdded: m.dateAdded || new Date().toISOString(),
-          metadata: pickProvenanceMeta(m)
+          metadata: pickProvenanceMeta(m),
+          ...pickArchetypeFields(m)
         }))
         .sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)));
       set({ customDatasets: entries });
@@ -894,7 +945,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, userGlobalPresets, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, ingestDraft, userGlobalPresets, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration
@@ -940,8 +991,28 @@ export const useAppStore = create(persist((set, get) => ({
     const guardType = (dt) => (isCustomId(dt) && !knownCustom.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);
     if (Array.isArray(merged.tracks)) {
       merged.tracks = merged.tracks.map((t) => (isCustomId(t?.dataType) ? { ...t, dataType: guardType(t.dataType) } : t));
+      // Aliasing guard: legacy stock ids (e.g. 'pulsar-vela') resolve to registry ids and re-hydrate datapoints + provenance.
+      // Stale archetype/period guard: stock targets refresh archetype/periodMs from telemetryRegistry.json
+      // so sessionStorage overrides never corrupt baked registry settings.
+      merged.tracks = merged.tracks.map((t) => {
+        const resolved = resolveDatasetId(t?.dataType);
+        if (isStockTargetId(resolved)) {
+          const fields = stockTrackFields(resolved);
+          const archetype = normalizeArchetype(fields.archetype, null);
+          const periodMs = clampPeriodMs(fields.periodMs);
+          // Override any stale session archetype/period with the authoritative registry values
+          return {
+            ...t,
+            dataType: resolved,
+            ...fields,
+            customArchetype: archetype || t.customArchetype, // fallback to session if registry has none
+            customPeriodMs: periodMs || t.customPeriodMs
+          };
+        }
+        return t;
+      });
     }
-    merged.currentDataType = guardType(merged.currentDataType);
+    merged.currentDataType = resolveDatasetId(guardType(merged.currentDataType));
     return merged;
   }
 }));

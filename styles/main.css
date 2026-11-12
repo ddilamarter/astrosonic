@@ -348,10 +348,10 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     min-width: 0;
     max-width: none; 
     width: 100%;
-    padding: 12px 12px; 
+    padding: 8px 12px; 
     display: flex; 
     flex-direction: column; 
-    gap: 16px; 
+    gap: 12px; 
     overflow: hidden; 
     box-sizing: border-box;
 }
@@ -520,10 +520,10 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 h2 { margin-top: 0; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: var(--text-main);}
-.section-desc { font-size: 0.90rem; color: var(--text-muted); line-height: 1.45; margin-top: 8px; margin-bottom: 14px;}
+.section-desc { font-size: 0.90rem; color: var(--text-muted); line-height: 1.45; margin-top: 0; margin-bottom: 4px;}
 
 
-.mapping-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; min-width: 0; }
+.mapping-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; min-width: 0; }
 
 /* Global Rack Bypass (RAW / FX) tactile pill. The sticky header row owns the divider, so the inner h2 rule is dropped. */
 .cyber-panel .sticky > h2 { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }

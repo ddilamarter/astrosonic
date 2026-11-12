@@ -4,6 +4,7 @@ dist
 *.log
 .env*
 package-lock.json
+
 # Media & Audio Binaries (Crucial for Sonification Apps)
 *.wav
 *.mp3
@@ -29,3 +30,26 @@ coverage/
 docs/archive/
 .DS_Store
 Thumbs.db
+
+# Dependencies & Lockfiles
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Build & Test Caches
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Large Telemetry Float Payloads & Raw Scientific Archives
+src/data/telemetryRegistry.json
+**/*.fits
+**/*.fit
+**/*.csv
+**/*.tbl
+**/*.dat
+data/raw/
+intake/
