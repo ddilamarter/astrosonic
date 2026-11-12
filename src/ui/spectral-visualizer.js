@@ -1,4 +1,4 @@
-import { isStockTargetId } from '../data/telemetryLoader.js';
+import { isStockTargetId, getStockSamples } from '../data/telemetryLoader.js';
 
 const SPEC_COL_WIDTH = 2;
 const SPEC_BINS = 128;
@@ -412,10 +412,42 @@ export class SpectralVisualizer {
       return;
     }
     if (!audioBuffer) {
-      this._peakBuffer = null;
+      // Raw-telemetry fallback: voice.buffer is not hydrated yet (dataset just switched, transport stopped).
+      // Render the dataset's normalized envelope (or a subtle centerline) instead of a blank canvas.
+      const st0 = synth._renderStates && synth._renderStates.get(this.trackId);
+      const dt0 = String((st0 && st0.currentDataType) || '');
+      const samples = (st0 && st0.customSamples && st0.customSamples.length > 1)
+        ? st0.customSamples
+        : getStockSamples(dt0);
+      const fallbackKey = `${this.trackId}|${dt0}|${w}|${samples ? samples.length : 0}`;
+      if (this._fallbackKey === fallbackKey && this._peakBuffer) return;
+      const fp = this._peaks;
+      if (samples && samples.length > 1) {
+        const last = samples.length - 1;
+        for (let i = 0; i < w; i++) {
+          const lo = Math.floor((i / w) * samples.length);
+          const hi = Math.max(lo, Math.min(last, Math.floor(((i + 1) / w) * samples.length) - 1));
+          let env = 0;
+          for (let j = lo; j <= hi; j++) if (samples[j] > env) env = samples[j];
+          const g = 0.08 + 0.92 * Math.max(0, Math.min(1, env));
+          fp[i * 2] = -g;
+          fp[i * 2 + 1] = g;
+        }
+      } else {
+        for (let i = 0; i < w; i++) {
+          fp[i * 2] = -0.02;
+          fp[i * 2 + 1] = 0.02;
+        }
+      }
+      this._fallbackKey = fallbackKey;
+      this._peakBuffer = fp; // truthy sentinel so drawWaveform blits the layer
       this._peakAudioBuffer = null;
+      this._peakVersion = version;
+      this._peakTrackId = this.trackId;
+      this._peakStamp = (this._peakStamp || 0) + 1;
       return;
     }
+    this._fallbackKey = null;
 
     const data = audioBuffer.getChannelData(0); // direct pointer, no copy
     const dataSize = data.length;

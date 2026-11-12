@@ -8,7 +8,7 @@ import { getCustomDataset } from '../store/customDatasetDb.js';
 import { conditionedValueToHz, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
-import { renderRawLoopBuffer } from './raw-renderer.js';
+import { renderRawLoopBuffer, resolveRawRenderParams } from './raw-renderer.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -2315,22 +2315,20 @@ export class SynthEngine {
         // Applies unity center stereo pan so each channel peaks at 0.25 (mono buffer peak).
         // RAW mode ALWAYS uses C0 conductorScale (ignoring Track Pitch module scale overrides).
         if (config && config.isBypassed) {
-            const samples = st.customSamples || getStockSamples(st.currentDataType);
+            // C0 conductorScale drives tonic; bpm/bars fall back to the tempo/timeStretch keys carried by globalConfig.
+            const rawParams = resolveRawRenderParams({
+                datasetId: st.currentDataType,
+                customSamples: st.customSamples,
+                customArchetype: st.customArchetype,
+                customPeriodMs: st.customPeriodMs,
+                scale: config.conductorScale || config.scale,
+                bpm: config.bpm ?? config.tempo ?? this.currentBpm,
+                totalBars: config.totalBars ?? config.timeStretch ?? this.totalBars,
+                sampleRate: 44100
+            });
+            const samples = rawParams.samples;
             if (samples && samples.length > 0) {
-                const archetype = st.customArchetype || defaultArchetypeForId(st.currentDataType);
-                const periodMs = st.customPeriodMs || defaultPeriodMsForId(st.currentDataType);
-                // Compute RAW tonicFreq strictly from C0 conductorScale (ignoring track pitch module scale)
-                const activeScale = config.conductorScale || config.scale || 'cMajor';
-                const rawTonicFreq = tonicFreqForScale(activeScale);
-                const monoRaw = renderRawLoopBuffer({
-                    samples,
-                    archetype,
-                    periodMs,
-                    tonicFreq: rawTonicFreq,
-                    octMultiplier: 1, // no pitch register in RAW mode
-                    loopSeconds: audioDataSize / 44100,
-                    sampleRate: 44100
-                });
+                const monoRaw = renderRawLoopBuffer(rawParams);
                 // Unity center stereo pan: cos(π/4) = sin(π/4) = √2/2, comp = √2 so each channel peaks at 0.25
                 const panLawComp = Math.sqrt(2);
                 const halfSqrt2 = 1 / Math.sqrt(2);

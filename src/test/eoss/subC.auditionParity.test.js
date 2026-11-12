@@ -1,46 +1,27 @@
 /**
- * Sub-C EOSS: Acoustic parity between Ingest Lab Raw Audition and Main Deck Track 1 [ RAW ].
- * RMS and tonic must match (< 0.1 dB). Fundamental-frequency parity is tracked with it.fails so the
- * suite stays green while the known octave delta exists, and flips red automatically once resolved.
+ * Sub-C EOSS: 1:1 parity between Ingest Lab [ A: Raw ] audition and Main Deck Track 1 [ RAW ]
+ * across all 24 stock datasets. Both paths resolve through resolveRawRenderParams (single source of truth).
+ * Asserts: sample-length equality, waveform polarity (Pearson r > 0.999), fundamental (< 0.5 Hz), RMS (< 0.05 dB).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { useAppStore } from '../../store/useAppStore.js';
-import { renderRawLoopBuffer } from '../../dsp/raw-renderer.js';
-import { loopSecondsForBars } from '../../dsp/scratchpad-synth.js';
-import { tonicFreqForScale } from '../../dsp/conditioning.js';
-import { loadStockDataset, getStockSamples, defaultArchetypeForId, defaultPeriodMsForId, resolveDatasetId } from '../../data/telemetryLoader.js';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { renderRawLoopBuffer, resolveRawRenderParams, loopSecondsForBars } from '../../dsp/raw-renderer.js';
+import { ScratchpadSynthPlayer } from '../../dsp/scratchpad-synth.js';
+import { STOCK_TARGETS, loadStockDataset } from '../../data/telemetryLoader.js';
 import { measureRmsDb, estimateFundamentalHz } from '../utils/dspAnalyzer.js';
 import {
-  installAudioStub, removeAudioStub, createEossSynth, makeTrack, renderStereo, EOSS_SR, EOSS_BARS, EOSS_BPM
+  installAudioStub, removeAudioStub, createEossSynth, makeTrack, renderStereo, EOSS_SR, EOSS_BARS
 } from '../utils/eossHarness.js';
 
+const PARITY_BPM = 118;
 const PARITY_SCALES = ['cMinorPent', 'eMinor', 'gMinorPent'];
-const RMS_TOLERANCE_DB = 0.1;
+const RMS_TOLERANCE_DB = 0.05;
 const HZ_TOLERANCE = 0.5;
+const CORR_MIN = 0.999;
+const SUITE_TIMEOUT_MS = 180000;
 
-// Real Track 1 (useAppStore) and real IngestLab transport state, resolved once per suite.
-const storeTrack1 = () => useAppStore.getState().tracks[0];
-const storeTransport = () => {
-  const s = useAppStore.getState();
-  return { bpm: s.bpm, totalBars: s.totalBars, scale: s.scale, dataType: storeTrack1().dataType };
-};
+const CASES = STOCK_TARGETS.flatMap((t) => PARITY_SCALES.map((scale) => ({ id: t.id, scale })));
 
-// Mirrors IngestLabView.toggleRawAudition / transportOpts (raw_intake, psr-vela): archetype + period from the
-// dataset registry, loopSeconds from transport, tonic from conductor scale, gain from rawParityVolume().
-const ingestRawAuditionParams = (dataType, transport) => ({
-  samples: loadStockDataset(dataType).datapoints,
-  archetype: defaultArchetypeForId(dataType),
-  periodMs: defaultPeriodMsForId(dataType),
-  tonicFreq: tonicFreqForScale(transport.scale),
-  octMultiplier: 1,
-  loopSeconds: loopSecondsForBars(transport.totalBars, transport.bpm),
-  sampleRate: EOSS_SR
-});
-
-// Legacy 'exo-kepler' resolves to the canonical registry id (exo-kepler186f); never assume a raw id exists.
-const KEPLER_ID = resolveDatasetId('exo-kepler');
-
-// Pearson correlation between two equal-length numeric series (+1 = same polarity, -1 = inverted).
+// Pearson correlation (+1 = same polarity, -1 = inverted, 0 = unrelated).
 const pearson = (a, b) => {
   const n = Math.min(a.length, b.length);
   let meanA = 0;
@@ -61,88 +42,150 @@ const pearson = (a, b) => {
   return num / (Math.sqrt(denA * denB) + 1e-12);
 };
 
-const fixtures = {};
+const key = (id, scale) => `${id}@${scale}`;
+const fixtures = new Map();
 
-describe('Sub-C EOSS audition parity: real Ingest Raw Audition vs real Track 1 [ RAW ]', () => {
+describe('Sub-C EOSS audition parity: Ingest Raw Audition [A] vs Track 1 [ RAW ] across all 24 stock datasets', () => {
   beforeAll(async () => {
     installAudioStub();
-    for (const scale of PARITY_SCALES) {
-      const { synth } = createEossSynth();
-      const track = storeTrack1();
-      const [trackL] = await renderStereo(synth, track, { rackBypassed: true, scale });
-      const transport = { ...storeTransport(), scale };
-      fixtures[scale] = {
-        audition: renderRawLoopBuffer(ingestRawAuditionParams(track.dataType, transport)),
-        track: trackL,
-        synth,
-        track1: track,
-        transport
-      };
+    const { synth } = createEossSynth({ bpm: PARITY_BPM, bars: EOSS_BARS });
+    for (const { id, scale } of CASES) {
+      const track = makeTrack({ id: `eoss-${id}`, dataType: id });
+      const [trackL] = await renderStereo(synth, track, { rackBypassed: true, scale, bpm: PARITY_BPM, bars: EOSS_BARS });
+      // Ingest Lab [ A: Raw ] transport opts for a stock target: same resolver, same transport.
+      const params = resolveRawRenderParams({
+        datasetId: id, scale, bpm: PARITY_BPM, totalBars: EOSS_BARS, sampleRate: EOSS_SR
+      });
+      fixtures.set(key(id, scale), { audition: renderRawLoopBuffer(params), track: trackL });
     }
-  });
+  }, SUITE_TIMEOUT_MS);
 
   afterAll(() => {
     removeAudioStub();
+    fixtures.clear();
   });
 
-  it('store Track 1 binds the psr-vela dataset that IngestLab previews', () => {
-    expect(storeTrack1().dataType).toBe('psr-vela');
+  it('registry exposes exactly 24 stock datasets', () => {
+    expect(STOCK_TARGETS).toHaveLength(24);
   });
 
-  it.each(PARITY_SCALES)('%s: identical C0 tonicFreq and sample rate', (scale) => {
-    const { synth, transport } = fixtures[scale];
-    const tonic = tonicFreqForScale(scale);
-    expect(tonic).toBeGreaterThan(0);
-    expect(tonicFreqForScale(transport.scale)).toBe(tonic);
-    expect(synth.audioCtx.sampleRate).toBe(EOSS_SR);
+  it('shared loop length matches transport at 118 BPM / 4 bars', () => {
+    expect(loopSecondsForBars(EOSS_BARS, PARITY_BPM)).toBeCloseTo((60 / PARITY_BPM) * 16, 9);
   });
 
-  // Known real-state gap (baseline): Track 1 RAW buffer length != Ingest audition loop length.
-  // it.fails keeps the suite green and flips red automatically once the lengths match.
-  it.fails.each(PARITY_SCALES)('%s: buffer length parity (known gap)', (scale) => {
-    const { audition, track } = fixtures[scale];
-    console.info(`[EOSS diag] ${scale}: length track1RAW=${track.length}, audition=${audition.length}, delta=${track.length - audition.length}`);
-    expect(track.length).toBe(audition.length);
+  it.each(CASES)('$id @ $scale: buffer length parity (0 sample difference)', ({ id, scale }) => {
+    const { audition, track } = fixtures.get(key(id, scale));
+    expect(audition.length - track.length).toBe(0);
   });
 
-  // Known polarity gap (baseline): the Ingest raw intake path for kepler-186f is inverted relative to the
-  // registry contour (sanitizer `1 - x` flip). Pearson r must exceed 0.95; inverted intake gives r < -0.5.
-  // it.fails keeps the suite green and flips red automatically once the polarity matches.
-  // Preconditions run in a plain it so an ID mismatch / null / throw fails loudly (never inside it.fails).
-  const loadKeplerPair = () => {
-    const intake = loadStockDataset(KEPLER_ID)?.datapoints;
-    const trackSamples = getStockSamples(KEPLER_ID);
-    expect(Array.isArray(intake) || ArrayBuffer.isView(intake)).toBe(true);
-    expect(intake.length).toBeGreaterThan(100);
-    expect(Array.isArray(trackSamples) || ArrayBuffer.isView(trackSamples)).toBe(true);
-    expect(trackSamples.length).toBeGreaterThan(100);
-    return { intake, trackSamples };
-  };
-
-  it('kepler polarity inputs resolve to valid non-empty arrays', () => {
-    expect(KEPLER_ID).toBe(resolveDatasetId('exo-kepler'));
-    loadKeplerPair();
+  it.each(CASES)('$id @ $scale: waveform polarity parity (Pearson r > 0.999)', ({ id, scale }) => {
+    const { audition, track } = fixtures.get(key(id, scale));
+    const r = pearson(audition, track);
+    expect(r).toBeGreaterThan(CORR_MIN);
   });
 
-  it(`${KEPLER_ID}: Ingest raw intake polarity matches getStockSamples contour (r > 0.95)`, () => {
-    const { intake, trackSamples } = loadKeplerPair();
-    const r = pearson(intake, trackSamples);
-    console.log(`[EOSS diag] Kepler polarity r = ${r.toFixed(4)}`);
-    expect(r).toBeGreaterThan(0.95);
+  it.each(CASES)('$id @ $scale: fundamental parity within 0.5 Hz', ({ id, scale }) => {
+    const { audition, track } = fixtures.get(key(id, scale));
+    const delta = estimateFundamentalHz(track, EOSS_SR) - estimateFundamentalHz(audition, EOSS_SR);
+    expect(Math.abs(delta)).toBeLessThan(HZ_TOLERANCE);
   });
 
-  it.each(PARITY_SCALES)('%s: RMS parity within %s dB', (scale) => {
-    const { audition, track } = fixtures[scale];
+  it.each(CASES)('$id @ $scale: RMS parity within 0.05 dB', ({ id, scale }) => {
+    const { audition, track } = fixtures.get(key(id, scale));
     const delta = measureRmsDb(track) - measureRmsDb(audition);
-    console.info(`[EOSS diag] ${scale}: rms track1RAW=${measureRmsDb(track).toFixed(3)} dB, audition=${measureRmsDb(audition).toFixed(3)} dB, delta=${delta.toFixed(3)} dB`);
     expect(Math.abs(delta)).toBeLessThan(RMS_TOLERANCE_DB);
   });
+});
 
-  it.each(PARITY_SCALES)('%s: fundamental frequency parity within %s Hz', (scale) => {
-    const { audition, track } = fixtures[scale];
-    const hzAudition = estimateFundamentalHz(audition, EOSS_SR);
-    const hzTrack = estimateFundamentalHz(track, EOSS_SR);
-    console.info(`[EOSS diag] ${scale}: audition=${hzAudition.toFixed(3)} Hz, track1RAW=${hzTrack.toFixed(3)} Hz, delta=${(hzTrack - hzAudition).toFixed(3)} Hz`);
-    expect(Math.abs(hzTrack - hzAudition)).toBeLessThan(HZ_TOLERANCE);
+// Integration: drives ScratchpadSynthPlayer.playPreview in Mode A with the exact transportOpts shape
+// IngestLabView passes for a stock target, then compares the captured buffer against Track 1 [ RAW ].
+const INTEGRATION_IDS = ['gw-150914', 'psr-vela', 'psr-crab', 'exo-kepler186f'];
+const INTEGRATION_SCALE = 'cMinorPent';
+
+class CapturingAudioContext {
+  constructor(options = {}) {
+    this.sampleRate = options.sampleRate || EOSS_SR;
+    this.currentTime = 0;
+    this.state = 'running';
+    this.destination = { maxChannelCount: 2, connect() {}, disconnect() {} };
+    this.captured = null;
+  }
+  createGain() { return { gain: { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+  createBuffer(channels, length) {
+    const data = new Float32Array(length);
+    this.captured = data;
+    return { getChannelData: () => data };
+  }
+  createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {}, loop: false, buffer: null }; }
+  resume() { return Promise.resolve(); }
+}
+
+// Mirrors IngestLabView transportOpts for deckMode 'raw_intake' on a stock target (no Lab UI overrides).
+const labTransportOpts = (id, scale) => {
+  const loopSeconds = loopSecondsForBars(EOSS_BARS, PARITY_BPM);
+  return {
+    loopSeconds,
+    tonicFreq: null,
+    cycles: 1,
+    archetype: null,
+    periodMs: null,
+    datasetId: id,
+    customSamples: null,
+    scale,
+    bpm: PARITY_BPM,
+    totalBars: EOSS_BARS
+  };
+};
+
+describe('Sub-C EOSS audition Mode A wiring: playPreview(auditionMode A) vs Track 1 [ RAW ]', () => {
+  let trackFixtures = new Map();
+
+  beforeAll(async () => {
+    installAudioStub();
+    const { synth } = createEossSynth({ bpm: PARITY_BPM, bars: EOSS_BARS });
+    for (const id of INTEGRATION_IDS) {
+      const track = makeTrack({ id: `eoss-mode-a-${id}`, dataType: id });
+      const [trackL] = await renderStereo(synth, track, { rackBypassed: true, scale: INTEGRATION_SCALE, bpm: PARITY_BPM, bars: EOSS_BARS });
+      trackFixtures.set(id, trackL);
+    }
+  }, SUITE_TIMEOUT_MS);
+
+  afterAll(() => {
+    removeAudioStub();
+    trackFixtures.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(INTEGRATION_IDS)('%s: Mode A playPreview buffer matches Track 1 [ RAW ] (r > 0.999, < 0.5 Hz, < 0.05 dB)', (id) => {
+    const ctxRef = { current: null };
+    vi.stubGlobal('AudioContext', class extends CapturingAudioContext {
+      constructor(opts) { super(opts); ctxRef.current = this; }
+    });
+    window.AudioContext = globalThis.AudioContext;
+
+    const player = new ScratchpadSynthPlayer();
+    // Lab-side Raw state is deliberately stale (sine / sweep / 1 ms period); Mode A must ignore it for stock targets.
+    player.playPreview(new Float32Array([0, 0.5, 1, 0.5]), {
+      auditionMode: 'A', timbre: 'bell', recipe: { register: 'shimmer', quantize: 'chromatic' },
+      archetype: 'event-sweep', periodMs: 1.0, ...labTransportOpts(id, INTEGRATION_SCALE)
+    });
+    const audition = ctxRef.current.captured;
+    const track = trackFixtures.get(id);
+    player.stopPreview();
+    vi.unstubAllGlobals();
+
+    expect(audition).toBeTruthy();
+    expect(audition.length - track.length).toBe(0);
+    expect(pearson(audition, track)).toBeGreaterThan(CORR_MIN);
+    const delta = estimateFundamentalHz(track, EOSS_SR) - estimateFundamentalHz(audition, EOSS_SR);
+    expect(Math.abs(delta)).toBeLessThan(HZ_TOLERANCE);
+    expect(Math.abs(measureRmsDb(track) - measureRmsDb(audition))).toBeLessThan(RMS_TOLERANCE_DB);
+  }, SUITE_TIMEOUT_MS);
+
+  it.each(INTEGRATION_IDS)('%s: stock archetype/period resolve from the canonical dataset, not Lab state', (id) => {
+    const ds = loadStockDataset(id);
+    expect(ds).toBeTruthy();
+    const params = resolveRawRenderParams({ datasetId: id, customArchetype: null, customPeriodMs: null, scale: INTEGRATION_SCALE, bpm: PARITY_BPM, totalBars: EOSS_BARS });
+    expect(params.archetype).toBe(ds.archetype);
   });
 });

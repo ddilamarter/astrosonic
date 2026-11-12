@@ -291,7 +291,7 @@ export function VisualizerDeck({ synth }) {
         </div>
       </div>
 
-      <div className="flex-1 min-h-[90px] w-full relative overflow-hidden rounded bg-space-darkest">
+      <div className="flex-1 min-h-0 w-full relative overflow-hidden rounded bg-space-darkest">
         <canvas
           ref={canvasRef}
           id="astroVisualizer"
@@ -300,7 +300,7 @@ export function VisualizerDeck({ synth }) {
           onPointerMove={handleScrubMove}
           onPointerUp={(e) => endScrub(e, true)}
           onPointerCancel={(e) => endScrub(e, false)}
-          className="w-full h-full block"
+          className="absolute inset-0 w-full h-full block"
           style={{ touchAction: 'none' }}
         />
       </div>

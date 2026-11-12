@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SynthEngine, resolveTrackFlags } from '../dsp/synth-engine.js';
-import { renderRawLoopBuffer } from '../dsp/raw-renderer.js';
+import { renderRawLoopBuffer, loopSecondsForBars } from '../dsp/raw-renderer.js';
 import { tonicFreqForScale } from '../dsp/conditioning.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { loadStockDataset, defaultArchetypeForId, defaultPeriodMsForId, getStockSamples, resolveDatasetId } from '../data/telemetryLoader.js';
@@ -119,8 +119,8 @@ describe('Signal Flow Contract Tests', () => {
 
         const samples = ds.datapoints;
         const periodMs = defaultPeriodMsForId(id);
-        const tonicFreq = 261.63;
-        const loopSeconds = 4;
+        const tonicFreq = tonicFreqForScale('cMajor');
+        const loopSeconds = loopSecondsForBars(4, 120);
 
         const pathA = renderRawLoopBuffer({
           samples, archetype, periodMs, tonicFreq, octMultiplier: 1, loopSeconds, sampleRate: 44100
@@ -128,15 +128,15 @@ describe('Signal Flow Contract Tests', () => {
 
         const track = {
           id: 'test-track', dataType: id, customSamples: samples, customArchetype: archetype, customPeriodMs: periodMs,
-          audioDataSize: Math.floor(loopSeconds * 44100), audioData: new Float32Array(Math.floor(loopSeconds * 44100) * 2),
-          telemetryData: new Float32Array(Math.floor(loopSeconds * 44100)),
+          audioDataSize: Math.round(loopSeconds * 44100), audioData: new Float32Array(Math.round(loopSeconds * 44100) * 2),
+          telemetryData: new Float32Array(Math.round(loopSeconds * 44100)),
           dspState: { pitchDepth: 0.5, filtCutoff: 200, filtDepth: 1, panDepth: 1, panOffset: 0, stereoWidth: 1, monoBass: 140, slewAttack: 100, slewDecay: 500 },
           totalBars: 4, currentDataType: id,
           reverbState: { enable: false, mode: 'freeverb', preset: 'station', decaySec: 2, dampHz: 6000, wetRatio: 0.3, irPreDelay: 0, irEngine: null, irId: 'deep_space', irDamp: 20000, irReverse: false, size: 35, lowCut: 150 }
         };
 
         const config = {
-          scale: 'cMajor', isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
+          scale: 'cMajor', bpm: 120, totalBars: 4, isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
           mapFilter: false, mapDensity: false, enableOverdrive: false, enableEQ: false, enableDelay: false,
           enableReverb: false, mapPan: false, sculptSlew: false, sculptInvert: false
         };
@@ -158,9 +158,7 @@ describe('Signal Flow Contract Tests', () => {
           magB += pathB[i] * pathB[i];
         }
         const correlation = dotProduct / Math.sqrt(magA * magB + 1e-9);
-        // Wavetable archetypes may have slight phase drift; relax threshold to 0.90 (still high correlation)
-        const minCorrelation = archetype === 'wavetable' ? 0.90 : 0.99;
-        expect(correlation).toBeGreaterThan(minCorrelation);
+        expect(correlation).toBeGreaterThan(0.99);
       });
     });
 
@@ -170,7 +168,7 @@ describe('Signal Flow Contract Tests', () => {
       const samples = ds.datapoints;
       const archetype = defaultArchetypeForId(id);
       const periodMs = defaultPeriodMsForId(id);
-      const loopSeconds = 4;
+      const loopSeconds = loopSecondsForBars(4, 120);
 
       const expectedEMinor = renderRawLoopBuffer({
         samples, archetype, periodMs, tonicFreq: tonicFreqForScale('eMinor'), octMultiplier: 1, loopSeconds, sampleRate: 44100
@@ -181,8 +179,8 @@ describe('Signal Flow Contract Tests', () => {
 
       const track = {
         id: 'test-raw-emin', dataType: id, customSamples: samples, customArchetype: archetype, customPeriodMs: periodMs,
-        audioDataSize: Math.floor(loopSeconds * 44100), audioData: new Float32Array(Math.floor(loopSeconds * 44100) * 2),
-        telemetryData: new Float32Array(Math.floor(loopSeconds * 44100)),
+        audioDataSize: Math.round(loopSeconds * 44100), audioData: new Float32Array(Math.round(loopSeconds * 44100) * 2),
+        telemetryData: new Float32Array(Math.round(loopSeconds * 44100)),
         dspState: { pitchDepth: 0.5, filtCutoff: 200, filtDepth: 1, panDepth: 1, panOffset: 0, stereoWidth: 1, monoBass: 140, slewAttack: 100, slewDecay: 500 },
         totalBars: 4, currentDataType: id,
         reverbState: { enable: false, mode: 'freeverb', preset: 'station', decaySec: 2, dampHz: 6000, wetRatio: 0.3, irPreDelay: 0, irEngine: null, irId: 'deep_space', irDamp: 20000, irReverse: false, size: 35, lowCut: 150 }
@@ -190,7 +188,7 @@ describe('Signal Flow Contract Tests', () => {
 
       // Scale-only config: no conductorScale provided, so _renderTrackPCM must resolve config.scale
       const config = {
-        scale: 'eMinor', isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
+        scale: 'eMinor', bpm: 120, totalBars: 4, isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
         mapFilter: false, mapDensity: false, enableOverdrive: false, enableEQ: false, enableDelay: false,
         enableReverb: false, mapPan: false, sculptSlew: false, sculptInvert: false
       };

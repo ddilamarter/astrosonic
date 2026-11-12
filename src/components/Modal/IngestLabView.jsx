@@ -9,7 +9,7 @@ import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import {
   loadStockDataset as loadRegistryDataset, getRepeatInfo, tileCycleCount,
   ARCHETYPES, DEFAULT_PULSE_PERIOD_MS, PULSE_PERIOD_MIN_MS, PULSE_PERIOD_MAX_MS,
-  clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId
+  clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId, resolveDatasetId, getStockSamples
 } from '../../data/telemetryLoader.js';
 
 const ARCHETYPE_OPTIONS = [
@@ -227,6 +227,19 @@ function Toggle({ checked, onChange, label, hint, dataSlot }) {
   );
 }
 
+// Mode A (raw) must resolve canonical telemetry for stock targets; custom uploads and unknown ids return null.
+const canonicalStockIdOrNull = (id) => {
+  const canonical = resolveDatasetId(id);
+  return canonical && !String(canonical).startsWith('custom_') && getStockSamples(canonical) ? canonical : null;
+};
+
+// Hydrates Mode A from the active Main Deck track on mount so an already-selected stock target is recognised immediately.
+const mountActiveStockId = () => {
+  const st = useAppStore.getState();
+  const track = (st.tracks || []).find((t) => t.id === st.selectedTrackId) || (st.tracks || [])[0];
+  return canonicalStockIdOrNull(track?.dataType || st.currentDataType);
+};
+
 export function IngestLabView({ onInducted, payload = {} }) {
   const registerCustomDataset = useAppStore((s) => s.registerCustomDataset);
   const setTrackDataType = useAppStore((s) => s.setTrackDataType);
@@ -260,7 +273,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
   const [datasetName, setDatasetName] = useState('');
   const [deckMode, setDeckMode] = useState(payload?.mode || 'raw_intake');
   const [rawAuditioning, setRawAuditioning] = useState(false);
-  const [modeBSourceId, setModeBSourceId] = useState(payload?.sourceDatasetId || null);
+  const [modeBSourceId, setModeBSourceId] = useState(() => payload?.sourceDatasetId || mountActiveStockId());
   const [archetype, setArchetype] = useState(ARCHETYPES.SWEEP); // custom uploads default to single-shot sweep
   const [periodMs, setPeriodMs] = useState(DEFAULT_PULSE_PERIOD_MS);
 
@@ -339,6 +352,16 @@ export function IngestLabView({ onInducted, payload = {} }) {
   const parsedPoints = result?.points || null;
   // Universal sanitizer: finite-only, DC-aligned, resampled to exactly 1,024 points, normalised to [0, 1].
   const rawPoints = useMemo(() => (parsedPoints ? sanitizeDataset(parsedPoints, { polarity: 'unipolar' }) : null), [parsedPoints]);
+  // Mode A uploads: re-parse with Polar Inversion OFF so [ A: Raw ] plays un-inverted telemetry. Stock targets use the registry.
+  const uninvertedRawPoints = useMemo(() => {
+    if (!source || modeBSourceId) return null;
+    try {
+      const parsed = parseDatasetBuffer(source.name, source.buffer, { invert: false, targetLength: resolution, sigma: Infinity });
+      return parsed?.points ? sanitizeDataset(parsed.points, { polarity: 'unipolar' }) : null;
+    } catch {
+      return null;
+    }
+  }, [source, modeBSourceId, resolution]);
   const conditionedPoints = useMemo(
     () => (rawPoints ? applyConditioning(rawPoints, { detrend, smoothing, contrast, sigma, deltaMode }) : null),
     [rawPoints, detrend, smoothing, contrast, sigma, deltaMode]
@@ -360,13 +383,24 @@ export function IngestLabView({ onInducted, payload = {} }) {
     const tonicFreq = tonicFreqForScale(transportScale);
     if (deckMode === 'raw_intake') {
       // Mode A: the selected archetype + period drive the audition (pulse-train tiles every periodMs).
-      const cycles = archetype === ARCHETYPES.PULSE ? tileCycleCount(loopSeconds, clampPeriodMs(periodMs) / 1000) : 1;
-      return { loopSeconds, tonicFreq, cycles, archetype, periodMs: clampPeriodMs(periodMs) };
+      // Resolved downstream by resolveRawRenderParams (same params as Track 1 [ RAW ]).
+      // Stock targets take archetype/period from the canonical dataset; Lab UI state never overrides them.
+      const isStock = Boolean(modeBSourceId);
+      const effArchetype = isStock ? defaultArchetypeForId(modeBSourceId) : archetype;
+      const effPeriodMs = isStock ? defaultPeriodMsForId(modeBSourceId) : clampPeriodMs(periodMs);
+      const cycles = effArchetype === ARCHETYPES.PULSE ? tileCycleCount(loopSeconds, effPeriodMs / 1000) : 1;
+      return {
+        loopSeconds, tonicFreq, cycles,
+        archetype: isStock ? null : archetype,
+        periodMs: isStock ? null : clampPeriodMs(periodMs),
+        datasetId: modeBSourceId, customSamples: isStock ? null : uninvertedRawPoints,
+        scale: transportScale, bpm: transportBpm, totalBars: transportBars
+      };
     }
     const repeat = getRepeatInfo(modeBSourceId);
     const cycles = repeat.repeatMode === 'native-period' ? tileCycleCount(loopSeconds, repeat.periodSec) : 1;
     return { loopSeconds, tonicFreq, cycles, archetype: defaultArchetypeForId(modeBSourceId), periodMs: defaultPeriodMsForId(modeBSourceId) };
-  }, [transportBpm, transportBars, transportScale, modeBSourceId, deckMode, archetype, periodMs]);
+  }, [transportBpm, transportBars, transportScale, modeBSourceId, deckMode, archetype, periodMs, uninvertedRawPoints]);
   const outlierRatio = diag && diag.originalCount > 0 ? diag.outlierCount / diag.originalCount : 0;
   const highNoise = outlierRatio > NOISE_THRESHOLD;
 
@@ -390,6 +424,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
 
   const handleFile = useCallback(async (file) => {
     if (!file) return;
+    setModeBSourceId(null);
     setArchetype(ARCHETYPES.SWEEP);
     setPeriodMs(DEFAULT_PULSE_PERIOD_MS);
     try {
@@ -436,7 +471,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
   useEffect(() => {
     if (!ingestDraft || !ingestDraft.points || ingestDraft.points.length < 2) return;
     setDeckMode('raw_intake');
-    setModeBSourceId(null);
+    setModeBSourceId(canonicalStockIdOrNull(ingestDraft.id));
     loadBuffer(`${ingestDraft.id || 'stock'}.csv`, registryPointsToCsv(ingestDraft.points, ingestDraft.domainUnit));
     const draftName = ingestDraft.name || ingestDraft.id || 'Stock Clone';
     setDatasetName(draftName);

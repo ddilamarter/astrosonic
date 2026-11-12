@@ -9,7 +9,9 @@
  */
 
 import { conditionedValueToHz, toWavetable, readWavetable } from './conditioning.js';
-import { renderRawLoopBuffer } from './raw-renderer.js';
+import { renderRawLoopBuffer, loopSecondsForBars, resolveRawRenderParams } from './raw-renderer.js';
+
+export { loopSecondsForBars };
 
 export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
@@ -28,17 +30,7 @@ const EDGE_FADE_SECONDS = 0.005;
 const TWO_PI = Math.PI * 2;
 
 /** End-to-end output peak of the audition at a 0..1 volume (matches a neutral track at default faders). */
-/**
- * Loop length (seconds) of one transport pass, identical to synth-engine's audioDataSize derivation:
- * totalBars * (60 / bpm) * 4. Passing this as `loopSeconds` makes the audition step through the
- * conditioned points at the same rate the track engine stretches them across its loop.
- */
-export function loopSecondsForBars(totalBars, bpm) {
-  const bars = Number(totalBars);
-  const tempo = Number(bpm);
-  if (!(bars > 0) || !(tempo > 0)) return LOOP_SECONDS;
-  return bars * (60 / tempo) * 4;
-}
+// loopSecondsForBars is defined in raw-renderer.js (single source of truth) and re-exported above.
 
 /** End-to-end output peak of the audition at a 0..1 volume (matches a neutral track at default faders). */
 export function previewOutputPeak(volume = DEFAULT_PREVIEW_VOLUME) {
@@ -230,16 +222,20 @@ export class ScratchpadSynthPlayer {
 
     let samples;
     if (opts.auditionMode === 'A') {
-      // RAW path: delegate to shared pure L3 renderer (no timbre harmonics, no Ingest DSP)
-      samples = renderRawLoopBuffer({
-        samples: float32Array,
-        archetype: opts.archetype || 'event-sweep',
-        periodMs: opts.periodMs || 89.3,
-        tonicFreq: opts.tonicFreq,
-        octMultiplier: 1,
-        loopSeconds: this.loopSeconds,
+      // RAW path: shared resolver (same params as Track 1 [ RAW ]) -> pure L3 renderer
+      const raw = resolveRawRenderParams({
+        datasetId: opts.datasetId,
+        customSamples: opts.customSamples ?? (opts.datasetId ? null : float32Array),
+        // Stock datasets ignore stale Lab archetype/period so the canonical defaults always apply.
+        customArchetype: opts.datasetId ? null : opts.archetype,
+        customPeriodMs: opts.datasetId ? null : opts.periodMs,
+        scale: opts.scale,
+        bpm: opts.bpm,
+        totalBars: opts.totalBars,
         sampleRate: ctx.sampleRate
       });
+      this.loopSeconds = raw.loopSeconds;
+      samples = renderRawLoopBuffer(raw);
     } else {
       // MASTERED path: legacy preview loop with timbre harmonics + Ingest DSP
       samples = opts.archetype === 'wavetable'

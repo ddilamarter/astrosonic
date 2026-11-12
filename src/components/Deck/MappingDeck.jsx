@@ -684,13 +684,14 @@ export function MappingDeck() {
                 }
               }}
               style={{
-                height: '56px',
-                minHeight: '56px',
+                height: '46px',
+                minHeight: '46px',
+                maxHeight: '46px',
                 boxSizing: 'border-box',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                padding: '6px 10px',
+                padding: '3px 10px',
                 borderRadius: '6px',
                 borderColor: `${activeColor}35`,
                 borderLeftWidth: '3px',

@@ -7,8 +7,10 @@
  * peak to PREVIEW_BUFFER_PEAK (0.25).
  */
 
-import { conditionedValueToHz, toWavetable, readWavetable } from './conditioning.js';
-import { tileCycleCount, clampPeriodMs } from '../data/telemetryLoader.js';
+import { conditionedValueToHz, toWavetable, readWavetable, tonicFreqForScale } from './conditioning.js';
+import {
+  tileCycleCount, clampPeriodMs, getStockSamples, defaultArchetypeForId, defaultPeriodMsForId
+} from '../data/telemetryLoader.js';
 
 export const PREVIEW_BUFFER_PEAK = 0.25;
 const TWO_PI = Math.PI * 2;
@@ -50,7 +52,7 @@ function sampleCurve(data, t) {
  * @param {number} [opts.octMultiplier=1] - Octave shift multiplier (1 = unity, 2 = +1 oct)
  * @param {number} opts.loopSeconds - Loop duration (seconds)
  * @param {number} [opts.sampleRate=44100] - Audio sample rate (Hz)
- * @returns {Float32Array} Mono raw PCM buffer, length = floor(loopSeconds * sampleRate), peak = 0.25
+ * @returns {Float32Array} Mono raw PCM buffer, length = round(loopSeconds * sampleRate), peak = 0.25
  */
 export function renderRawLoopBuffer({
   samples,
@@ -66,7 +68,7 @@ export function renderRawLoopBuffer({
   const n = src.length;
   const sr = Math.max(1, Number(sampleRate) || 44100);
   const loopSec = Math.max(0.01, Number(loopSeconds) || 1);
-  const length = Math.max(1, Math.floor(loopSec * sr));
+  const length = Math.max(1, Math.round(loopSec * sr));
   const out = new Float32Array(length);
 
   if (n < 1) return out; // silent when source is empty
@@ -137,4 +139,33 @@ export function renderRawLoopBuffer({
   }
 
   return out;
+}
+
+/**
+ * Loop length (seconds) of one transport pass: totalBars * (60 / bpm) * 4 (matches computeMetricBar).
+ * Single source of truth for Ingest Lab and Main Deck loop duration.
+ */
+export function loopSecondsForBars(totalBars, bpm) {
+  const bars = Number(totalBars);
+  const tempo = Number(bpm);
+  if (!(bars > 0) || !(tempo > 0)) return 4;
+  return bars * (60 / tempo) * 4;
+}
+
+/**
+ * Single source of truth for RAW render params, shared by Ingest Lab [ A: Raw ] and Main Deck Track 1 [ RAW ].
+ * Stock targets resolve to canonical un-inverted telemetry (getStockSamples); customSamples override when present.
+ */
+export function resolveRawRenderParams({
+  datasetId, customSamples, customArchetype, customPeriodMs, scale, bpm, totalBars, sampleRate = 44100
+} = {}) {
+  return {
+    samples: customSamples && customSamples.length > 0 ? customSamples : getStockSamples(datasetId),
+    archetype: customArchetype || defaultArchetypeForId(datasetId),
+    periodMs: customPeriodMs || defaultPeriodMsForId(datasetId),
+    tonicFreq: tonicFreqForScale(scale || 'cMajor'),
+    octMultiplier: 1,
+    loopSeconds: loopSecondsForBars(totalBars || 4, bpm || 120),
+    sampleRate
+  };
 }

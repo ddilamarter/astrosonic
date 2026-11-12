@@ -58,14 +58,15 @@ export class OfflineAudioContextStub {
 export const installAudioStub = () => vi.stubGlobal('AudioContext', OfflineAudioContextStub);
 export const removeAudioStub = () => vi.unstubAllGlobals();
 
-/** Builds a SynthEngine sized to the canonical 4-bar / 120 BPM loop. Requires the AudioContext stub first. */
-export function createEossSynth() {
-  const loopSeconds = loopSecondsForBars(EOSS_BARS, EOSS_BPM);
+/** Builds a SynthEngine sized to the transport loop (default: canonical 4-bar / 120 BPM). Requires the AudioContext stub first. */
+export function createEossSynth({ bpm = EOSS_BPM, bars = EOSS_BARS } = {}) {
+  const loopSeconds = loopSecondsForBars(bars, bpm);
   const synth = new SynthEngine();
-  synth.audioDataSize = Math.floor(loopSeconds * EOSS_SR);
-  synth.currentBpm = EOSS_BPM;
-  synth.totalBars = EOSS_BARS;
-  synth.barDuration = loopSeconds / EOSS_BARS;
+  // Round, matching useAppStore.computeMetricBar().bufferSamples (the live transport buffer length).
+  synth.audioDataSize = Math.round(loopSeconds * EOSS_SR);
+  synth.currentBpm = bpm;
+  synth.totalBars = bars;
+  synth.barDuration = loopSeconds / bars;
   synth.phraseDurationSec = loopSeconds;
   return { synth, loopSeconds };
 }
@@ -89,13 +90,13 @@ export function makeTrack({ id = 'eoss-track', dataType = 'psr-vela', mappingMod
 }
 
 /** Renders a track through generateTrackBuffer and returns [left, right] channel data. */
-export async function renderStereo(synth, track, { rackBypassed = false, scale = EOSS_SCALE } = {}) {
+export async function renderStereo(synth, track, { rackBypassed = false, scale = EOSS_SCALE, bpm = EOSS_BPM, bars = EOSS_BARS } = {}) {
   useAppStore.setState({ rackBypassed });
   const buffer = await synth.generateTrackBuffer(track, {
     rackBypassed,
     scale,
-    tempo: EOSS_BPM,
-    timeStretch: EOSS_BARS,
+    tempo: bpm,
+    timeStretch: bars,
     selectedTrackId: track.id
   });
   return [buffer.getChannelData(0), buffer.getChannelData(1)];

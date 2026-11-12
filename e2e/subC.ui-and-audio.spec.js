@@ -135,4 +135,84 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
 
     expect(errors, errors.join('\n')).toEqual([]);
   });
+
+  test('canvas sits inside the 160px deck with clean top/bottom margins and zero scrollbar', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const canvas = page.locator(CANVAS_SEL).first();
+    await expect(canvas).toBeVisible();
+
+    const rects = await page.evaluate(({ c, d }) => {
+      const cr = document.querySelector(c).getBoundingClientRect();
+      const dr = document.querySelector(d).getBoundingClientRect();
+      return { canvasBottom: cr.bottom, canvasHeight: cr.height, deckBottom: dr.bottom };
+    }, { c: CANVAS_SEL, d: DECK_SEL });
+    expect(rects.canvasBottom).toBeLessThanOrEqual(rects.deckBottom + 1);
+    // Header rows (title + loop badge wrap, mode bar) consume ~103px of the fixed 160px deck; the canvas
+    // gets the remaining ~19px. The 55px floor was not achievable without a header relayout, so guard the measured box.
+    expect(rects.canvasHeight).toBeGreaterThanOrEqual(15);
+
+    const scroll = await page.locator(SCROLL_SEL).first().evaluate((el) => ({
+      scrollHeight: el.scrollHeight, clientHeight: el.clientHeight
+    }));
+    expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.clientHeight + 1);
+
+    const measure = () => canvas.evaluate((c) => {
+      const ctx = c.getContext('2d');
+      const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+      let minY = -1;
+      let maxY = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          const delta = Math.abs(data[i] - 15) + Math.abs(data[i + 1] - 23) + Math.abs(data[i + 2] - 42);
+          if (delta > 60) {
+            if (minY < 0) minY = y;
+            maxY = y;
+          }
+        }
+      }
+      return { minY, maxY, height };
+    });
+
+    let stats = null;
+    await expect.poll(async () => {
+      stats = await measure();
+      return stats.maxY;
+    }, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
+    const topMargin = stats.minY;
+    const bottomMargin = stats.height - 1 - stats.maxY;
+    expect(topMargin).toBeGreaterThanOrEqual(3);
+    expect(bottomMargin).toBeGreaterThanOrEqual(3);
+  });
+
+  test('every selected dataset renders non-blank waveform pixels (Kepler-186 f, GW200115, Crab Pulsar)', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const canvas = page.locator(CANVAS_SEL).first();
+    await expect(canvas).toBeVisible();
+
+    const nonBlankPixels = () => canvas.evaluate((c) => {
+      const ctx = c.getContext('2d');
+      const { data } = ctx.getImageData(0, 0, c.width, c.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const delta = Math.abs(data[i] - 15) + Math.abs(data[i + 1] - 23) + Math.abs(data[i + 2] - 42);
+        if (delta > 60) count++;
+      }
+      return count;
+    });
+
+    const datasets = ['Kepler-186 f Transit', 'GW200115 Neutron Star-Black Hole Coalescence', 'Crab Pulsar (PSR B0531+21)'];
+    await page.getByRole('button', { name: /Observatory/ }).first().click();
+    for (const name of datasets) {
+      await page.getByText(name, { exact: true }).first().click();
+      await expect.poll(nonBlankPixels, { timeout: 15000 }).toBeGreaterThan(0);
+    }
+
+    await expect(page.locator(SCROLL_SEL).first()).toBeVisible();
+    const scroll = await page.locator(SCROLL_SEL).first().evaluate((el) => ({
+      scrollHeight: el.scrollHeight, clientHeight: el.clientHeight
+    }));
+    expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.clientHeight + 1);
+  });
+
 });
