@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper } from '../../store/useAppStore.js';
 import { SliderRow } from '../Common/SliderRow.jsx';
+import { computeFilterVocalWah, stepSecondsFor } from '../../dsp/soundShaperEngine.js';
 
 // Pre-voiced macro badges + target faders per eligible module (fixed mapping, no dropdowns).
 export const SHAPER_MACROS = Object.freeze({
@@ -14,6 +15,7 @@ export const SHAPER_MACROS = Object.freeze({
 // Macro target -> rendered fader data-param-key (pitch.slew drives Glide; pan.width drives Modulation Depth).
 const TARGET_PARAM_KEYS = Object.freeze({ slew: 'glide', width: 'depth' });
 const CONTOURS = [['pluck', 'PLUCK'], ['swell', 'SWELL'], ['wave', 'WAVE']];
+const STEP_DIVS = [['1/2', '1/2'], ['1/4', '1/4'], ['1/8', '1/8']];
 const PRESETS = [['4/4', '4/4'], ['offbeat', 'OFFBEAT'], ['synco', 'SYNCO'], ['free', 'FREE WAVE']];
 const STEP_COUNT = 8;
 
@@ -33,7 +35,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const applyTrackSoundShaperPreset = useAppStore((s) => s.applyTrackSoundShaperPreset);
   const trackId = track?.id;
   const shaper = { ...createSoundShaper(), ...(track?.mappingModules?.[moduleName]?.soundShaper || {}) };
-  const { enabled, preset, steps, contour, rate, depth } = shaper;
+  const { enabled, preset, steps, contour, rate, depth, stepDiv } = shaper;
   const rateValue = Math.round(rate * 100);
   const depthValue = Math.round(depth * 100);
 
@@ -41,7 +43,11 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const needleRefs = useRef([]);
   const stepRefs = useRef([]);
   const cfgRef = useRef(null);
-  cfgRef.current = { targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth };
+  const filterCfg = track?.mappingModules?.filter || {};
+  cfgRef.current = {
+    targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth, preset, stepDiv,
+    filterBase: { cutoff: Number(filterCfg.cutoff ?? 2500) || 2500, resonance: Number(filterCfg.resonance ?? 1.5) || 1.5 },
+  };
 
   // rAF render loop: runs only while enabled. Reads store state via getState() and never calls setters.
   useEffect(() => {
@@ -50,8 +56,9 @@ export function VolcaShaperSplit({ moduleName, children }) {
     const tick = () => {
       const cfg = cfgRef.current;
       const bpm = Math.max(40, Number(useAppStore.getState().bpm) || 120);
-      const stepMs = 60000 / bpm / 2;
-      const pos = (performance.now() / stepMs) % STEP_COUNT;
+      const stepSec = stepSecondsFor(cfg.stepDiv, bpm);
+      const timeSec = performance.now() / 1000;
+      const pos = (timeSec / stepSec) % STEP_COUNT;
       const activeIdx = Math.floor(pos);
       stepRefs.current.forEach((el, k) => {
         if (!el) return;
@@ -71,13 +78,22 @@ export function VolcaShaperSplit({ moduleName, children }) {
           const min = Number(input.min);
           const max = Number(input.max);
           const anchor = max > min ? (Number(input.value) - min) / (max - min) : 0;
-          const p = (pos + i * 0.5) % STEP_COUNT;
-          const idx = Math.floor(p);
-          const gate = cfg.steps[idx] ? 1 : 0;
-          const env = gate * shaperEnvelope(cfg.contour, cfg.rate, p - idx);
-          const rawCeiling = cfg.ceilings[tname] !== undefined ? cfg.ceilings[tname] * 100 : max;
-          const ceiling = max > min ? Math.min(1, Math.max(0, (rawCeiling - min) / (max - min))) : 1;
-          const norm = Math.min(ceiling, Math.max(0, anchor + cfg.depth * env));
+          const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+          let env;
+          let norm;
+          if (macro.macroName === 'VOCAL WAH') {
+            const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.resonance, shaperState, timeSec, bpm);
+            env = Math.abs(wah.mod);
+            norm = tname === 'cutoff' ? wah.cutoffNorm : wah.resonanceNorm;
+          } else {
+            const p = (pos + i * 0.5) % STEP_COUNT;
+            const idx = Math.floor(p);
+            const gate = cfg.steps[idx] ? 1 : 0;
+            env = gate * shaperEnvelope(cfg.contour, cfg.rate, p - idx);
+            const rawCeiling = cfg.ceilings[tname] !== undefined ? cfg.ceilings[tname] * 100 : max;
+            const ceiling = max > min ? Math.min(1, Math.max(0, (rawCeiling - min) / (max - min))) : 1;
+            norm = Math.min(ceiling, Math.max(0, anchor + cfg.depth * env));
+          }
           el.style.left = `${ir.left - lr.left + ir.width * norm}px`;
           el.style.top = `${ir.top - lr.top - 6}px`;
           el.style.height = `${ir.height + 12}px`;
@@ -164,6 +180,23 @@ export function VolcaShaperSplit({ moduleName, children }) {
               onClick={() => applyTrackSoundShaperPreset(trackId, moduleName, id)}
               className="px-2 h-6 rounded text-[10px] font-mono font-bold cursor-pointer"
               style={{ border: `1px solid ${preset === id ? 'var(--accent)' : 'var(--border)'}`, color: preset === id ? 'var(--accent)' : 'var(--text-muted)' }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1" role="radiogroup" aria-label="Clock division" data-slot="c2-shaper-div" style={{ opacity: preset === 'free' ? 0.4 : 1 }}>
+          {STEP_DIVS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={stepDiv === id}
+              disabled={preset === 'free'}
+              data-div={id}
+              onClick={() => updateTrackSoundShaper(trackId, moduleName, { stepDiv: id })}
+              className="px-2 h-6 rounded text-[10px] font-mono font-bold cursor-pointer disabled:cursor-not-allowed"
+              style={{ border: `1px solid ${stepDiv === id ? 'var(--accent)' : 'var(--border)'}`, color: stepDiv === id ? 'var(--accent)' : 'var(--text-muted)' }}
             >
               {label}
             </button>

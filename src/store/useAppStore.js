@@ -160,7 +160,7 @@ export const INITIAL_BOOT_STATE = Object.freeze({
 
 // Sound Shaper (Volca-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
 const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'delay']);
-export const createSoundShaper = () => ({ enabled: false, preset: '4/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
+export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
 // Pure rhythm masks for the Volca Sound Shaper 8-step strip (1 = gate open).
 export const SHAPER_PRESET_MASKS = Object.freeze({
   '4/4': Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]),
