@@ -2,8 +2,13 @@ import React from 'react';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../../constants/overdrivePresets.js';
 import { OVERDRIVE_DISPLAY } from '../../../constants/moduleRegistry.js';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
+import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 
 export function OverdriveDrawerView() {
+  return <VolcaShaperSplit moduleName="overdrive"><OverdriveControls /></VolcaShaperSplit>;
+}
+
+function OverdriveControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 15, tone: 800, warmth: 5, mix: 50, ...(mm.overdrive || {}) };
   const driveMode = resolveOverdriveMode(p.mode);

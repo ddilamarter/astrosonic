@@ -76,14 +76,14 @@ const LAB_REGISTRY = {
   MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView },
   // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
   MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 360, minH: 220 },
-  MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 360, minH: 220 },
+  MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 560, minH: 260 },
   MOD_VELOCITY: { title: '03 VELOCITY', icon: '∿', View: VelocityDrawerView, minW: 360, minH: 220 },
-  MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 360, minH: 220 },
-  MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 360, minH: 220 },
+  MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 560, minH: 260 },
+  MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
   MOD_EQ: { title: '07 EQ', icon: '∿', View: EqDrawerView, minW: 360, minH: 220 },
-  MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 360, minH: 220 },
+  MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 560, minH: 260 },
   MOD_DENSITY: { title: '09 DENSITY', icon: '∿', View: DensityDrawerView, minW: 360, minH: 220 },
-  MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 360, minH: 220 }
+  MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 560, minH: 260 }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)

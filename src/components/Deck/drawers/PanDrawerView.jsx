@@ -1,7 +1,12 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
+import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 
 export function PanDrawerView() {
+  return <VolcaShaperSplit moduleName="pan"><PanControls /></VolcaShaperSplit>;
+}
+
+function PanControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(mm.pan || {}) };
   const s = (k, v) => set('pan', k, v);

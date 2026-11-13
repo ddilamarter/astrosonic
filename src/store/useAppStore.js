@@ -28,6 +28,8 @@ const pickArchetypeFields = (m) => {
   return { archetype, periodMs: clampPeriodMs(m?.periodMs) };
 };
 
+// RFC-010: the 5 Sound Shaper modules open as wider 2-bay split-panel windows.
+const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DELAY'];
 const DEFAULT_LAB_RECTS = {
   REVERB: { x: 140, y: 70, w: 740, h: 680 },
   INGEST: { x: 220, y: 100, w: 840, h: 580 },
@@ -38,7 +40,7 @@ const DEFAULT_LAB_RECTS = {
   ...Object.fromEntries(
     ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
-      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, w: 460, h: 320 },
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 330 } : { w: 460, h: 320 }) },
     ])
   ),
 };
@@ -156,6 +158,20 @@ export const INITIAL_BOOT_STATE = Object.freeze({
   eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
 });
 
+// Sound Shaper (Volca-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
+const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'delay']);
+export const createSoundShaper = () => ({ enabled: false, preset: '4/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
+// Pure rhythm masks for the Volca Sound Shaper 8-step strip (1 = gate open).
+export const SHAPER_PRESET_MASKS = Object.freeze({
+  '4/4': Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]),
+  'offbeat': Object.freeze([0, 1, 0, 1, 0, 1, 0, 1]),
+  'synco': Object.freeze([1, 0, 0, 1, 0, 1, 1, 0]),
+  'free': Object.freeze([1, 1, 1, 1, 1, 1, 1, 1]),
+});
+const withSoundShaper = (moduleName, mod) => (SOUND_SHAPER_MODULES.includes(moduleName) && mod
+  ? { ...mod, soundShaper: { ...createSoundShaper(), ...(mod.soundShaper || {}) } }
+  : mod);
+
 const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = resolveDatasetId(rawDataType)) => ({
   id,
   name: `Track ${id}`,
@@ -167,13 +183,13 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, mute: false, solo: false },
   mappingModules: {
-    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0 },
+    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
-    filter: { enabled: true, cutoff: 2500, resonance: 1.5 },
-    overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive },
+    filter: { enabled: true, cutoff: 2500, resonance: 1.5, soundShaper: createSoundShaper() },
+    overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
-    pan: { enabled: true, spread: 50 },
-    delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 },
+    pan: { enabled: true, spread: 50, soundShaper: createSoundShaper() },
+    delay: { enabled: false, time: '1/8', feedback: 30, mix: 0, soundShaper: createSoundShaper() },
     density: { enabled: true, rate: 4 },
     reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
   },
@@ -707,6 +723,36 @@ export const useAppStore = create(persist((set, get) => ({
       };
     }),
   })),
+  // Sound Shaper: merges a partial patch into one eligible module's soundShaper (rate 0..1, depth -1..+1).
+  updateTrackSoundShaper: (trackId, moduleName, patch) => set((s) => ({
+    tracks: s.tracks.map((t) => {
+      if (t.id !== trackId || !SOUND_SHAPER_MODULES.includes(moduleName) || !t.mappingModules?.[moduleName]) return t;
+      const next = { ...withSoundShaper(moduleName, t.mappingModules[moduleName]).soundShaper, ...(patch || {}) };
+      if (Number.isFinite(Number(next.rate))) next.rate = Math.max(0, Math.min(1, Number(next.rate)));
+      if (Number.isFinite(Number(next.depth))) next.depth = Math.max(-1, Math.min(1, Number(next.depth)));
+      return { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], soundShaper: next } } };
+    })
+  })),
+  // Sound Shaper: flips one of the 8 rhythm steps (0 <-> 1) and wakes the shaper.
+  toggleTrackSoundShaperStep: (trackId, moduleName, stepIndex) => set((s) => ({
+    tracks: s.tracks.map((t) => {
+      const i = Number(stepIndex);
+      if (t.id !== trackId || !SOUND_SHAPER_MODULES.includes(moduleName) || !t.mappingModules?.[moduleName] || !Number.isInteger(i) || i < 0 || i > 7) return t;
+      const cur = withSoundShaper(moduleName, t.mappingModules[moduleName]).soundShaper;
+      const steps = Array.from({ length: 8 }, (_, k) => (cur.steps?.[k] ? 1 : 0));
+      steps[i] = steps[i] ? 0 : 1;
+      return { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], soundShaper: { ...cur, steps, enabled: true } } } };
+    })
+  })),
+  // Sound Shaper: applies a rhythm preset (FREE keeps the current steps) and wakes the shaper.
+  applyTrackSoundShaperPreset: (trackId, moduleName, preset) => set((s) => ({
+    tracks: s.tracks.map((t) => {
+      if (t.id !== trackId || !SOUND_SHAPER_MODULES.includes(moduleName) || !t.mappingModules?.[moduleName] || !Object.prototype.hasOwnProperty.call(SHAPER_PRESET_MASKS, preset)) return t;
+      const cur = withSoundShaper(moduleName, t.mappingModules[moduleName]).soundShaper;
+      const steps = preset === 'free' ? [...cur.steps] : [...SHAPER_PRESET_MASKS[preset]];
+      return { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], soundShaper: { ...cur, preset, steps, enabled: true } } } };
+    })
+  })),
   updateDataSculpt: (trackId, paramKey, val) => set((s) => ({
     tracks: s.tracks.map((t) => t.id === trackId
       ? { ...t, dataSculpting: { ...t.dataSculpting, [paramKey]: val } }
@@ -1011,6 +1057,13 @@ export const useAppStore = create(persist((set, get) => ({
           }));
     }
     // Guard dangling custom_ dataTypes whose metadata / vault record no longer exists.
+    // Sound Shaper migration: backfill soundShaper defaults on eligible modules for pre-Shaper sessions.
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => ({
+        ...t,
+        mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, withSoundShaper(k, mod)]))
+      }));
+    }
     if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 3-track ceiling
     merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
     const knownCustom = new Set(merged.customDatasets.map((d) => d?.id));

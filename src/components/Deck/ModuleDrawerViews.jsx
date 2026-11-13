@@ -4,6 +4,7 @@ import { SliderRow } from '../Common/SliderRow.jsx';
 import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 import { EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
+import { VolcaShaperSplit } from './VolcaShaperSplit.jsx';
 
 // Drawer control wrapper: tags a SliderRow with the canonical MODULE_BOM parameter key (layout-neutral).
 export function DrawerFader({ paramKey, ...props }) {
@@ -45,7 +46,7 @@ export function SculptDrawerView() {
   );
 }
 
-export function PitchDrawerView() {
+function PitchControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(mm.pitch || {}) };
   const s = (k, v) => set('pitch', k, v);
@@ -58,6 +59,11 @@ export function PitchDrawerView() {
     </>
   );
 }
+
+export function PitchDrawerView() {
+  return <VolcaShaperSplit moduleName="pitch"><PitchControls /></VolcaShaperSplit>;
+}
+
 
 export function VelocityDrawerView() {
   const { mm, set } = useModuleDrawerState();

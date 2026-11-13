@@ -1,7 +1,12 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
+import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 
 export function DelayDrawerView() {
+  return <VolcaShaperSplit moduleName="delay"><DelayControls /></VolcaShaperSplit>;
+}
+
+function DelayControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: false, time: '1/8', feedback: 30, mix: 0, ...(mm.delay || {}) };
   const s = (k, v) => set('delay', k, v);

@@ -1,7 +1,12 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
+import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 
 export function FilterDrawerView() {
+  return <VolcaShaperSplit moduleName="filter"><FilterControls /></VolcaShaperSplit>;
+}
+
+function FilterControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: true, cutoff: 2500, resonance: 1.5, depth: 50, mode: 'lowpass', ...(mm.filter || {}) };
   const s = (k, v) => set('filter', k, v);
