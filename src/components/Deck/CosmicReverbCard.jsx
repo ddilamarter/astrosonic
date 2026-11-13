@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
 import { getSharedIREngine, describeIr } from '../../dsp/ir-engine.js';
@@ -9,10 +8,13 @@ import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 import { resolveConvPresetKey } from '../../dsp/ir-engine.js';
 import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 
-export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = false, onToggle, onOpen }) {
+export default function CosmicReverbCard({ activeTrack, activeColor }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
   const openFloatingLab = useAppStore((state) => state.openFloatingLab);
   const toggleFloatingLab = useAppStore((state) => state.toggleFloatingLab);
+  const isOpen = useAppStore((state) => Boolean(state.floatingLabs?.MOD_REVERB?.open));
+  const onToggle = () => toggleFloatingLab('MOD_REVERB');
+  const onOpen = () => openFloatingLab('MOD_REVERB');
   const customDatasets = useAppStore((state) => state.customDatasets || []);
   const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
   const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
@@ -132,14 +134,6 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
     ['SIZE', `${Math.round(size)}%`, 'size'],
     ['LOCUT', `${Math.round(lowCut)}Hz`, 'lowCut'],
     ['MIX', `${Math.round(mix)}%`, 'mix'],
-  ];
-
-  const drawerFaders = [
-    { key: 'preDelay', label: 'PRE', min: 0, max: 250, step: 1, value: preDelay, reset: 12, set: setPreDelay, fmt: (v) => `${Math.round(v)}ms` },
-    { key: 'decay', label: 'DECAY', min: 0.5, max: 10, step: 0.1, value: decay, reset: 1.4, set: setDecay, fmt: (v) => `${Number(v).toFixed(1)}s` },
-    { key: 'size', label: 'SIZE', min: 0, max: 100, step: 1, value: size, reset: 35, set: setSize, fmt: (v) => `${Math.round(v)}%` },
-    { key: 'lowCut', label: 'LOCUT', min: 20, max: 1000, step: 5, value: lowCut, reset: 150, set: setLowCut, fmt: (v) => `${Math.round(v)}Hz` },
-    { key: 'mix', label: 'MIX', min: 0, max: 100, step: 1, value: mix, reset: 25, set: setMix, fmt: (v) => `${Math.round(v)}%` },
   ];
 
   const handleFileUpload = (file) => {
@@ -274,77 +268,6 @@ export default function CosmicReverbCard({ activeTrack, activeColor, isOpen = fa
         </div>
       </div>
 
-      {isOpen && (
-      <div
-        className="tactile-popover eq-popover reverb-popover"
-        style={{
-          position: 'absolute',
-          top: 'calc(100% + 4px)',
-          // Single-column popover in both modes (convolution editing lives in the floating Reverb Lab)
-          left: 0,
-          right: 0,
-          width: '100%',
-          maxWidth: '100%',
-          boxSizing: 'border-box',
-          zIndex: 50,
-          padding: '12px',
-          borderRadius: '6px',
-          borderColor: `${activeColor}70`,
-        }}
-      >
-      {/* Top row: Reverb Lab launcher (unified layout for both engine modes) */}
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border)] min-h-[28px]">
-        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] leading-none">
-          REVERB PROCESSOR
-        </span>
-        <LabLauncher
-          dataSlot="c2-reverb-lab-btn"
-          icon="flask"
-          labId="REVERB"
-          label="Reverb Lab"
-          tone="emerald"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggle?.();
-          }}
-        />
-      </div>
-
-      {/* Control Body (dimmed when bypassed) */}
-      <div className={`flex-1 flex flex-col justify-between transition-opacity ${isEnabled ? '' : 'opacity-50 pointer-events-none'}`}>
-      <div className="space-y-2">
-        {drawerFaders.map(({ key, label, min, max, step, value, reset, set, fmt }) => (
-          <div key={key} className="flex items-center gap-2">
-            <span className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-medium w-11">{label}</span>
-            <input
-              type="range"
-              data-slot="c2-drawer-fader"
-              data-param-key={key}
-              min={min}
-              max={max}
-              step={step}
-              value={value}
-              style={{ accentColor: activeColor }}
-              onDoubleClick={() => {
-                set(reset);
-                updateTrackModule(activeTrack.id, 'reverb', key, reset);
-              }}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                set(val);
-                updateTrackModule(activeTrack.id, 'reverb', key, val);
-              }}
-              className="w-full h-1.5 bg-[var(--bg-color,#0d0f12)] rounded cursor-pointer"
-            />
-            <span className="text-[0.7rem] font-mono font-semibold text-[var(--text-main,#e2e8f0)] w-14 text-right">
-              {fmt(value)}
-            </span>
-          </div>
-        ))}
-      </div>
-      </div>
-      </div>
-      )}
     </div>
   );
 }

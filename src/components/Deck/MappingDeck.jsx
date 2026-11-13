@@ -1,25 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useAppStore, TRACK_PALETTE } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { SliderRow } from '../Common/SliderRow.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
 import { MODULE_REGISTRY, EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
 import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
-import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
+import { DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 
-// Drawer control wrapper: tags a SliderRow with the canonical MODULE_BOM parameter key (layout-neutral).
-function DrawerFader({ paramKey, ...props }) {
-  return (
-    <div data-slot="c2-drawer-fader" data-param-key={paramKey} style={{ display: 'contents' }}>
-      <SliderRow {...props} />
-    </div>
-  );
-}
-
-// Unified 56px 2-tier tactile faceplate with a modeless popover (shared by Modules 01-04; mirrors Module 05).
-function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activePopover, setActivePopover, activeColor, children }) {
-  const open = activePopover === id;
-  const toggleOpen = () => setActivePopover((p) => (p === id ? null : id));
+// Unified 46px 2-tier tactile faceplate. Open state is owned by the floating lab store (MOD_* windows).
+function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activeColor }) {
+  const isOpen = useAppStore((s) => Boolean(s.floatingLabs?.[labKey]?.open));
+  const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
+  const toggleOpen = () => toggleFloatingLab(labKey);
 
   return (
     <div
@@ -33,7 +25,7 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
         className="tactile-chassis eq-strip"
         role="button"
         tabIndex={0}
-        aria-expanded={open}
+        aria-expanded={isOpen}
         onClick={toggleOpen}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
@@ -65,7 +57,7 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
             className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
             onClick={(e) => {
               e.stopPropagation();
-              if (!enabled) setActivePopover(id);
+              if (!enabled) openFloatingLab(labKey);
               onToggle();
             }}
           >
@@ -78,14 +70,14 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
             tabIndex={0}
             onClick={(e) => {
               e.stopPropagation();
-              if (!enabled) setActivePopover(id); // Asymmetric auto-open: ON opens drawer (closes others)
+              if (!enabled) openFloatingLab(labKey); // Asymmetric auto-open: ON opens the floating window
               onToggle();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!enabled) setActivePopover(id);
+                if (!enabled) openFloatingLab(labKey);
                 onToggle();
               }
             }}
@@ -99,10 +91,10 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
           <button
             type="button"
             className="cyber-badge font-mono font-bold px-2 py-0.5"
-            aria-expanded={open}
+            aria-expanded={isOpen}
             style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
           >
-            {open ? 'CLOSE ▲' : 'EDIT ▼'}
+            {isOpen ? 'CLOSE ▲' : 'EDIT ▼'}
           </button>
         </div>
 
@@ -137,54 +129,22 @@ function ModuleStrip({ id, title, ariaLabel, physics, utility, enabled, onToggle
         </div>
       </div>
 
-      {open && (
-        <div
-          className="tactile-popover eq-popover"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            left: 0,
-            right: 0,
-            zIndex: 50,
-            padding: '12px',
-            borderRadius: '6px',
-            borderColor: `${activeColor}70`
-          }}
-        >
-          {children}
-        </div>
-      )}
     </div>
   );
 }
 
 export function MappingDeck() {
-  const [activePopover, setActivePopover] = useState(null); // 'pitch' | 'velocity' | 'filter' | 'overdrive' | 'eq' | null
-
-  useEffect(() => {
-    if (!activePopover) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setActivePopover(null);
-    };
-    const onPointerDown = (e) => {
-      if (!e.target.closest?.(`[data-popover-root="${activePopover}"]`)) setActivePopover(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('mousedown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('mousedown', onPointerDown);
-    };
-  }, [activePopover]);
   const sculpt = useAppStore((s) => s.sculpt);
   const updateSculpt = useAppStore((s) => s.updateSculpt);
   const bpm = useAppStore((s) => s.bpm);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
   const toggleRackBypass = useAppStore((s) => s.toggleRackBypass);
   const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
+  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
   const amalgamationEnabled = useAppStore((s) => s.amalgamationEnabled);
   const toggleAmalgamationEnabled = useAppStore((s) => s.toggleAmalgamationEnabled);
   const isLabOpen = useAppStore((s) => Boolean(s.floatingLabs?.MODULATION?.open));
+  const eqIsOpen = useAppStore((s) => Boolean(s.floatingLabs?.MOD_EQ?.open));
 
   const drawersOpen = useAppStore((s) => s.drawersOpen);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
@@ -351,6 +311,7 @@ export function MappingDeck() {
           {/* SCULPTING STRIP (Module 01: Slew Limiting + Invert Curve, consolidated) */}
           <ModuleStrip
             id="sculpt"
+            labKey="MOD_SCULPT"
             title={MODULE_REGISTRY.sculpt.title}
             ariaLabel="Toggle Sculpting"
             {...narrativeFor('sculpt')}
@@ -363,51 +324,13 @@ export function MappingDeck() {
               ['SMOOTH', `${sculpt.slewAttack}/${sculpt.slewDecay}ms`, 'slewAttack'],
               ['INVERT', sculpt.invert ? 'INV' : 'NORM', 'invert']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <DrawerFader paramKey="slewAttack"
-              label="Attack Smoothing"
-              value={sculpt.slewAttack}
-              min={0}
-              max={2000}
-              step={10}
-              defaultValue={100}
-              unit=" ms"
-              onChange={(slewAttack) => updateSculpt({ slewAttack })}
-            />
-            <SliderRow
-              label="Decay Smoothing"
-              value={sculpt.slewDecay}
-              min={0}
-              max={4000}
-              step={10}
-              defaultValue={500}
-              unit=" ms"
-              onChange={(slewDecay) => updateSculpt({ slewDecay })}
-            />
-            <div className="mode-dropdown-bar" style={{ marginTop: '12px' }}>
-              <span className="mode-dropdown-label">Invert Curve</span>
-              <button
-                type="button"
-                className="cyber-badge"
-                role="switch"
-                data-slot="c2-drawer-fader"
-                data-param-key="invert"
-                aria-checked={sculpt.invert}
-                onClick={() => updateSculpt({ invert: !sculpt.invert })}
-                style={{ cursor: 'pointer', color: sculpt.invert ? activeColor : 'var(--text-muted)' }}
-              >
-                {sculpt.invert ? 'INVERTED' : 'NORMAL'}
-              </button>
-            </div>
-            <span className="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
-          </ModuleStrip>
+          />
 
           {/* PITCH STRIP (Module 02 in rack order) */}
           <ModuleStrip
             id="pitch"
+            labKey="MOD_PITCH"
             title={MODULE_REGISTRY.pitch.title}
             ariaLabel="Toggle Pitch"
             {...narrativeFor('pitch')}
@@ -420,52 +343,13 @@ export function MappingDeck() {
               ['DEPTH', `${pitchState.depth}%`, 'depth'],
               ['SNAP', `${pitchState.snap}%`, 'snap']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <DrawerFader paramKey="depth"
-              label="Modulation Depth"
-              value={pitchState.depth}
-              min={0}
-              max={100}
-              defaultValue={50}
-              unit="%"
-              onChange={(depth) => updateTrackModule(activeTrack?.id, 'pitch', 'depth', depth)}
-            />
-            <DrawerFader paramKey="register"
-              label="Octave"
-              value={pitchState.register}
-              displayValue={`${pitchState.register > 0 ? '+' : ''}${pitchState.register} (${pitchState.register === 0 ? 'Normal' : pitchState.register > 0 ? 'High' : 'Sub'})`}
-              min={-2}
-              max={2}
-              defaultValue={0}
-              onChange={(register) => updateTrackModule(activeTrack?.id, 'pitch', 'register', register)}
-            />
-            <DrawerFader paramKey="snap"
-              label="Tune to Scale"
-              value={pitchState.snap}
-              displayValue={`${pitchState.snap}% (${pitchState.snap === 0 ? 'Raw Drift' : pitchState.snap === 100 ? 'Quantized' : 'Blended'})`}
-              min={0}
-              max={100}
-              defaultValue={0}
-              onChange={(snap) => updateTrackModule(activeTrack?.id, 'pitch', 'snap', snap)}
-            />
-            <DrawerFader paramKey="glide"
-              label="Glide / Portamento"
-              value={pitchState.glide}
-              min={0}
-              max={200}
-              step={5}
-              defaultValue={0}
-              unit=" ms"
-              onChange={(glide) => updateTrackModule(activeTrack?.id, 'pitch', 'glide', glide)}
-            />
-          </ModuleStrip>
+          />
 
           {/* VELOCITY STRIP (Module 02) */}
           <ModuleStrip
             id="velocity"
+            labKey="MOD_VELOCITY"
             title={MODULE_REGISTRY.velocity.title}
             ariaLabel="Toggle Velocity"
             {...narrativeFor('velocity')}
@@ -478,73 +362,20 @@ export function MappingDeck() {
               ['DRIVE', `${velState.curve}%`, 'curve'],
               ['SMOOTH', `${velState.smooth}ms`, 'smooth']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Mode</span>
-              <select
-                value={velState.mode}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'velocity', 'mode', e.target.value)}
-              >
-                <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
-                <option value="transient">Transient Punch (Attack Edge)</option>
-                <option value="expander">VCA Expander (Dynamic Contrast)</option>
-              </select>
-            </div>
-            <DrawerFader paramKey="depth"
-              label="Modulation Depth"
-              value={velState.depth}
-              min={0}
-              max={100}
-              defaultValue={100}
-              unit="%"
-              onChange={(depth) => updateTrackModule(activeTrack?.id, 'velocity', 'depth', depth)}
-            />
-            <DrawerFader paramKey="floor"
-              label="Base Floor"
-              value={velState.floor}
-              min={0}
-              max={100}
-              defaultValue={0}
-              unit="%"
-              onChange={(floor) => updateTrackModule(activeTrack?.id, 'velocity', 'floor', floor)}
-            />
-            <DrawerFader paramKey="curve"
-              label="Drive / Ratio"
-              value={velState.curve}
-              displayValue={`${velState.curve}% (${velState.curve === 0 ? 'Linear' : velState.curve > 0 ? 'Punch' : 'Compressed'})`}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              onChange={(curve) => updateTrackModule(activeTrack?.id, 'velocity', 'curve', curve)}
-            />
-            <DrawerFader paramKey="smooth"
-              label="Envelope Smoothing"
-              value={velState.smooth}
-              min={0}
-              max={500}
-              step={5}
-              defaultValue={0}
-              unit=" ms"
-              onChange={(smooth) => updateTrackModule(activeTrack?.id, 'velocity', 'smooth', smooth)}
-            />
-          </ModuleStrip>
+          />
 
           {/* REVERB STRIP (Module 03 - POST-FX aux, physically relocated above the fold) */}
           <CosmicReverbCard
             key="reverb"
             activeColor={activeColor}
             activeTrack={activeTrack}
-            isOpen={activePopover === 'reverb'}
-            onToggle={() => setActivePopover(activePopover === 'reverb' ? null : 'reverb')}
-            onOpen={() => setActivePopover('reverb')}
           />
 
           {/* FILTER STRIP (Module 04) */}
           <ModuleStrip
             id="filter"
+            labKey="MOD_FILTER"
             title={MODULE_REGISTRY.filter.title}
             ariaLabel="Toggle Filter"
             {...narrativeFor('filter')}
@@ -555,46 +386,13 @@ export function MappingDeck() {
               ['CUTOFF', `${filterState.cutoff}Hz`, 'cutoff'],
               ['RES', Number(filterState.resonance).toFixed(1), 'resonance']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar" data-slot="c2-drawer-mode" data-param-key="mode">
-              <span className="mode-dropdown-label">Mode</span>
-              <select
-                value={filterState.mode || 'lowpass'}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'filter', 'mode', e.target.value)}
-              >
-                <option value="lowpass">Lowpass</option>
-                <option value="bandpass">Bandpass</option>
-                <option value="highpass">Highpass</option>
-              </select>
-            </div>
-            <DrawerFader paramKey="cutoff"
-              label="Base Cutoff (Floor)"
-              value={filterState.cutoff}
-              min={20}
-              max={5000}
-              step={10}
-              defaultValue={2500}
-              unit=" Hz"
-              onChange={(cutoff) => updateTrackModule(activeTrack?.id, 'filter', 'cutoff', cutoff)}
-            />
-            <DrawerFader paramKey="resonance"
-              label="Resonance (Q)"
-              value={filterState.resonance}
-              displayValue={Number(filterState.resonance).toFixed(1)}
-              min={0.1}
-              max={10}
-              step={0.1}
-              defaultValue={1.5}
-              onChange={(resonance) => updateTrackModule(activeTrack?.id, 'filter', 'resonance', resonance)}
-            />
-          </ModuleStrip>
+          />
 
           {/* ANALOG OVERDRIVE STRIP (Module 04) */}
           <ModuleStrip
             id="overdrive"
+            labKey="MOD_OVERDRIVE"
             title={MODULE_REGISTRY.overdrive.title}
             ariaLabel="Toggle Analog Overdrive"
             {...narrativeFor('overdrive')}
@@ -607,59 +405,8 @@ export function MappingDeck() {
               ['WARM', `${driveState.warmth}%`, 'warmth'],
               ['MIX', `${driveState.mix}%`, 'mix']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Mode</span>
-              <select
-                value={driveMode.id}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'overdrive', 'mode', e.target.value)}
-              >
-                {OVERDRIVE_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>{OVERDRIVE_DISPLAY[m.id]?.name || m.name}</option>
-                ))}
-              </select>
-            </div>
-            <DrawerFader paramKey="drive"
-              label="Drive Amount"
-              value={driveState.drive}
-              min={0}
-              max={100}
-              defaultValue={50}
-              unit="%"
-              onChange={(drive) => updateTrackModule(activeTrack?.id, 'overdrive', 'drive', drive)}
-            />
-            <DrawerFader paramKey="tone"
-              label="Mid Focus Sweep"
-              value={driveState.tone}
-              min={300}
-              max={2500}
-              step={50}
-              defaultValue={800}
-              unit=" Hz"
-              onChange={(tone) => updateTrackModule(activeTrack?.id, 'overdrive', 'tone', tone)}
-            />
-            <DrawerFader paramKey="warmth"
-              label="Harmonic Warmth (Even Order)"
-              value={driveState.warmth}
-              min={0}
-              max={20}
-              defaultValue={5}
-              unit="%"
-              onChange={(warmth) => updateTrackModule(activeTrack?.id, 'overdrive', 'warmth', warmth)}
-            />
-            <DrawerFader paramKey="mix"
-              label="Dry / Wet Mix"
-              value={driveState.mix}
-              min={0}
-              max={100}
-              defaultValue={50}
-              unit="%"
-              onChange={(mix) => updateTrackModule(activeTrack?.id, 'overdrive', 'mix', mix)}
-            />
-          </ModuleStrip>
+          />
 
           {/* 5-BAND GRAPHIC EQ SLIM STRIP (Module 05) */}
           <div
@@ -674,13 +421,13 @@ export function MappingDeck() {
               className="tactile-chassis eq-strip"
               role="button"
               tabIndex={0}
-              aria-expanded={activePopover === 'eq'}
-              onClick={() => setActivePopover((p) => (p === 'eq' ? null : 'eq'))}
+              aria-expanded={eqIsOpen}
+              onClick={() => toggleFloatingLab('MOD_EQ')}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  setActivePopover((p) => (p === 'eq' ? null : 'eq'));
+                  toggleFloatingLab('MOD_EQ');
                 }
               }}
               style={{
@@ -706,7 +453,7 @@ export function MappingDeck() {
                 className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!eqState.enabled) setActivePopover('eq');
+                  if (!eqState.enabled) openFloatingLab('MOD_EQ');
                   updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
               >
@@ -719,14 +466,14 @@ export function MappingDeck() {
                 tabIndex={0}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!eqState.enabled) setActivePopover('eq');
+                  if (!eqState.enabled) openFloatingLab('MOD_EQ');
                   updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (!eqState.enabled) setActivePopover('eq');
+                    if (!eqState.enabled) openFloatingLab('MOD_EQ');
                     updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                   }
                 }}
@@ -742,10 +489,10 @@ export function MappingDeck() {
               <button
                 type="button"
                 className="cyber-badge font-mono font-bold px-2 py-0.5"
-                aria-expanded={activePopover === 'eq'}
+                aria-expanded={eqIsOpen}
                 style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
               >
-                {activePopover === 'eq' ? 'CLOSE ▲' : 'EDIT ▼'}
+                {eqIsOpen ? 'CLOSE ▲' : 'EDIT ▼'}
               </button>
               </div>
 
@@ -782,91 +529,6 @@ export function MappingDeck() {
               </div>
             </div>
 
-            {activePopover === 'eq' && (
-              <div
-                className="tactile-popover eq-popover"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 4px)',
-                  left: 0,
-                  right: 0,
-                  zIndex: 50,
-                  padding: '12px',
-                  borderRadius: '6px',
-                  borderColor: `${activeColor}70`
-                }}
-              >
-                <div className="mode-dropdown-bar">
-                  <span className="mode-dropdown-label">Mode</span>
-                  <select
-                    value={eqState.topology}
-                    onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', 'topology', e.target.value)}
-                  >
-                    <option value="api">{EQ_TOPOLOGY_LABELS.api.name}</option>
-                    <option value="baxandall">{EQ_TOPOLOGY_LABELS.baxandall.name}</option>
-                    <option value="pultec">{EQ_TOPOLOGY_LABELS.pultec.name}</option>
-                  </select>
-                </div>
-
-                <div
-                  className="eq-container"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: '6px',
-                    marginTop: '12px',
-                    padding: '10px',
-                    background: 'rgba(0,0,0,0.2)',
-                    borderRadius: '6px',
-
-                    opacity: eqState.enabled ? 1 : 0.5
-                  }}
-                >
-                  {[['60', 'low'], ['250', 'lowMid'], ['1K', 'mid'], ['4K', 'highMid'], ['12K', 'high']].map(([freq, bandKey]) => (
-                    <div
-                      key={freq}
-                      className="eq-band"
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        flex: 1,
-                        minWidth: 0
-                      }}
-                    >
-                      <div className="recessed-fader-track" style={{ height: '100px', padding: '0 4px' }}>
-                        <div className="fader-zero-detent" />
-                        <input
-                          type="range"
-                          data-slot="c2-drawer-fader"
-                          data-param-key={bandKey}
-                          className="eq-fader"
-                          min="-12"
-                          max="12"
-                          step="0.1"
-                          value={eqState[bandKey]}
-                          onChange={(e) => updateTrackModule(activeTrack?.id, 'eq', bandKey, Number(e.target.value))}
-                          onDoubleClick={() => updateTrackModule(activeTrack?.id, 'eq', bandKey, 0)}
-                          style={{
-                            writingMode: 'vertical-lr',
-                            direction: 'rtl',
-                            height: '100px',
-                            margin: 0,
-                            cursor: 'pointer'
-                          }}
-                        />
-                      </div>
-                      <span className="font-mono text-[0.625rem] text-[var(--text-dim)]" style={{ fontSize: '0.625rem', color: 'var(--text-dim, var(--text-muted))', marginTop: '8px' }}>
-                        {freq}
-                      </span>
-                      <span className="cyber-badge font-mono text-[0.625rem] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'center', maxWidth: '100%' }}>
-                        {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)} dB
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
 
@@ -874,6 +536,7 @@ export function MappingDeck() {
           {/* DELAY STRIP (Module 08: metric-synced, rendered into the track PCM) */}
           <ModuleStrip
             id="delay"
+            labKey="MOD_DELAY"
             title={MODULE_REGISTRY.delay.title}
             ariaLabel="Toggle Delay"
             {...narrativeFor('delay')}
@@ -884,46 +547,13 @@ export function MappingDeck() {
               ['FEEDBACK', `${delayState.feedback}%`, 'feedback'],
               ['MIX', `${delayState.mix}%`, 'mix']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Time</span>
-              <select
-                value={delayState.time}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'delay', 'time', e.target.value)}
-              >
-                <option value="1/16">1/16 (Sixteenth)</option>
-                <option value="1/8">1/8 (Eighth)</option>
-                <option value="1/8D">1/8D (Dotted Eighth)</option>
-                <option value="1/4">1/4 (Quarter)</option>
-                <option value="1/2">1/2 (Half)</option>
-              </select>
-            </div>
-            <DrawerFader paramKey="feedback"
-              label="Feedback"
-              value={delayState.feedback}
-              min={0}
-              max={88}
-              defaultValue={30}
-              unit="%"
-              onChange={(feedback) => updateTrackModule(activeTrack?.id, 'delay', 'feedback', feedback)}
-            />
-            <DrawerFader paramKey="mix"
-              label="Mix"
-              value={delayState.mix}
-              min={0}
-              max={100}
-              defaultValue={0}
-              unit="%"
-              onChange={(mix) => updateTrackModule(activeTrack?.id, 'delay', 'mix', mix)}
-            />
-          </ModuleStrip>
+          />
 
           {/* PAN STRIP (Module 06) */}
           <ModuleStrip
             id="pan"
+            labKey="MOD_PAN"
             title={MODULE_REGISTRY.pan.title}
             ariaLabel="Toggle Stereo Panner"
             {...narrativeFor('pan')}
@@ -934,44 +564,13 @@ export function MappingDeck() {
               ['WIDTH', `${panState.depth}%`, 'depth'],
               ['OFFSET', `${panState.offset}%`, 'offset']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Mode</span>
-              <select
-                value={panState.mode}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'pan', 'mode', e.target.value)}
-              >
-                <option value="transit">Transit Sweep (Left ➔ Right)</option>
-                <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
-                <option value="data">Dynamic Flux (Modulated by Data)</option>
-              </select>
-            </div>
-            <DrawerFader paramKey="depth"
-              label="Modulation Depth"
-              value={panState.depth}
-              min={0}
-              max={100}
-              defaultValue={100}
-              unit="%"
-              onChange={(depth) => updateTrackModule(activeTrack?.id, 'pan', 'depth', depth)}
-            />
-            <DrawerFader paramKey="offset"
-              label="Center Offset"
-              value={panState.offset}
-              displayValue={`${panState.offset}% (${panState.offset === 0 ? 'Center' : panState.offset < 0 ? 'Left' : 'Right'})`}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              onChange={(offset) => updateTrackModule(activeTrack?.id, 'pan', 'offset', offset)}
-            />
-          </ModuleStrip>
+          />
 
           {/* DENSITY STRIP (Module 07) */}
           <ModuleStrip
             id="density"
+            labKey="MOD_DENSITY"
             title={MODULE_REGISTRY.density.title}
             ariaLabel="Toggle Arpeggiator / Density"
             {...narrativeFor('density')}
@@ -983,50 +582,8 @@ export function MappingDeck() {
               ['GATE', `${densityState.gate}%`, 'gate'],
               ['THRESH', `${densityState.thresh}%`, 'thresh']
             ]}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
             activeColor={activeColor}
-          >
-            <div className="mode-dropdown-bar">
-              <span className="mode-dropdown-label">Mode</span>
-              <select
-                value={densityState.grid}
-                onChange={(e) => updateTrackModule(activeTrack?.id, 'density', 'grid', Number(e.target.value))}
-              >
-                <option value={4}>1/4 Note (Beat Pulse)</option>
-                <option value={8}>1/8 Note (Groove)</option>
-                <option value={16}>1/16 Note (Fast Step)</option>
-                <option value={32}>1/32 Note (Roll)</option>
-              </select>
-            </div>
-            <DrawerFader paramKey="depth"
-              label="Modulation Depth (Ratchet)"
-              value={densityState.depth}
-              min={0}
-              max={100}
-              defaultValue={75}
-              unit="%"
-              onChange={(depth) => updateTrackModule(activeTrack?.id, 'density', 'depth', depth)}
-            />
-            <DrawerFader paramKey="gate"
-              label="Gate Length"
-              value={densityState.gate}
-              min={10}
-              max={95}
-              defaultValue={50}
-              unit="%"
-              onChange={(gate) => updateTrackModule(activeTrack?.id, 'density', 'gate', gate)}
-            />
-            <DrawerFader paramKey="thresh"
-              label="Activity Threshold"
-              value={densityState.thresh}
-              min={0}
-              max={90}
-              defaultValue={20}
-              unit="%"
-              onChange={(thresh) => updateTrackModule(activeTrack?.id, 'density', 'thresh', thresh)}
-            />
-          </ModuleStrip>
+          />
 
         </div>
       </div>

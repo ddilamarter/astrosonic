@@ -6,6 +6,7 @@ import TrackManager from '../components/TrackManager.jsx';
 import { ModulationLabView, LIVE_TARGET_DESTINATIONS } from '../components/Modal/ModulationLabView.jsx';
 import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
+import { FloatingLabModal } from '../components/Modal/FloatingLabModal.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
 import { useAppStore, computeScrubSnap, computeMetricBar } from '../store/useAppStore.js';
 import { SynthEngine, applySculptBitePCM, applyKineticGatePCM, applyDynCompPCM, DELAY_FB_CEILING } from '../dsp/synth-engine.js';
@@ -40,6 +41,15 @@ import {
 } from '../constants/blueprintManifest.js';
 
 const bySlot = (root, slot) => [...root.querySelectorAll(`[data-slot="${slot}"]`)];
+
+// Drawer controls live in the floating MOD_* window (FloatingLabModal), not inside the faceplate strip.
+const labFor = (key) => `MOD_${key.toUpperCase()}`;
+const floatingWindowFor = (container, key) =>
+  document.querySelector(`[data-lab-type="${labFor(key)}"]`) || container;
+const renderWithFloatingWindow = (key) => {
+  useAppStore.getState().openFloatingLab(labFor(key));
+  return render(<><MappingDeck /><FloatingLabModal /></>);
+};
 
 describe('Blueprint contract: Header', () => {
   it.each(HEADER_ELEMENTS.map((e) => [e.id, e.tag]))(
@@ -375,17 +385,16 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     it.each(Object.entries(MODULE_BOM).map(([id, params]) => [id, params]))(
       '%s drawer parameter keys exactly equal Tier 2 faceplate keys (and the BOM)',
       (id, params) => {
-        const { container } = render(<MappingDeck />);
+        const { container } = renderWithFloatingWindow(id);
         const strip = stripFor(container, id);
-        const toggle = strip.querySelector('[role="button"][aria-expanded]');
-        fireEvent.click(toggle);
 
         const faceplate = [
           ...bySlot(strip, 'c2-readout-label'),
           ...bySlot(strip, 'c2-readout-value')
         ];
-        const drawerFaders = bySlot(strip, 'c2-drawer-fader');
-        const drawerModes = bySlot(strip, 'c2-drawer-mode');
+        const drawerRoot = floatingWindowFor(container, id);
+        const drawerFaders = bySlot(drawerRoot, 'c2-drawer-fader');
+        const drawerModes = bySlot(drawerRoot, 'c2-drawer-mode');
         const drawer = [...drawerFaders, ...drawerModes];
         const bomKeys = params.map((p) => p.key).sort();
         // Enum params (mode) bind to the drawer mode select + faceplate badge; numeric params to faders + readouts
@@ -419,11 +428,10 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
   });
 
   it('reverb drawer exposes the Reverb Lab button and 5 canonical faders', () => {
-    const { container } = render(<MappingDeck />);
-    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
-    fireEvent.click(strip.querySelector('[role="button"][aria-expanded]'));
-    expect(bySlot(strip, 'c2-reverb-lab-btn').length).toBe(1);
-    expect(bySlot(strip, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
+    const { container } = renderWithFloatingWindow('reverb');
+    const windowRoot = floatingWindowFor(container, 'reverb');
+    expect(bySlot(windowRoot, 'c2-reverb-lab-btn').length).toBe(1);
+    expect(bySlot(windowRoot, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
       'preDelay', 'decay', 'size', 'lowCut', 'mix'
     ]);
   });
@@ -514,13 +522,12 @@ describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, wave
   });
 
   it('removes the redundant internal Slew Limiting ON/OFF toggle from the Sculpt drawer', () => {
-    const { container } = render(<MappingDeck />);
-    const sculptStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'sculpt');
-    fireEvent.click(sculptStrip.querySelector('[role="button"][aria-expanded]'));
-    const labels = [...sculptStrip.querySelectorAll('.mode-dropdown-label')].map((n) => n.textContent);
+    const { container } = renderWithFloatingWindow('sculpt');
+    const sculptWindow = floatingWindowFor(container, 'sculpt');
+    const labels = [...sculptWindow.querySelectorAll('.mode-dropdown-label')].map((n) => n.textContent);
     expect(labels).not.toContain('Slew Limiting');
     expect(labels).toContain('Invert Curve');
-    expect(sculptStrip.querySelector('[data-param-key="invert"]')).not.toBeNull();
+    expect(sculptWindow.querySelector('[data-param-key="invert"]')).not.toBeNull();
   });
 
   it('C2 waveform canvas height is shrunk by 15-20% from the prior 150px baseline', () => {

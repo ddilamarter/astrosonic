@@ -34,6 +34,13 @@ const DEFAULT_LAB_RECTS = {
   PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
   OBSERVATORY: { x: 180, y: 80, w: 840, h: 580 },
   MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
+  // C2 module drawers (1:1 lifted into floating windows). Order mirrors MODULE_KEYS (01-10).
+  ...Object.fromEntries(
+    ['SCULPT', 'PITCH', 'VELOCITY', 'REVERB', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
+      `MOD_${k}`,
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, w: 460, h: 320 },
+    ])
+  ),
 };
 
 // Resolve an explicit lab key, or fall back to the top-most open lab (highest zIndex).
@@ -433,6 +440,11 @@ export const useAppStore = create(persist((set, get) => ({
     PROVENANCE: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.PROVENANCE } },
     OBSERVATORY: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.OBSERVATORY } },
     MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
+    ...Object.fromEntries(
+      Object.keys(DEFAULT_LAB_RECTS)
+        .filter((k) => k.startsWith('MOD_'))
+        .map((k) => [k, { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS[k] } }])
+    ),
   },
   labZCounter: 50,
   // Observatory -> Sanitizer bridge draft (volatile): { id, name, points, archetype, periodMs, domainUnit } | null
@@ -461,9 +473,22 @@ export const useAppStore = create(persist((set, get) => ({
     const cur = s.floatingLabs[type];
     if (!cur) return {};
     const z = s.labZCounter + 1;
+    let rect = cur.rect;
+    if (type.startsWith('MOD_')) {
+      // Nudge +28,+28 when another open MOD_* window already occupies the same (x, y).
+      const collides = Object.keys(s.floatingLabs).some((k) =>
+        k !== type && k.startsWith('MOD_') && s.floatingLabs[k].open &&
+        s.floatingLabs[k].rect.x === rect.x && s.floatingLabs[k].rect.y === rect.y
+      );
+      if (collides) {
+        const maxX = Math.max(0, (typeof window !== 'undefined' ? window.innerWidth : 1280) - rect.w);
+        const maxY = Math.max(0, (typeof window !== 'undefined' ? window.innerHeight : 800) - rect.h);
+        rect = { ...rect, x: Math.min(rect.x + 28, maxX), y: Math.min(rect.y + 28, maxY) };
+      }
+    }
     return {
       labZCounter: z,
-      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z, payload } },
+      floatingLabs: { ...s.floatingLabs, [type]: { ...cur, open: true, zIndex: z, payload, rect } },
     };
   }),
   toggleFloatingLab: (type) => set((s) => {

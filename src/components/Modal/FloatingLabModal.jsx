@@ -7,6 +7,18 @@ import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
 import { ModulationLabView } from './ModulationLabView.jsx';
 import { StagingBay } from '../archetypes/StagingBay/StagingBay.jsx';
 import { useLiveVault } from '../archetypes/StagingBay/useLiveVault.js';
+import {
+  SculptDrawerView,
+  PitchDrawerView,
+  VelocityDrawerView,
+  ReverbDrawerView,
+  FilterDrawerView,
+  OverdriveDrawerView,
+  EqDrawerView,
+  PanDrawerView,
+  DensityDrawerView,
+  DelayDrawerView
+} from '../Deck/ModuleDrawerViews';
 
 const INGEST_VIEW_TABS = [
   { id: 'vault', label: '[ SANITIZER VAULT ]' },
@@ -62,7 +74,18 @@ const LAB_REGISTRY = {
   INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
   PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
   OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: IngestLabFloatingView },
-  MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView }
+  MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView },
+  // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
+  MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 360, minH: 220 },
+  MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 360, minH: 220 },
+  MOD_VELOCITY: { title: '03 VELOCITY', icon: '∿', View: VelocityDrawerView, minW: 360, minH: 220 },
+  MOD_REVERB: { title: '04 REVERB', icon: '∿', View: ReverbDrawerView, minW: 360, minH: 220 },
+  MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 360, minH: 220 },
+  MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 360, minH: 220 },
+  MOD_EQ: { title: '07 EQ', icon: '∿', View: EqDrawerView, minW: 360, minH: 220 },
+  MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 360, minH: 220 },
+  MOD_DENSITY: { title: '09 DENSITY', icon: '∿', View: DensityDrawerView, minW: 360, minH: 220 },
+  MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 360, minH: 220 }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)
@@ -94,6 +117,8 @@ function LabWindow({ type, entry }) {
   if (!lab) return null;
   const { rect, isMaximized } = entry;
   const View = lab.View;
+  const minW = lab.minW ?? MIN_W;
+  const minH = lab.minH ?? MIN_H;
 
   // ---- Dragging (title bar, native pointer capture) ----
   const onDragStart = (e) => {
@@ -129,14 +154,14 @@ function LabWindow({ type, entry }) {
     const ddx = e.clientX - d.px;
     const ddy = e.clientY - d.py;
     let { x, y, w, h } = d;
-    if (dx === 1) w = clamp(d.w + ddx, MIN_W, Math.max(MIN_W, window.innerWidth - d.x));
+    if (dx === 1) w = clamp(d.w + ddx, minW, Math.max(minW, window.innerWidth - d.x));
     if (dx === -1) {
-      w = clamp(d.w - ddx, MIN_W, Math.max(MIN_W, d.x + d.w));
+      w = clamp(d.w - ddx, minW, Math.max(minW, d.x + d.w));
       x = d.x + d.w - w;
     }
-    if (dy === 1) h = clamp(d.h + ddy, MIN_H, Math.max(MIN_H, window.innerHeight - d.y));
+    if (dy === 1) h = clamp(d.h + ddy, minH, Math.max(minH, window.innerHeight - d.y));
     if (dy === -1) {
-      h = clamp(d.h - ddy, MIN_H, Math.max(MIN_H, d.y + d.h));
+      h = clamp(d.h - ddy, minH, Math.max(minH, d.y + d.h));
       y = d.y + d.h - h;
     }
     setFloatingLabRect({ x, y, w, h });
@@ -166,8 +191,8 @@ function LabWindow({ type, entry }) {
         style={{
           ...panelStyle,
           zIndex: entry.zIndex,
-          minWidth: MIN_W,
-          minHeight: MIN_H,
+          minWidth: minW,
+          minHeight: minH,
           color: 'var(--text-main)',
           background: 'var(--lab-surface, #161b26)',
           border: '1px solid var(--border)',
