@@ -53,7 +53,7 @@ const resolveLabKey = (labs, type) => {
   return best;
 };
 
-export const MAX_TRACKS = 6;
+export const MAX_TRACKS = 3;
 
 export const TRACK_PALETTE = [
   '#d48b94', // 1. Dusty Rose
@@ -223,7 +223,7 @@ const readUserGlobalPresets = () => {
 };
 
 // Build a full track list from a preset snapshot (merged over fresh createTrack defaults).
-const buildTracksFromSnapshot = (snapTracks) => snapTracks.map((t, i) => {
+const buildTracksFromSnapshot = (snapTracks) => snapTracks.slice(0, MAX_TRACKS).map((t, i) => {
   const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || i + 1, resolveDatasetId(t?.dataType || CUSTOM_FALLBACK_DATA_TYPE));
   const mm = { ...base.mappingModules };
   Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
@@ -531,7 +531,7 @@ export const useAppStore = create(persist((set, get) => ({
     return { floatingLabs: { ...s.floatingLabs, [type]: { ...cur, rect: { ...cur.rect, ...rect } } } };
   }),
   theme: 'default',
-  visMode: 'timeline', // 'timeline' | 'spectrum' | 'spectrogram'
+  visMode: 'timeline', // 'timeline' | 'off'
   searchQuery: '',
   infoBlurbOpen: false,
   drawersOpen: {
@@ -1011,6 +1011,7 @@ export const useAppStore = create(persist((set, get) => ({
           }));
     }
     // Guard dangling custom_ dataTypes whose metadata / vault record no longer exists.
+    if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 3-track ceiling
     merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
     const knownCustom = new Set(merged.customDatasets.map((d) => d?.id));
     const guardType = (dt) => (isCustomId(dt) && !knownCustom.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);

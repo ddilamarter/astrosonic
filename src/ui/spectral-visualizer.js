@@ -63,6 +63,18 @@ export class SpectralVisualizer {
 
   setMode(mode) {
     this.mode = mode;
+    if (mode === 'off') {
+      // Cancel any scheduled frame immediately
+      if (this.animId) {
+        cancelAnimationFrame(this.animId);
+        this.animId = null;
+      }
+      return;
+    }
+    // Resume the loop when leaving OFF
+    if (this.canvas && this.ctx && this.synth && !this.animId && this._listening) {
+      this.render();
+    }
   }
 
   setSource(trackId) {
@@ -158,6 +170,11 @@ export class SpectralVisualizer {
 
   render() {
     if (!this.canvas || !this.ctx || !this.synth) return;
+    if (this.mode === 'off') {
+      // VIZ OFF: no canvas work, no analyser polling, no rAF loop
+      this.animId = null;
+      return;
+    }
     this.resize(); // sync backing store to the rendered CSS box before every frame
     const w = this.canvas.width;
     const h = this.canvas.height;

@@ -107,10 +107,11 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
     });
   });
 
-  it('Enforces the 6-track maximum ceiling to prevent UI/DSP drift', () => {
-    const { addTrack, tracks } = useAppStore.getState();
-    const initialCount = tracks.length;
-    
+  it('Enforces the 3-track maximum ceiling to prevent UI/DSP drift', () => {
+    // Isolation: reset to a single track so prior tests cannot pre-fill the ceiling
+    useAppStore.setState({ tracks: [useAppStore.getState().tracks[0]] });
+    const initialCount = useAppStore.getState().tracks.length;
+
     act(() => {
       // Attempt to add 15 tracks
       for (let i = 0; i < 15; i++) {
@@ -119,7 +120,7 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
     });
 
     const finalCount = useAppStore.getState().tracks.length;
-    expect(finalCount).toBeLessThanOrEqual(6);
+    expect(finalCount).toBeLessThanOrEqual(3);
     expect(finalCount).toBeGreaterThan(initialCount); // Ensures at least some were added
   });
 });

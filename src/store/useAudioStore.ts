@@ -92,6 +92,8 @@ const createDefaultTrack = (name: string = 'New Track', datasetId: string = 'sdo
 /**
  * Zustand Audio Store for Multi-Track Management
  */
+const MAX_TRACKS = 3;
+
 export const useAudioStore = create<AudioStore>((set, get) => ({
   // Initialize with one default track
   tracks: [createDefaultTrack('Track 1', 'sdo-quiet')],
@@ -100,6 +102,7 @@ export const useAudioStore = create<AudioStore>((set, get) => ({
   // --- TRACK CRUD ACTIONS ---
 
   addTrack: () => {
+    if (get().tracks.length >= MAX_TRACKS) return;
     const tracks = get().tracks;
     const trackNumber = tracks.length + 1;
     const newTrack = createDefaultTrack(`Track ${trackNumber}`, 'sdo-quiet');

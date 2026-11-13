@@ -10,7 +10,7 @@ const tgt = (id, dest, depth, muted = false) => ({ id, dest, depth, muted });
 const matrix = ({ telemetry, lfo1, lfo2, macro }) => ({ telemetry, lfo1, lfo2, macro });
 
 export const FACTORY_GLOBAL_PRESETS = {
-  // Flagship default: 4-track C minor arrangement (rhythm / sub-bass / pad / lead) with a 4-bar macro build.
+  // Flagship default: 3-track C minor arrangement (rhythm / sub-bass / pad) with a 4-bar macro build.
   '01-interstellar-engine': {
     id: '01-interstellar-engine',
     name: '01 Interstellar Engine (C Minor • 118 BPM)',
@@ -77,27 +77,6 @@ export const FACTORY_GLOBAL_PRESETS = {
           lfo1: { rate: '1/2 bar', waveform: 'Triangle', polarity: 'norm', targets: [tgt('t3_1', '05 FLT Cutoff', 75)] },
           lfo2: { rate: '1 bar', waveform: 'Sine', polarity: 'norm', targets: [tgt('t3_2', '08 PAN Offset', 65)] },
           macro: { cycle: '4 bars', shape: 'Ramp Up', targets: [] },
-        }),
-      },
-      // Track 4: Crab Nebula - melodic lead (dotted-8th delay, 4-bar macro build)
-      {
-        id: 4,
-        toneIndex: 4,
-        name: '04 COSMIC ARPEGGIO',
-        dataType: 'pulsar-crab',
-        mixer: { volume: 70, pan: 8, mute: false, solo: false },
-        mappingModules: {
-          filter: { enabled: true, mode: 'bandpass', cutoff: 1400, resonance: 4.0 },
-          eq: { enabled: true, high: 4, mid: 2.5 },
-          density: { enabled: true, rate: 8 },
-          reverb: { enabled: true, mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.6, size: 40, lowCut: 150, mix: 35 },
-          delay: { enabled: true, time: '1/8D', feedback: 45, mix: 40 },
-        },
-        modulationMatrix: matrix({
-          telemetry: { vectorId: 'pulse-profile', slew: 12, polarity: 'norm', targets: [tgt('t4_1', '02 PIT Detune', 30)] },
-          lfo1: { rate: '1/4 bar', waveform: 'Sine', polarity: 'norm', targets: [] },
-          lfo2: { rate: '1/8 bar', waveform: 'Square', polarity: 'norm', targets: [] },
-          macro: { cycle: '4 bars', shape: 'Ramp Up', targets: [tgt('t4_2', '10 DLY Feedback', 40), tgt('t4_3', '04 RVB Space', 55)] },
         }),
       },
     ],

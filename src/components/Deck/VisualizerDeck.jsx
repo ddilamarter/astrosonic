@@ -232,8 +232,7 @@ export function VisualizerDeck({ synth }) {
           </span>
           {[
             { id: 'timeline', label: 'Phrase Waveform' },
-            { id: 'spectrum', label: 'FFT Spectrum' },
-            { id: 'spectrogram', label: 'Spectrogram' }
+            { id: 'off', label: 'VIZ OFF' }
           ].map((m) => (
             <button
               key={m.id}
@@ -292,6 +291,15 @@ export function VisualizerDeck({ synth }) {
       </div>
 
       <div className="flex-1 min-h-0 w-full relative overflow-hidden rounded bg-space-darkest">
+        {visMode === 'off' && (
+          <div
+            data-slot="c2-vis-off"
+            className="absolute inset-0 flex items-center justify-center font-mono text-xs font-bold tracking-widest"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            VISUALIZER OFF
+          </div>
+        )}
         <canvas
           ref={canvasRef}
           id="astroVisualizer"

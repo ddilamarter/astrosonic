@@ -626,6 +626,12 @@ export class SynthEngine {
 
     /** Applies volume / mute / solo state of every strip (solo-aware). */
     _refreshVoiceGains() {
+        this._applyVoiceGains();
+        // Audibility changed mid-playback: start / stop only the strips whose route or audibility changed.
+        if (this.isPlaying && !this._suppressReconcile) this._reconcileSources();
+    }
+
+    _applyVoiceGains() {
         // Any volume / mute / solo change invalidates the cached visualizer mix
         this._compositeDirty = true;
         if (!this.audioCtx) return;
@@ -633,8 +639,72 @@ export class SynthEngine {
         for (const v of this.trackVoices.values()) if (v.mixer.solo) hasSolo = true;
         for (const v of this.trackVoices.values()) {
             const audible = !v.mixer.mute && (!hasSolo || v.mixer.solo);
+            v.audible = audible;
             this._setParam(v.gainNode.gain, audible ? v.mixer.volume : 0);
+            this._routeVoice(v);
         }
+    }
+
+    /** Desired route: 'live' (every audible strip: full insert chain + CV) or 'bypass' (silent strip: True Bypass). Selection never changes routing. */
+    _desiredRoute(voice) {
+        return voice.audible ? 'live' : 'bypass';
+    }
+
+    /** Connects or disconnects one node pair; a missing connection is a harmless no-op. */
+    _connectNode(from, to, on) {
+        if (!from || !to) return;
+        try { if (on) from.connect(to); else from.disconnect(to); } catch (e) {}
+    }
+
+    /** Entry node for a strip's PCM source: always the live insert chain. */
+    _sourceTarget(voice) {
+        return voice.inputNode;
+    }
+
+    /** Re-wires one strip's master-bus output for its desired route (idempotent). */
+    _routeVoice(voice) {
+        if (!voice || !voice.gainNode || !this.masterSumNode) return;
+        const want = this._desiredRoute(voice);
+        if (voice._route === want) return;
+        voice._route = want;
+        this._connectNode(voice.gainNode, this.masterSumNode, want === 'live');
+    }
+
+
+    /** Starts / stops only the PCM sources whose route or audibility changed; other voices keep looping. */
+    _reconcileSources() {
+        if (!this.isPlaying || !this.audioCtx || !Number.isFinite(this.playStartTime)) return;
+        const startTime = this.audioCtx.currentTime + 0.01;
+        const seek = Math.max(0, startTime - this.playStartTime);
+        const list = this.activeTracks || [];
+        for (const voice of this.trackVoices.values()) {
+            if (voice._route === 'bypass' || !voice.buffer) {
+                if (voice.sourceNode) this._stopVoiceSource(voice);
+                continue;
+            }
+            if (!voice.sourceNode) {
+                const track = list.find((t) => t.id === voice.trackId);
+                this._spawnVoiceSource(voice, track, startTime, seek);
+            }
+        }
+    }
+
+    /** Creates a fresh looping BufferSource for one strip at the given transport seek, using its current route. */
+    _spawnVoiceSource(voice, track, startTime, seek) {
+        this._stopVoiceSource(voice);
+        const dur = voice.buffer.duration || this.phraseDurationSec || 1;
+        const offset = (Number(seek) || 0) % dur;
+        const sourceNode = this.audioCtx.createBufferSource();
+        sourceNode.buffer = voice.buffer;
+        sourceNode.loop = true;
+        if (this._lastGlobalConfig?.rackBypassed === true) {
+            if (sourceNode.playbackRate) sourceNode.playbackRate.value = 1.0;
+            if (sourceNode.detune) sourceNode.detune.value = 0;
+        }
+        sourceNode.connect(this._sourceTarget(voice));
+        sourceNode.start(startTime, offset);
+        voice.sourceNode = sourceNode;
+        if (voice._route === 'live' && track) this._startVoiceMod(voice, track, startTime, offset);
     }
 
     /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
@@ -885,7 +955,7 @@ export class SynthEngine {
         wetGainNode.connect(gainNode);
         
         // Final output: gainNode → masterSumNode
-        gainNode.connect(this.masterSumNode);
+        // Master-bus output is wired by _routeVoice (live route only, True Bypass otherwise)
 
         // Per-track analyser tap (TRACK visualizer source); a dead-end tap, not part of the signal path
         const analyser = ctx.createAnalyser();
@@ -922,6 +992,7 @@ export class SynthEngine {
         // Nominal track gain: reference level for full-throw VCA gating (09 RHYTHM Gate)
         channelStrip.nominalGain = channelStrip.gainNode.gain.value || 0.8;
 
+        channelStrip.audible = true;
         this.trackVoices.set(trackId, channelStrip);
         if (track) {
             // Try to get current config from store for accurate bypass state on creation
@@ -935,6 +1006,7 @@ export class SynthEngine {
             this._syncVoiceFromTrack(channelStrip, track, globalConfig);
         }
         this._refreshVoiceGains();
+        this._routeVoice(channelStrip);
         return channelStrip;
     }
 
@@ -1993,6 +2065,9 @@ export class SynthEngine {
 
         const results = await Promise.all(list.map((t) => this.generateTrackBuffer(t, globalConfig)));
 
+        // Mute / solo can change while the render is in flight. The pre-await `list` snapshot is stale,
+        // so re-read each strip's mixer from the live store before applying it (the store is the source of truth).
+        const liveById = new Map(useAppStore.getState().tracks.map((t) => [t.id, t]));
         list.forEach((track, idx) => {
             const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
             const fresh = results[idx];
@@ -2003,7 +2078,8 @@ export class SynthEngine {
             } else {
                 voice.buffer = fresh;
             }
-            this._syncVoiceFromTrack(voice, track, globalConfig);
+            const live = liveById.get(track.id) || track;
+            this._syncVoiceFromTrack(voice, { ...track, mixer: live.mixer ?? track.mixer }, globalConfig);
         });
         this._refreshVoiceGains();
         this.waveformVersion++;
@@ -2100,6 +2176,8 @@ export class SynthEngine {
      * No synthesis: used when the selected track changes.
      */
     mirrorSelectedTrack(trackId) {
+        this.selectedTrackId = trackId;
+        // Routing is selection-independent: only the visualizer / exporter pointer moves here.
         const st = this._renderStates.get(trackId);
         if (!st || !st.audioDataL) return false;
         this.currentDataType = st.currentDataType;
@@ -3449,12 +3527,12 @@ export class SynthEngine {
                     if (src.playbackRate) src.playbackRate.value = 1.0;
                     if (src.detune) src.detune.value = 0;
                 }
-                src.connect(voice.inputNode);
+                src.connect(this._sourceTarget(voice));
                 const bufDur = voice.buffer.duration || phrase;
                 src.start(t0, offset % bufDur);
                 voice.sourceNode = src;
                 const trk = (this.activeTracks || []).find((t) => t.id === voice.trackId);
-                if (trk) this._startVoiceMod(voice, trk, t0, offset);
+                if (trk && voice._route === 'live') this._startVoiceMod(voice, trk, t0, offset);
             }
             this.playStartTime = t0 - offset;
             this._pendingSeekSec = 0; // applied immediately while playing
@@ -3494,7 +3572,9 @@ export class SynthEngine {
             }));
         }
         this.activeTracks = list;
+        this._suppressReconcile = true; // gains only: the teardown + spawn below owns the sources
         this.syncMixer(list);
+        this._suppressReconcile = false;
 
         const playable = this._getPlayableTracks(list)
             .map((t) => this.trackVoices.get(t.id))
@@ -3519,6 +3599,11 @@ export class SynthEngine {
                 });
                 return;
             }
+            // Mute / solo changed the audible set mid-playback: route every strip, then start or stop
+            // only the strips whose audibility changed. Strips that keep sounding keep their loop.
+            for (const v of this.trackVoices.values()) this._routeVoice(v);
+            this._reconcileSources();
+            return;
         }
 
         this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
@@ -3529,20 +3614,12 @@ export class SynthEngine {
         // One shared start time keeps all voices phase-locked
         const startTime = this.audioCtx.currentTime + 0.05;
 
+        // Route every strip (live channel strip vs bypass) before spawning its source
+        for (const v of this.trackVoices.values()) this._routeVoice(v);
         playable.forEach((voice) => {
-            const sourceNode = this.audioCtx.createBufferSource();
-            sourceNode.buffer = voice.buffer;
-            sourceNode.loop = true;
-            if (this._lastGlobalConfig?.rackBypassed === true) {
-                if (sourceNode.playbackRate) sourceNode.playbackRate.value = 1.0;
-                if (sourceNode.detune) sourceNode.detune.value = 0;
-            }
-            sourceNode.connect(voice.inputNode);
             const seek = this._pendingSeekSec || 0;
-            sourceNode.start(startTime, voice.buffer.duration ? seek % voice.buffer.duration : 0);
-            voice.sourceNode = sourceNode;
             const trk = list.find((t) => t.id === voice.trackId);
-            if (trk) this._startVoiceMod(voice, trk, startTime, seek);
+            this._spawnVoiceSource(voice, trk, startTime, seek);
         });
 
         this.activeAudioBuffer = playable.length > 0 ? playable[0].buffer : null;

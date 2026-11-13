@@ -203,7 +203,8 @@ export function useSynthEngine() {
       const targets = (state.tracks || []).filter((t) => ids.includes(t.id));
       Promise.all(targets.map((t) => synth.regenerateTrackBuffer(t, config)))
         .then(() => {
-          if (!disposed && synth.isPlaying && !skipRestart) synth.start(state.tracks);
+          // Read live store state: mute / solo may have changed while the render was in flight
+          if (!disposed && synth.isPlaying && !skipRestart) synth.start(useAppStore.getState().tracks);
         })
         .finally(() => {
           isUpdatingRef.current = false;
@@ -315,7 +316,8 @@ export function useSynthEngine() {
     if (synth.isPlaying) {
       // Only act when the voice structure changed: track set / mixer (mute, solo, volume, pan) or the CV routing
       // structure (vector / destinations). Mod Lab depth faders and drawer edits never reach synth.start().
-      const structureKey = trackRenderKey + '#' + trackMixerKey + '#' +
+      // Mute / solo are excluded: they are handled glitch-free by syncMixer (True Bypass + per-strip unmute)
+      const structureKey = trackRenderKey + '#' +
         (tracks || []).map((t) => synth._modSignature(t.modulationMatrix)).join(';');
       if (playbackStructureRef.current === structureKey) {
         // Non-structural edit: sync strip params ONLY when mixer props changed (never for modulationMatrix depth edits)
@@ -327,7 +329,7 @@ export function useSynthEngine() {
       }
       playbackStructureRef.current = structureKey;
       mixerSyncedKeyRef.current = trackMixerKey;
-      synth.start(tracks); // re-triggers voices only when the audible (mute/solo) set changed
+      synth.start(tracks); // re-triggers voices only when the track set or CV routing changed
     } else {
       playbackStructureRef.current = null;
       if (mixerSyncedKeyRef.current !== trackMixerKey) {
@@ -353,7 +355,7 @@ export function useSynthEngine() {
             console.warn('[SynthEngine] AudioContext resume failed:', err);
           }
           if (!cancelled && useAppStore.getState().isPlaying && !synth.isPlaying) {
-            synth.start(tracks);
+            synth.start(useAppStore.getState().tracks);
           }
         })();
         return () => { cancelled = true; };
