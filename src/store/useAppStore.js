@@ -36,7 +36,7 @@ const DEFAULT_LAB_RECTS = {
   MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
   // C2 module drawers (1:1 lifted into floating windows). Order mirrors MODULE_KEYS (01-10).
   ...Object.fromEntries(
-    ['SCULPT', 'PITCH', 'VELOCITY', 'REVERB', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
+    ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
       { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, w: 460, h: 320 },
     ])

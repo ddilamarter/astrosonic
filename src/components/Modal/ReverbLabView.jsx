@@ -463,7 +463,7 @@ export function ReverbLabView() {
                   <span className="text-[10px] font-mono w-20">{label}</span>
                   <input
                     type="range"
-                    data-slot="lab-fader"
+                    data-slot="c2-drawer-fader"
                     data-param-key={key}
                     min={min}
                     max={max}

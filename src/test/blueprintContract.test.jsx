@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import { Header } from '../components/Header/Header.jsx';
 import TrackManager from '../components/TrackManager.jsx';
@@ -17,6 +17,7 @@ import { ProvenanceLabView } from '../components/Lab/ProvenanceLabView.jsx';
 import { DatasetLibrary } from '../components/Library/DatasetLibrary.jsx';
 import { SectionHeader } from '../components/Primitives/SectionHeader.jsx';
 import { Tooltip } from '../components/Common/Tooltip.jsx';
+import { installAudioStub, removeAudioStub } from './utils/eossHarness.js';
 
 import { serializeSessionBundle, parseSessionFile, float32ToBase64, base64ToFloat32 } from '../export/session-file.js';
 import { DATASET_PROVENANCE, getProvenanceForDataset, DEFAULT_SIZZLE } from '../constants/datasetProvenance.js';
@@ -43,7 +44,7 @@ import {
 const bySlot = (root, slot) => [...root.querySelectorAll(`[data-slot="${slot}"]`)];
 
 // Drawer controls live in the floating MOD_* window (FloatingLabModal), not inside the faceplate strip.
-const labFor = (key) => `MOD_${key.toUpperCase()}`;
+const labFor = (key) => (key === 'reverb' ? 'REVERB' : `MOD_${key.toUpperCase()}`);
 const floatingWindowFor = (container, key) =>
   document.querySelector(`[data-lab-type="${labFor(key)}"]`) || container;
 const renderWithFloatingWindow = (key) => {
@@ -299,9 +300,18 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
   const realGetContext = HTMLCanvasElement.prototype.getContext;
   beforeAll(() => {
     HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+    installAudioStub();
   });
   afterAll(() => {
     HTMLCanvasElement.prototype.getContext = realGetContext;
+    removeAudioStub();
+  });
+  afterEach(() => {
+    useAppStore.setState((s) => ({
+      floatingLabs: Object.fromEntries(
+        Object.entries(s.floatingLabs).map(([k, l]) => [k, { ...l, open: false, isMaximized: false }])
+      ),
+    }));
   });
 
   const tier2Labels = (container, key) => {
@@ -427,13 +437,19 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     expect(values[4]).toMatch(/^\d+%$/);
   });
 
-  it('reverb drawer exposes the Reverb Lab button and 5 canonical faders', () => {
-    const { container } = renderWithFloatingWindow('reverb');
-    const windowRoot = floatingWindowFor(container, 'reverb');
-    expect(bySlot(windowRoot, 'c2-reverb-lab-btn').length).toBe(1);
-    expect(bySlot(windowRoot, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
+  it('04 REVERB header opens the unified Reverb Lab window with all 5 canonical faders', () => {
+    act(() => useAppStore.getState().closeFloatingLab('REVERB'));
+    const { container } = render(<><MappingDeck /><FloatingLabModal /></>);
+    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
+    expect(document.querySelector('[data-lab-type="REVERB"]')).toBeNull();
+    act(() => { fireEvent.click(strip.querySelector('[role="button"][aria-expanded]')); });
+    const labWindow = document.querySelector('[data-lab-type="REVERB"]');
+    expect(labWindow).not.toBeNull();
+    expect(bySlot(labWindow, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
       'preDelay', 'decay', 'size', 'lowCut', 'mix'
     ]);
+    expect(document.querySelector('[data-slot="c2-reverb-lab-btn"]')).toBeNull();
+    act(() => useAppStore.getState().closeFloatingLab('REVERB'));
   });
 });
 

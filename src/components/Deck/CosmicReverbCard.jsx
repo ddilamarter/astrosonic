@@ -12,9 +12,9 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
   const openFloatingLab = useAppStore((state) => state.openFloatingLab);
   const toggleFloatingLab = useAppStore((state) => state.toggleFloatingLab);
-  const isOpen = useAppStore((state) => Boolean(state.floatingLabs?.MOD_REVERB?.open));
-  const onToggle = () => toggleFloatingLab('MOD_REVERB');
-  const onOpen = () => openFloatingLab('MOD_REVERB');
+  const isOpen = useAppStore((state) => Boolean(state.floatingLabs?.REVERB?.open));
+  const onToggle = () => toggleFloatingLab('REVERB');
+  const onOpen = () => openFloatingLab('REVERB');
   const customDatasets = useAppStore((state) => state.customDatasets || []);
   const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
   const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
