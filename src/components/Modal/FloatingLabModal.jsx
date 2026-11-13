@@ -220,7 +220,13 @@ function LabWindow({ type, entry }) {
 
         {/* Lab body */}
         <div className="flex-1 min-h-0 overflow-hidden rounded-b-lg">
-          <View />
+          {type.startsWith('MOD_') ? (
+            <div className="p-4 flex flex-col gap-3 overflow-y-auto h-full">
+              <View />
+            </div>
+          ) : (
+            <View />
+          )}
         </div>
 
         {/* Resize handles (edges + corners) */}

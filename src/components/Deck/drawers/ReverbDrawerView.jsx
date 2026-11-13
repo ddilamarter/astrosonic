@@ -13,7 +13,6 @@ const REVERB_FADERS = [
 
 export function ReverbDrawerView() {
   const { activeTrack, activeColor, mm, set } = useModuleDrawerState();
-  const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
   const r = { enabled: false, decay: 1.4, size: 35, lowCut: 150, preDelay: 12, mix: 25, ...(mm.reverb || {}) };
   return (
     <>
@@ -29,7 +28,7 @@ export function ReverbDrawerView() {
           tone="emerald"
           onClick={(e) => {
             e.stopPropagation();
-            toggleFloatingLab('REVERB');
+            useAppStore.getState().openFloatingLab('REVERB');
           }}
         />
       </div>
