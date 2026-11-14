@@ -10,7 +10,6 @@ import { DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/ov
 function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activeColor }) {
   const isOpen = useAppStore((s) => Boolean(s.floatingLabs?.[labKey]?.open));
   const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
-  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
   const toggleOpen = () => toggleFloatingLab(labKey);
 
   return (
@@ -22,7 +21,7 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
       style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
     >
       <div
-        className="tactile-chassis eq-strip"
+        className="tactile-chassis eq-strip cursor-pointer"
         role="button"
         tabIndex={0}
         aria-expanded={isOpen}
@@ -57,7 +56,6 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
             className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
             onClick={(e) => {
               e.stopPropagation();
-              if (!enabled) openFloatingLab(labKey);
               onToggle();
             }}
           >
@@ -70,14 +68,12 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
             tabIndex={0}
             onClick={(e) => {
               e.stopPropagation();
-              if (!enabled) openFloatingLab(labKey); // Asymmetric auto-open: ON opens the floating window
               onToggle();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!enabled) openFloatingLab(labKey);
                 onToggle();
               }
             }}
@@ -140,7 +136,6 @@ export function MappingDeck() {
   const rackBypassed = useAppStore((s) => s.rackBypassed);
   const toggleRackBypass = useAppStore((s) => s.toggleRackBypass);
   const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
-  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
   const amalgamationEnabled = useAppStore((s) => s.amalgamationEnabled);
   const toggleAmalgamationEnabled = useAppStore((s) => s.toggleAmalgamationEnabled);
   const isLabOpen = useAppStore((s) => Boolean(s.floatingLabs?.MODULATION?.open));
@@ -418,7 +413,7 @@ export function MappingDeck() {
             style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
           >
             <div
-              className="tactile-chassis eq-strip"
+              className="tactile-chassis eq-strip cursor-pointer"
               role="button"
               tabIndex={0}
               aria-expanded={eqIsOpen}
@@ -453,7 +448,6 @@ export function MappingDeck() {
                 className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!eqState.enabled) openFloatingLab('MOD_EQ');
                   updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
               >
@@ -466,14 +460,12 @@ export function MappingDeck() {
                 tabIndex={0}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!eqState.enabled) openFloatingLab('MOD_EQ');
                   updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (!eqState.enabled) openFloatingLab('MOD_EQ');
                     updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
                   }
                 }}

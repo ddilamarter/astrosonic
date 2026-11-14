@@ -18,6 +18,7 @@ import {
   DensityDrawerView,
   DelayDrawerView
 } from '../Deck/ModuleDrawerViews';
+import { C2WindowPowerJewel } from './C2WindowPowerJewel.jsx';
 
 const INGEST_VIEW_TABS = [
   { id: 'vault', label: '[ SANITIZER VAULT ]' },
@@ -121,7 +122,7 @@ function LabWindow({ type, entry }) {
   // ---- Dragging (title bar, native pointer capture) ----
   const onDragStart = (e) => {
     if (isMaximized || e.button !== 0) return;
-    if (e.target.closest('button')) return; // chrome buttons keep their own clicks
+    if (e.target.closest('button, [role="switch"]')) return; // chrome buttons and window power jewel keep their own clicks
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { px: e.clientX, py: e.clientY, x: rect.x, y: rect.y };
   };
@@ -207,11 +208,12 @@ function LabWindow({ type, entry }) {
           onPointerMove={onDragMove}
           onPointerUp={onDragEnd}
           onPointerCancel={onDragEnd}
-          onDoubleClick={(e) => { if (!e.target.closest('button')) toggleMaximize(); }}
+          onDoubleClick={(e) => { if (!e.target.closest('button, [role="switch"]')) toggleMaximize(); }}
         >
           <span className="text-sm font-mono font-bold tracking-wider">{lab.icon} {lab.title.toUpperCase()}</span>
           <div className="ml-auto flex items-center gap-1.5">
             <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>[ ⛶ ]</button>
+            <C2WindowPowerJewel labType={type} />
             <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>[ ✕ ]</button>
           </div>
         </div>

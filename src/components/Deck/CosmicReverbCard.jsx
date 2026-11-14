@@ -10,11 +10,9 @@ import { ALG_PRESETS, CONV_PRESETS } from '../../constants/reverbPresets.js';
 
 export default function CosmicReverbCard({ activeTrack, activeColor }) {
   const updateTrackModule = useAppStore((state) => state.updateTrackModule);
-  const openFloatingLab = useAppStore((state) => state.openFloatingLab);
   const toggleFloatingLab = useAppStore((state) => state.toggleFloatingLab);
   const isOpen = useAppStore((state) => Boolean(state.floatingLabs?.REVERB?.open));
   const onToggle = () => toggleFloatingLab('REVERB');
-  const onOpen = () => openFloatingLab('REVERB');
   const customDatasets = useAppStore((state) => state.customDatasets || []);
   const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
   const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
@@ -121,10 +119,6 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
   }, [activeColor, decay, preDelay, mode, convPreset, irFileName, isOpen, reverbState.irRev]);
 
   const togglePower = () => {
-    // Asymmetric auto-open: LED ON opens the drawer; LED OFF leaves it open for A/B bypass
-    if (!isEnabled) {
-      onOpen?.();
-    }
     updateTrackModule(activeTrack.id, 'reverb', 'enabled', !isEnabled);
   };
 
@@ -182,7 +176,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
       style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
     >
       <div
-        className="tactile-chassis eq-strip"
+        className="tactile-chassis eq-strip cursor-pointer"
         role="button"
         tabIndex={0}
         aria-expanded={isOpen}

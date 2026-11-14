@@ -140,9 +140,8 @@ export function VolcaShaperSplit({ moduleName, children }) {
             type="button"
             data-slot="c2-shaper-toggle"
             aria-pressed={enabled}
-            className="cyber-badge"
+            className={`whitespace-nowrap shrink-0 px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase tracking-wider border transition-all cursor-pointer ${enabled ? 'bg-cyan-950/60 border-cyan-400 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.35)]' : 'bg-[#141824] border-slate-700/80 text-slate-400 hover:border-slate-500 hover:text-slate-200'}`}
             onClick={() => updateTrackSoundShaper(trackId, moduleName, { enabled: !enabled })}
-            style={{ cursor: 'pointer', color: enabled ? 'var(--accent)' : 'var(--text-muted)', borderColor: enabled ? 'var(--accent)' : 'var(--border)' }}
           >
             {enabled ? '[ SHAPER ON ]' : '[ SHAPER OFF ]'}
           </button>
