@@ -312,7 +312,7 @@ export default function TrackManager() {
                 <div className="flex flex-col gap-0.5">
                   <button
                     onClick={(e) => {
-                      setSelectedTrackId(track.id);
+                      e.stopPropagation();
                       updateTrackMixer(track.id, 'mute', !mixer.mute);
                     }}
                     className={`w-[22px] h-[22px] text-[11px] font-bold tracking-wider p-0 rounded-sm flex items-center justify-center transition-colors ${
@@ -327,7 +327,7 @@ export default function TrackManager() {
                   </button>
                   <button
                     onClick={(e) => {
-                      setSelectedTrackId(track.id);
+                      e.stopPropagation();
                       updateTrackMixer(track.id, 'solo', !mixer.solo);
                     }}
                     style={

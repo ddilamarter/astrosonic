@@ -40,7 +40,7 @@ const WAH_DRIVE_GAIN = (h) => 1 + 1.4 * h;
  * 05 FILTER VOCAL WAH (offline): per-64-sample-block RBJ biquad retune driven by computeFilterVocalWah.
  * Mirrors the live Web Audio BiquadFilterNode: lowpass/highpass Q in dB, bandpass Q linear.
  */
-export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, shaper, mode, bpm, sampleRate = 44100) {
+export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, shaper, mode, bpm, sampleRate = 44100, pipSnap = false) {
     const BLOCK = shaper && shaper.enabled ? 32 : 64;
     const type = mode === 'highpass' || mode === 'bandpass' ? mode : 'lowpass';
     const nyquist = sampleRate / 2 - 1;
@@ -71,7 +71,7 @@ export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, sh
     let sm = null;
     for (let start = 0; start < size; start += BLOCK) {
         const end = Math.min(size, start + BLOCK);
-        const wah = computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, start / sampleRate, bpm);
+        const wah = computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, start / sampleRate, bpm, { pipSnap: Boolean(pipSnap) });
         if (!sm) sm = { f: wah.targetFreqHz, q: wah.effectiveQ, ff: wah.formantFreqHz, fg: wah.formantGainDb, h: wah.harmonicDrive };
         const a = slewAlpha(end - start);
         sm.f += a * (wah.targetFreqHz - sm.f);
@@ -820,6 +820,7 @@ export class SynthEngine {
             const drawerCutoff = track?.mappingModules?.filter?.cutoff ?? 2500;
             voice.drawerCutoff = Math.max(20, Math.min(20000, Number(drawerCutoff) || 2500));
             voice.drawerCutoffHigh = Math.max(20, Math.min(20000, Number(track?.mappingModules?.filter?.cutoffHigh ?? 3400) || 3400));
+            voice.filterPipSnap = Boolean(track?.mappingModules?.filter?.pipSnap);
             voice.filterEnabled = isEnabled;
             if (isEnabled) {
                 voice.filterNode.type = track?.mappingModules?.filter?.mode || 'lowpass';
@@ -1388,7 +1389,7 @@ export class SynthEngine {
         }
         voice._wahEngaged = true;
         const t = Number.isFinite(timeSec) ? timeSec : 0;
-        const wah = computeFilterVocalWah(voice.drawerCutoff, voice.drawerCutoffHigh, voice.filterBaseQ, shaper, t, this.currentBpm || 120);
+        const wah = computeFilterVocalWah(voice.drawerCutoff, voice.drawerCutoffHigh, voice.filterBaseQ, shaper, t, this.currentBpm || 120, { pipSnap: Boolean(voice.filterPipSnap) });
         const glide = (param, target) => {
             if (!param || typeof param.setTargetAtTime !== 'function') return;
             if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
@@ -2095,6 +2096,7 @@ export class SynthEngine {
             cfg.filtCutoffHigh = Math.max(20, Math.min(20000, Number(fm.cutoffHigh ?? 3400) || 3400));
             cfg.filtDrawerQ = Math.max(1.2, Number(fm.resonance ?? 1.5) || 1.5);
         cfg.filtSoundShaper = fm.soundShaper?.enabled ? fm.soundShaper : null;
+        cfg.filtPipSnap = Boolean(fm.pipSnap);
         }
 
         // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
@@ -3407,7 +3409,7 @@ export class SynthEngine {
 
         // 05 FILTER VOCAL WAH: time-varying biquad, active only when the Sound Shaper is on (static path otherwise)
         if (config && config.mapFilter && config.filtSoundShaper) {
-            applyVocalWahPCM(audioData, audioDataSize, config.filtDrawerCutoff || 2500, config.filtCutoffHigh || 3400, config.filtDrawerQ || 1.5, config.filtSoundShaper, config.filtType || 'lowpass', Number(config.tempo) || this.currentBpm || 120);
+            applyVocalWahPCM(audioData, audioDataSize, config.filtDrawerCutoff || 2500, config.filtCutoffHigh || 3400, config.filtDrawerQ || 1.5, config.filtSoundShaper, config.filtType || 'lowpass', Number(config.tempo) || this.currentBpm || 120, 44100, Boolean(config.filtPipSnap));
         }
 
         let max = 0.001;

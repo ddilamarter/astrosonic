@@ -18,6 +18,15 @@ const Q_MAX = 18;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
+const FREE_PIP_COUNT = 6;
+const PIP_COUNT_BY_DIV = Object.freeze({ '1/2': 4, '1/4': 8, '1/8': 16 });
+
+/** Beat-synced corridor pip count: preset 'free' -> 6, otherwise by step division (1/2 -> 4, 1/4 -> 8, 1/8 -> 16). */
+export function filterPipCount(shaper) {
+  if (shaper?.preset === 'free') return FREE_PIP_COUNT;
+  return PIP_COUNT_BY_DIV[shaper?.stepDiv] ?? PIP_COUNT_BY_DIV[DEFAULT_STEP_DIV];
+}
+
 /** Seconds per 8-step sequencer step for a clock division (1/4 = one beat). */
 export function stepSecondsFor(stepDiv, bpm) {
   const mult = STEP_DIV_SECONDS_MULT[stepDiv] ?? STEP_DIV_SECONDS_MULT[DEFAULT_STEP_DIV];
@@ -88,7 +97,7 @@ export function evaluateSoundShaper(shaper, timeSec, bpm) {
  * coupling a second vocal formant peak, Q surge and pre-filter harmonic drive to the excursion.
  * Pure and deterministic: every output is a function of (inputs, timeSec, bpm) only.
  */
-export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, timeSec, bpm) {
+export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, timeSec, bpm, options = {}) {
   const lowHz = clamp(Number(cutoffLowHz) || 2500, VOCAL_BAND_MIN_HZ, CORRIDOR_LOW_MAX_HZ);
   const highHz = clamp(Number(cutoffHighHz) || 3400, lowHz + CORRIDOR_MIN_SPAN_HZ, CORRIDOR_HIGH_MAX_HZ);
   const lowNorm = vocalBandNorm(lowHz);
@@ -108,15 +117,16 @@ export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, 
 
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
   const span = highHz / lowHz;
-  let targetFreqHz;
-  if (shaper.preset === 'free') {
-    const normPos = 0.5 + 0.5 * mod;
-    targetFreqHz = lowHz * Math.pow(span, normPos);
-  } else if (Number(shaper.depth) >= 0) {
-    targetFreqHz = lowHz * Math.pow(span, Math.max(0, mod));
-  } else {
-    targetFreqHz = highHz * Math.pow(lowHz / highHz, Math.max(0, -mod));
+  const pipSnap = Boolean(options.pipSnap ?? shaper.pipSnap);
+  let s;
+  if (shaper.preset === 'free') s = 0.5 + 0.5 * mod;
+  else if (Number(shaper.depth) >= 0) s = Math.max(0, mod);
+  else s = 1 - Math.max(0, -mod);
+  if (pipSnap) {
+    const N = filterPipCount(shaper);
+    s = clamp(s - (0.68 / (2 * Math.PI * N)) * Math.sin(2 * Math.PI * s * N), 0, 1);
   }
+  const targetFreqHz = lowHz * Math.pow(span, s);
 
   const excursion = Math.abs(mod);
   const effectiveQ = clamp(q + excursion * 9.5, Q_MIN, Q_MAX);

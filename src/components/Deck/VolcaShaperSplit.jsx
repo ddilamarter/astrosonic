@@ -70,6 +70,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
       cutoff: Number(filterCfg.cutoff ?? 2500) || 2500,
       cutoffHigh: Number(filterCfg.cutoffHigh ?? 3400) || 3400,
       resonance: Number(filterCfg.resonance ?? 1.5) || 1.5,
+      pipSnap: Boolean(filterCfg.pipSnap),
     },
   };
 
@@ -95,7 +96,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
     // slider at effectiveQNorm. live=false renders the stopped static marker at the phase-0 position.
     const renderVocalWah = (cfg, timeSec, bpm, live) => {
       const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
-      const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm);
+      const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm, { pipSnap: Boolean(cfg.filterBase.pipSnap) });
       const effectiveQNorm = clamp01((wah.effectiveQ - Q_SLIDER_MIN) / Q_SLIDER_SPAN);
       const bay = leftRef.current;
       const corridor = bay ? bay.querySelector('[data-slot="c2-sweep-track"]') : null;

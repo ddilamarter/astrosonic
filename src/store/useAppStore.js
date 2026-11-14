@@ -185,7 +185,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   mappingModules: {
     pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
-    filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, soundShaper: createSoundShaper() },
+    filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, pipSnap: false, soundShaper: createSoundShaper() },
     overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
     pan: { enabled: true, spread: 50, soundShaper: createSoundShaper() },
@@ -1061,7 +1061,7 @@ export const useAppStore = create(persist((set, get) => ({
     if (Array.isArray(merged.tracks)) {
       merged.tracks = merged.tracks.map((t) => ({
         ...t,
-        mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod && mod.cutoffHigh === undefined ? withSoundShaper(k, { ...mod, cutoffHigh: 3400 }) : withSoundShaper(k, mod)]))
+        mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod ? withSoundShaper(k, { ...mod, cutoffHigh: mod.cutoffHigh ?? 3400, pipSnap: Boolean(mod.pipSnap) }) : withSoundShaper(k, mod)]))
       }));
     }
     if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 3-track ceiling
