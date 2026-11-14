@@ -23,6 +23,8 @@ const CONTOURS = [['pluck', 'PLUCK'], ['swell', 'SWELL'], ['wave', 'WAVE']];
 const STEP_DIVS = [['1/2', '1/2'], ['1/4', '1/4'], ['1/8', '1/8']];
 const PRESETS = [['4/4', '4/4'], ['offbeat', 'OFFBEAT'], ['synco', 'SYNCO'], ['free', 'FREE WAVE']];
 const STEP_COUNT = 8;
+// FREE WAVE SWEEP RATE: 6 bar-division detents (0 -> 4 BARS ... 1 -> 1/8 BAR), matching getFreeWaveBarLabel.
+const FREE_WAVE_DETENTS = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1]);
 
 // Deterministic envelope over one step phase p in [0,1). Pure function, no side effects.
 export function shaperEnvelope(contour, rate, p) {
@@ -217,7 +219,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
         ))}
       </div>
       <div
-        className={`min-w-0 flex flex-col gap-2 transition-opacity ${enabled ? 'opacity-100' : 'opacity-45'}`}
+        className="min-w-0 flex flex-col gap-2"
         data-slot="c2-shaper-right-bay"
         style={{ borderLeft: '1px solid var(--border)', paddingLeft: 12 }}
       >
@@ -227,12 +229,17 @@ export function VolcaShaperSplit({ moduleName, children }) {
             type="button"
             data-slot="c2-shaper-toggle"
             aria-pressed={enabled}
-            className={`whitespace-nowrap shrink-0 px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase tracking-wider border transition-all cursor-pointer ${enabled ? 'bg-cyan-950/60 border-cyan-400 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.35)]' : 'bg-[#141824] border-slate-700/80 text-slate-400 hover:border-slate-500 hover:text-slate-200'}`}
+            className={`whitespace-nowrap shrink-0 px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase tracking-wider border transition-all cursor-pointer opacity-100 ${enabled ? 'bg-cyan-950/75 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.4)]' : 'bg-[#151a28] border-slate-600 text-slate-200 hover:border-cyan-400/70 hover:text-white'}`}
             onClick={() => updateTrackSoundShaper(trackId, moduleName, { enabled: !enabled })}
           >
             {enabled ? '[ SHAPER ON ]' : '[ SHAPER OFF ]'}
           </button>
         </div>
+        <div
+          className={`flex flex-col gap-2 transition-opacity ${enabled ? '' : 'opacity-35 pointer-events-none select-none'}`}
+          data-slot="c2-shaper-controls"
+          aria-disabled={!enabled}
+        >
         <div className={`flex gap-1.5 ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="group" aria-label="Rhythm steps">
           {Array.from({ length: STEP_COUNT }, (_, k) => (
             <div key={k} className="relative flex-1 flex flex-col items-stretch">
@@ -323,17 +330,32 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </span>
           </div>
         )}
-        <SliderRow
-          dataSlot="c2-shaper-rate"
-          label={preset === 'free' ? 'SWEEP RATE' : 'DECAY / RATE'}
-          value={rateValue}
-          min={0}
-          max={100}
-          step={1}
-          defaultValue={35}
-          unit="%"
-          onChange={(v) => updateTrackSoundShaper(trackId, moduleName, { rate: v / 100 })}
-        />
+        {preset === 'free' ? (
+          <SliderRow
+            dataSlot="c2-shaper-rate"
+            label="SWEEP RATE"
+            value={Math.round(rate * 5) / 5}
+            displayValue={getFreeWaveBarLabel(rate)}
+            min={0}
+            max={1}
+            step={0.2}
+            defaultValue={0.4}
+            detents={FREE_WAVE_DETENTS}
+            onChange={(v) => updateTrackSoundShaper(trackId, moduleName, { rate: Number(v) })}
+          />
+        ) : (
+          <SliderRow
+            dataSlot="c2-shaper-rate"
+            label="DECAY / RATE"
+            value={rateValue}
+            min={0}
+            max={100}
+            step={1}
+            defaultValue={35}
+            unit="%"
+            onChange={(v) => updateTrackSoundShaper(trackId, moduleName, { rate: v / 100 })}
+          />
+        )}
         <SliderRow
           dataSlot="c2-shaper-depth"
           label="TALK DEPTH"
@@ -346,6 +368,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
           unit="%"
           onChange={(v) => updateTrackSoundShaper(trackId, moduleName, { depth: (Math.abs(v) <= 4 ? 0 : v) / 100 })}
         />
+        </div>
       </div>
     </div>
   );

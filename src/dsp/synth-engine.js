@@ -212,7 +212,7 @@ export function applyShapedKineticGatePCM(buf, size, bpm, shaper, baseDepth, bas
             const target = (i % period) < period / 2 * (r.targetGate * 2) ? ceiling : blockFloor;
             if (g < target) g = Math.min(target, g + step);
             else if (g > target) g = Math.max(target, g - step);
-            buf[i] *= g;
+            buf[i] *= g * r.makeupGain;
         }
     }
 }
@@ -879,7 +879,8 @@ export class SynthEngine {
                 const baseQ = Math.max(1.2, Number(track?.mappingModules?.filter?.resonance ?? 1.5) || 1.5);
                 voice.filterNode.Q.setValueAtTime(baseQ, now);
                 voice.filterBaseQ = baseQ;
-                voice.filterShaper = track?.mappingModules?.filter?.soundShaper?.enabled ? track.mappingModules.filter.soundShaper : null;
+                const fltMod = track?.mappingModules?.filter;
+                voice.filterShaper = (Boolean(fltMod?.enabled && fltMod?.soundShaper?.enabled) && flags.isBypassed !== true) ? fltMod.soundShaper : null;
             } else {
                 // RAW / bypassed: allpass (unity gain at all frequencies)
                 voice.filterNode.type = 'allpass';
@@ -893,6 +894,7 @@ export class SynthEngine {
         if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
         this._syncModuleShaperState(voice, track, flags);
         if (this.isPlaying) this._applyModuleShaperLive(voice, this.getShaperClockSec().timeSec);
+        this._enforcePitchMute(voice);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
@@ -1464,7 +1466,7 @@ export class SynthEngine {
     /** Captures per-voice Sound Shaper configs and manual base values from the track (RAW/bypass => disabled). */
     _syncModuleShaperState(voice, track, flags) {
         const mm = track?.mappingModules || {};
-        const sh = (m) => (m?.soundShaper?.enabled && flags && flags.isBypassed !== true ? m.soundShaper : null);
+        const sh = (m) => (Boolean(m?.enabled && m?.soundShaper?.enabled) && flags && flags.isBypassed !== true ? m.soundShaper : null);
         voice.overdriveEnabled = Boolean(flags?.overdrive);
         voice.panEnabled = Boolean(flags?.pan);
         voice.densityEnabled = Boolean(flags?.density);
@@ -1542,7 +1544,7 @@ export class SynthEngine {
         const dn = voice.densityShaper;
         if (dn && voice.densityEnabled) {
             const r = computeDensityRatchetPulse(base.gateDepth ?? 0.75, base.gateLen ?? 0.5, dn, t, bpm);
-            glide(voice.gateNode?.gain, Math.max(0.3, 1 - r.targetDepth * (1 - r.targetGate)));
+            glide(voice.gateNode?.gain, Math.max(0.3, 1 - r.targetDepth * (1 - r.targetGate)) * r.makeupGain);
         } else if (voice.densityShaperEngaged) {
             glide(voice.gateNode?.gain, 1.0);
         }
@@ -1556,6 +1558,23 @@ export class SynthEngine {
             glide(voice.sourceNode?.detune, 0);
         }
         voice.pitchShaperEngaged = Boolean(pt && voice.pitchEnabled);
+        if (!voice.pitchEnabled) this._enforcePitchMute(voice);
+    }
+
+    /**
+     * 02 PITCH hard mute: when pitch.enabled is false the voice's base detune is forced to 0 so the strip never
+     * keeps a stale excursion. Mod Lab CV on detune is additive and is untouched. Re-arms when pitch is enabled.
+     */
+    _enforcePitchMute(voice) {
+        if (!voice) return;
+        if (voice.pitchEnabled) { voice.pitchMuteZeroed = false; return; }
+        const param = voice.sourceNode ? voice.sourceNode.detune : null;
+        if (!param || voice.pitchMuteZeroed) return;
+        const now = this.audioCtx ? this.audioCtx.currentTime : 0;
+        if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+        if (typeof param.setValueAtTime === 'function') param.setValueAtTime(0, now);
+        else param.value = 0;
+        voice.pitchMuteZeroed = true;
     }
 
     /** Current phrase-wrapped transport clock for the Sound Shaper (live and UI share this source). */
@@ -1944,6 +1963,21 @@ export class SynthEngine {
         if (!voice) return false;
         const num = Number(val);
 
+        if (moduleName === 'pitch') {
+            // 02 PITCH hard mute: enabled=false clears live detune; while disabled, values are stored only (never applied to detune).
+            if (paramKey === 'enabled') {
+                voice.pitchEnabled = val !== false && val !== 'false' && val !== 0;
+                this._enforcePitchMute(voice);
+                return true;
+            }
+            if (!voice.pitchEnabled) {
+                voice.pitchStored = voice.pitchStored || {};
+                voice.pitchStored[paramKey] = val;
+                return true;
+            }
+            return false;
+        }
+
         if (moduleName === 'pan') {
             // Only 'offset' (-100..100) moves the strip; depth / mode / spread / orbit are PCM-side
             // trajectory settings (or non-numeric) and must never reach the StereoPannerNode.
@@ -2329,7 +2363,7 @@ export class SynthEngine {
         cfg.sculptBite = flags.isBypassed ? 0 : Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0));
         cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
         // Sound Shaper offline parity (shaper ON only; static paths untouched when disabled)
-        const shaperOn = (m) => (!flags.isBypassed && m?.soundShaper?.enabled ? m.soundShaper : null);
+        const shaperOn = (m) => (!flags.isBypassed && m?.enabled && m?.soundShaper?.enabled ? m.soundShaper : null);
         cfg.densityShaper = shaperOn(mm.density);
         cfg.pitchShaper = shaperOn(mm.pitch);
         cfg.pitchGlideMode = mm.pitch?.glideMode === 'step' ? 'step' : 'glide';
@@ -2628,7 +2662,7 @@ export class SynthEngine {
 
         const isPitchMapped = (config ? config.mapPitch : false);
         const targetPDepth = isPitchMapped ? ((config ? config.pitchDepth : 50) / 100) : 0;
-        const octMultiplier = Math.pow(2, (config ? config.pitchRegister : 0));
+        const octMultiplier = isPitchMapped ? Math.pow(2, (config ? config.pitchRegister : 0)) : 1;
         const pSnap = isPitchMapped ? ((config ? config.pitchSnap : 0) / 100) : 0;
         const pGlideTau = Math.max(0.0001, (((isPitchMapped ? (config ? config.pitchGlide : 0) : 0)) / 1000) * 0.5);
         const pGlideCoeff = 1 - Math.exp(-1 / (44100 * pGlideTau));
@@ -3590,7 +3624,7 @@ export class SynthEngine {
         }
 
         // 02 PITCH VOCAL GLIDE (shaper ON only): post-render variable-rate resampler, matching live sourceNode.detune
-        if (config && config.pitchShaper) {
+        if (config && config.mapPitch && config.pitchShaper) {
             applyShapedPitchPCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120,
                 config.pitchShaper, (config.pitchDepth ?? 50) / 100, Number(config.pitchGlide) || 0, config.pitchGlideMode);
         }

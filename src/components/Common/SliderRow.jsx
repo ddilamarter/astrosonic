@@ -31,7 +31,8 @@ export function SliderRow({
   defaultValue,
   onChange,
   unit = '',
-  dataSlot
+  dataSlot,
+  detents
 }) {
   const handleDoubleClick = () => {
     if (defaultValue !== undefined && onChange) {
@@ -65,16 +66,34 @@ export function SliderRow({
           {displayValue !== undefined ? displayValue : `${value}${unit}`}
         </span>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange && onChange(Number(e.target.value))}
-        onDoubleClick={handleDoubleClick}
-        title="Double-click to reset"
-      />
+      <div className="relative">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange && onChange(Number(e.target.value))}
+          onDoubleClick={handleDoubleClick}
+          title="Double-click to reset"
+        />
+        {Array.isArray(detents) && detents.length > 1 && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2" aria-hidden="true" data-slot="slider-detents">
+            {detents.map((d) => {
+              const span = Number(max) - Number(min);
+              const pct = span > 0 ? ((Number(d) - Number(min)) / span) * 100 : 0;
+              return (
+                <span
+                  key={String(d)}
+                  data-slot="slider-detent-tick"
+                  className="absolute top-0 h-2 w-px bg-slate-400/60"
+                  style={{ left: `${pct}%` }}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

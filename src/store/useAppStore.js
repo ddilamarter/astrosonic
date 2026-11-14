@@ -189,7 +189,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
     pan: { enabled: true, spread: 50, soundShaper: createSoundShaper() },
-    delay: { enabled: false, time: '1/8', feedback: 30, mix: 0, soundShaper: createSoundShaper() },
+    delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
     density: { enabled: true, rate: 4, soundShaper: createSoundShaper() },
     reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
   },

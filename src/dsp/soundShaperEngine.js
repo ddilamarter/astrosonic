@@ -79,7 +79,22 @@ function contourValue(contour, dt, envSec) {
  * Bipolar modulation for one instant.
  * @returns {{active:boolean, mod:number, stepIndex:number}} mod is in -1..+1.
  */
-export function evaluateSoundShaper(shaper, timeSec, bpm) {
+const PAN_ORBIT_LIMIT = 0.95;
+const RATCHET_GATE_FLOOR = 0.30;
+const RATCHET_MAKEUP_MAX = 1.45;
+
+/** Ping-pong polarity for lit step m: +1 on odd lit triggers (1-based), -1 on even, counted across loops. */
+function pingPongPolarity(m, steps) {
+  let litPerLoop = 0;
+  for (let j = 0; j < STEP_COUNT; j++) if (steps[j] === 1) litPerLoop++;
+  const idx = ((m % STEP_COUNT) + STEP_COUNT) % STEP_COUNT;
+  let ordinal = 0;
+  for (let j = 0; j < idx; j++) if (steps[j] === 1) ordinal++;
+  const absIndex = Math.floor(m / STEP_COUNT) * litPerLoop + ordinal;
+  return ((absIndex % 2) + 2) % 2 === 0 ? 1 : -1;
+}
+
+export function evaluateSoundShaper(shaper, timeSec, bpm, options = {}) {
   if (!shaper || !shaper.enabled || shaper.depth === 0) return { active: false, mod: 0, stepIndex: 0 };
   const t = Math.max(0, Number(timeSec) || 0);
   const depth = clamp(Number(shaper.depth) || 0, -1, 1);
@@ -100,7 +115,8 @@ export function evaluateSoundShaper(shaper, timeSec, bpm) {
     if (steps[idx] === 1) {
       const dt = t - m * stepSec;
       const env = contourValue(shaper.contour, dt, envSec);
-      return { active: true, mod: env * depth, stepIndex };
+      const polarity = options.pingPong ? pingPongPolarity(m, steps) : 1;
+      return { active: true, mod: env * depth * polarity, stepIndex };
     }
   }
   return { active: true, mod: 0, stepIndex };
@@ -193,8 +209,17 @@ export function computeDelayDubThrow(baseMix, baseFeedback, shaper, timeSec, bpm
 
 /** 08 PAN SPATIAL ORBIT: centre offset and stereo depth swept (offset -1..+1). */
 export function computePanSpatialOrbit(baseOffset, baseDepth, shaper, timeSec, bpm) {
-  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
-  const targetOffset = clamp(Number(baseOffset) + mod * 0.85, -1, 1);
+  const isFree = Boolean(shaper?.enabled) && shaper?.preset === 'free' && Number(shaper.depth) !== 0;
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm, { pingPong: !isFree });
+  let targetOffset;
+  if (isFree) {
+    const cycleSec = freeWaveCycleSec(shaper.rate, bpm);
+    const sweep = Math.sin((2 * Math.PI * Math.max(0, Number(timeSec) || 0)) / cycleSec);
+    const sign = Number(shaper.depth) < 0 ? -1 : 1;
+    targetOffset = clamp(sweep * sign * PAN_ORBIT_LIMIT, -PAN_ORBIT_LIMIT, PAN_ORBIT_LIMIT);
+  } else {
+    targetOffset = clamp(Number(baseOffset) + mod * PAN_ORBIT_LIMIT, -PAN_ORBIT_LIMIT, PAN_ORBIT_LIMIT);
+  }
   const targetDepth = clamp(Number(baseDepth) + Math.abs(mod) * 0.5, 0, 1);
   return {
     targetOffset,
@@ -208,10 +233,12 @@ export function computePanSpatialOrbit(baseOffset, baseDepth, shaper, timeSec, b
 export function computeDensityRatchetPulse(baseDepth, baseGate, shaper, timeSec, bpm) {
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
   const targetDepth = clamp(Number(baseDepth) + mod * 0.65, 0, 1);
-  const targetGate = clamp(Number(baseGate) + mod * 0.5, 0.05, 1.0);
+  const targetGate = clamp(Number(baseGate) + mod * 0.5, RATCHET_GATE_FLOOR, 1.0);
+  const makeupGain = Math.min(RATCHET_MAKEUP_MAX, 1 / Math.sqrt(Math.max(0.45, targetGate)));
   return {
     targetDepth,
     targetGate,
+    makeupGain,
     needle1Norm: targetDepth,
     needle2Norm: targetGate,
   };
