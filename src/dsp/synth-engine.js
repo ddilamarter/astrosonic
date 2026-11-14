@@ -36,28 +36,48 @@ export function biquadMagnitude(type, f, fc, qParam, sampleRate = 44100) {
  * 05 FILTER VOCAL WAH (offline): per-64-sample-block RBJ biquad retune driven by computeFilterVocalWah.
  * Mirrors the live Web Audio BiquadFilterNode: lowpass/highpass Q in dB, bandpass Q linear.
  */
-export function applyVocalWahPCM(buf, size, baseCutoffHz, baseQ, shaper, mode, bpm, sampleRate = 44100) {
+export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, shaper, mode, bpm, sampleRate = 44100) {
     const BLOCK = 64;
     const type = mode === 'highpass' || mode === 'bandpass' ? mode : 'lowpass';
-    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-    for (let start = 0; start < size; start += BLOCK) {
-        const end = Math.min(size, start + BLOCK);
-        const wah = computeFilterVocalWah(baseCutoffHz, baseQ, shaper, start / sampleRate, bpm);
-        const fc = Math.min(wah.targetFreqHz, sampleRate / 2 - 1);
-        const w0 = 2 * Math.PI * fc / sampleRate;
+    const nyquist = sampleRate / 2 - 1;
+    const biquadCoeffs = (kind, fc, q) => {
+        const w0 = 2 * Math.PI * Math.min(fc, nyquist) / sampleRate;
         const cosW0 = Math.cos(w0);
-        const q = type === 'bandpass' ? Math.max(1e-4, wah.effectiveQ) : Math.pow(10, wah.effectiveQ / 20);
         const alpha = Math.sin(w0) / (2 * q);
         let b0, b1, b2;
-        if (type === 'highpass') { b0 = (1 + cosW0) / 2; b1 = -(1 + cosW0); b2 = b0; }
-        else if (type === 'bandpass') { b0 = alpha; b1 = 0; b2 = -alpha; }
+        if (kind === 'highpass') { b0 = (1 + cosW0) / 2; b1 = -(1 + cosW0); b2 = b0; }
+        else if (kind === 'bandpass') { b0 = alpha; b1 = 0; b2 = -alpha; }
+        else if (kind === 'peaking') {
+            const A = Math.pow(10, q / 40);
+            const aP = Math.sin(w0) / (2 * 3.2);
+            const a0p = 1 + aP / A;
+            return { b0: (1 + aP * A) / a0p, b1: (-2 * cosW0) / a0p, b2: (1 - aP * A) / a0p, a1: (-2 * cosW0) / a0p, a2: (1 - aP / A) / a0p };
+        }
         else { b0 = (1 - cosW0) / 2; b1 = 1 - cosW0; b2 = b0; }
-        const a0 = 1 + alpha, a1 = -2 * cosW0, a2 = 1 - alpha;
+        const a0 = 1 + alpha;
+        return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: (-2 * cosW0) / a0, a2: (1 - alpha) / a0 };
+    };
+    const shapeDrive = (x, amount) => (amount > 0 ? Math.tanh(x * (1 + 3 * amount)) / Math.tanh(1 + 3 * amount) : x);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    let f1 = 0, f2 = 0, g1 = 0, g2 = 0;
+    for (let start = 0; start < size; start += BLOCK) {
+        const end = Math.min(size, start + BLOCK);
+        const wah = computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, start / sampleRate, bpm);
+        const qMain = type === 'bandpass' ? Math.max(1e-4, wah.effectiveQ) : Math.pow(10, wah.effectiveQ / 20);
+        const c = biquadCoeffs(type, wah.targetFreqHz, qMain);
+        const useFormant = wah.formantGainDb > 0;
+        const fCoeffs = useFormant ? biquadCoeffs('peaking', wah.formantFreqHz, wah.formantGainDb) : null;
         for (let i = start; i < end; i++) {
-            const x = buf[i];
-            const y = (b0 / a0) * x + (b1 / a0) * x1 + (b2 / a0) * x2 - (a1 / a0) * y1 - (a2 / a0) * y2;
+            let x = shapeDrive(buf[i], wah.harmonicDrive);
+            const y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
             x2 = x1; x1 = x; y2 = y1; y1 = Number.isFinite(y) ? y : 0;
-            buf[i] = y1;
+            let out = y1;
+            if (fCoeffs) {
+                const fy = fCoeffs.b0 * out + fCoeffs.b1 * f1 + fCoeffs.b2 * f2 - fCoeffs.a1 * g1 - fCoeffs.a2 * g2;
+                f2 = f1; f1 = out; g2 = g1; g1 = Number.isFinite(fy) ? fy : 0;
+                out = g1;
+            }
+            buf[i] = out;
         }
     }
 }
@@ -772,6 +792,7 @@ export class SynthEngine {
             const isEnabled = flags.filter;
             const drawerCutoff = track?.mappingModules?.filter?.cutoff ?? 2500;
             voice.drawerCutoff = Math.max(20, Math.min(20000, Number(drawerCutoff) || 2500));
+            voice.drawerCutoffHigh = Math.max(20, Math.min(20000, Number(track?.mappingModules?.filter?.cutoffHigh ?? 3400) || 3400));
             voice.filterEnabled = isEnabled;
             if (isEnabled) {
                 voice.filterNode.type = track?.mappingModules?.filter?.mode || 'lowpass';
@@ -785,10 +806,12 @@ export class SynthEngine {
                 voice.filterNode.type = 'allpass';
                 voice.filterNode.frequency.setValueAtTime(1000, now);
                 voice.filterNode.Q.setValueAtTime(0.707, now);
+                voice.filterShaper = null;
             }
+            this._resetFilterWahNodes(voice, now);
         }
         this._applyDelayGate(voice, track, globalConfig);
-        this._applyShaperFilterLive(voice);
+        if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
@@ -866,6 +889,16 @@ export class SynthEngine {
             filterNode.frequency.value = 20000; // transparent bypass
             filterNode.Q.value = 0; // no resonance bump while bypassed
         }
+        // 05 FILTER VOCAL WAH live circuit: pre-filter soft-clip feed (identity curve = unity) and a
+        // cascaded peaking formant node at 0 dB so static filter behaviour is untouched until the shaper engages.
+        const preFilterDriveNode = ctx.createWaveShaper();
+        preFilterDriveNode.curve = null;
+        preFilterDriveNode.oversample = '2x';
+        const formantFilterNode = ctx.createBiquadFilter();
+        formantFilterNode.type = 'peaking';
+        formantFilterNode.Q.value = 3.2;
+        formantFilterNode.frequency.value = 2500;
+        formantFilterNode.gain.value = 0;
 
         const now = ctx.currentTime;
         const preDriveGain = ctx.createGain();
@@ -959,8 +992,10 @@ export class SynthEngine {
         filterNode.connect(dryGainNode);
         dryGainNode.connect(gainNode);
         
-        // Wet FX chain: filterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
-        filterNode.connect(preDriveGain);
+        // Wet FX chain: filterNode → preFilterDriveNode → formantFilterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
+        filterNode.connect(preFilterDriveNode);
+        preFilterDriveNode.connect(formantFilterNode);
+        formantFilterNode.connect(preDriveGain);
         preDriveGain.connect(driveNode);
         driveNode.connect(eqLow);
         eqLow.connect(eqLowMid);
@@ -1001,7 +1036,7 @@ export class SynthEngine {
         const channelStrip = {
             trackId,
             inputNode: filterNode,
-            filterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            filterNode, preFilterDriveNode, formantFilterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
             sculptBite,
             sculptVca,
             dynComp,
@@ -1258,25 +1293,98 @@ export class SynthEngine {
     }
 
     /**
-     * Live 05 FILTER VOCAL WAH: drives filterNode.Q (and the Sound Shaper share of detune) at control rate.
-     * Mod Lab CV detune is untouched (additive via the CV connection), restoring manual Q when the shaper is off.
+     * Restores the 05 FILTER live wah nodes to their static (non-shaper) state: formant peak and
+     * pre-filter drive unity, detune cleared to 0 (Mod Lab CV is additive on top), base cutoff / Q restored.
      */
-    _applyShaperFilterLive(voice) {
+    _resetFilterWahNodes(voice, now) {
+        if (!voice || !this.audioCtx) return;
+        const t = Number.isFinite(now) ? now : this.audioCtx.currentTime;
+        const gainParam = voice.formantFilterNode?.gain;
+        if (gainParam && typeof gainParam.setTargetAtTime === 'function') gainParam.setTargetAtTime(0, t, 0.012);
+        if (voice.preFilterDriveNode) voice.preFilterDriveNode.curve = null;
+        if (voice.filterNode) {
+            if (voice.filterNode.detune) voice.filterNode.detune.setValueAtTime(0, t);
+            if (Number.isFinite(voice.drawerCutoff)) voice.filterNode.frequency.setValueAtTime(voice.drawerCutoff, t);
+            if (Number.isFinite(voice.filterBaseQ)) voice.filterNode.Q.setValueAtTime(voice.filterBaseQ, t);
+        }
+    }
+
+    /** Harmonic-feed soft-clip curve for the pre-filter WaveShaper (drive 0..1). */
+    _makeHarmonicCurve(drive) {
+        const amount = Math.max(0, Math.min(1, drive));
+        const n = 256;
+        const curve = new Float32Array(n);
+        const k = 1 + 3 * amount;
+        for (let i = 0; i < n; i++) {
+            const x = (i / (n - 1)) * 2 - 1;
+            curve[i] = amount > 0 ? Math.tanh(x * k) / Math.tanh(k) : x;
+        }
+        return curve;
+    }
+
+    /**
+     * Live 05 FILTER VOCAL WAH: steers filterNode frequency / Q, the cascaded formant peak and the
+     * pre-filter harmonic feed from the shared evaluator. Mod Lab CV on filterNode.detune is additive
+     * and never written here.
+     */
+    _applyShaperFilterLive(voice, timeSec) {
         const node = voice?.filterNode;
         if (!node || !this.audioCtx || !voice.filterEnabled) return;
         const ctx = this.audioCtx;
         const now = ctx.currentTime;
-        const TAU = 0.015;
+        const TAU = 0.012;
         const shaper = voice.filterShaper;
         if (!shaper) {
-            if (Number.isFinite(voice.filterBaseQ)) node.Q.setTargetAtTime(voice.filterBaseQ, now, TAU);
+            if (voice._wahEngaged) {
+                this._resetFilterWahNodes(voice, now);
+                voice._wahEngaged = false;
+            }
             return;
         }
-        const wah = computeFilterVocalWah(voice.drawerCutoff, voice.filterBaseQ, shaper, now - (this.playStartTime || 0), this.currentBpm || 120);
-        const baseCents = 1200 * Math.log2(wah.targetFreqHz / voice.drawerCutoff);
-        const clampedCents = Math.max(-3800, Math.min(3800, baseCents));
-        node.detune.setTargetAtTime(clampedCents, now, TAU);
+        voice._wahEngaged = true;
+        const t = Number.isFinite(timeSec) ? timeSec : 0;
+        const wah = computeFilterVocalWah(voice.drawerCutoff, voice.drawerCutoffHigh, voice.filterBaseQ, shaper, t, this.currentBpm || 120);
+        node.frequency.setTargetAtTime(wah.targetFreqHz, now, TAU);
         node.Q.setTargetAtTime(wah.effectiveQ, now, TAU);
+        if (voice.formantFilterNode) {
+            voice.formantFilterNode.frequency.setTargetAtTime(wah.formantFreqHz, now, TAU);
+            const gainParam = voice.formantFilterNode.gain;
+            if (gainParam && typeof gainParam.setTargetAtTime === 'function') gainParam.setTargetAtTime(wah.formantGainDb, now, TAU);
+        }
+        if (voice.preFilterDriveNode) {
+            const curveKey = Math.round(wah.harmonicDrive * 20);
+            if (voice._harmonicKey !== curveKey) {
+                voice.preFilterDriveNode.curve = this._makeHarmonicCurve(curveKey / 20);
+                voice._harmonicKey = curveKey;
+            }
+        }
+    }
+
+    /** Current phrase-wrapped transport clock for the Sound Shaper (live and UI share this source). */
+    getShaperClockSec() {
+        const isPlaying = Boolean(this.isPlaying);
+        if (!isPlaying || !this.audioCtx) return { isPlaying, timeSec: 0 };
+        const loop = Math.max(0.25, this.phraseDurationSec || 8);
+        const elapsed = this.audioCtx.currentTime - (this.playStartTime || 0);
+        return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop };
+    }
+
+    /** 30 ms control-rate modulator: runs only while the transport is playing (cleared in stop()). */
+    _startShaperModulator() {
+        if (this._shaperTimer) return;
+        this._shaperTimer = setInterval(() => {
+            if (!this.isPlaying || !this.audioCtx) return;
+            const clock = this.getShaperClockSec();
+            for (const voice of this.trackVoices.values()) {
+                if (voice._route !== 'live') continue;
+                this._applyShaperFilterLive(voice, clock.timeSec);
+            }
+        }, 30);
+    }
+
+    _stopShaperModulator() {
+        if (this._shaperTimer) clearInterval(this._shaperTimer);
+        this._shaperTimer = null;
     }
 
     _teardownModNodes(voice) {
@@ -1625,6 +1733,13 @@ export class SynthEngine {
      * Returns true when a node was updated.
      */
     updateLiveParam(trackId, moduleName, paramKey, val) {
+        // 05 FILTER cutoffHigh: corridor ceiling is consumed by the live modulator on its next tick.
+        if (moduleName === 'filter' && paramKey === 'cutoffHigh') {
+            const voice = this.trackVoices.get(trackId);
+            if (!voice) return false;
+            voice.drawerCutoffHigh = Math.max(20, Math.min(20000, Number(val) || 3400));
+            return true;
+        }
         if (!this.audioCtx) return false;
         const voice = this.trackVoices.get(trackId);
         if (!voice) return false;
@@ -1930,6 +2045,7 @@ export class SynthEngine {
             cfg.filtDepth = 0; // offline PCM filtering bypassed: the live channel strip owns 100% of filtering
             // Live strip filter settings, used only to calibrate passband makeup gain (unity on engagement)
             cfg.filtDrawerCutoff = Math.max(20, Math.min(20000, Number(fm.cutoff ?? 2500) || 2500));
+            cfg.filtCutoffHigh = Math.max(20, Math.min(20000, Number(fm.cutoffHigh ?? 3400) || 3400));
             cfg.filtDrawerQ = Math.max(1.2, Number(fm.resonance ?? 1.5) || 1.5);
         cfg.filtSoundShaper = fm.soundShaper?.enabled ? fm.soundShaper : null;
         }
@@ -3238,7 +3354,7 @@ export class SynthEngine {
 
         // 05 FILTER VOCAL WAH: time-varying biquad, active only when the Sound Shaper is on (static path otherwise)
         if (config && config.mapFilter && config.filtSoundShaper) {
-            applyVocalWahPCM(audioData, audioDataSize, config.filtDrawerCutoff || 2500, config.filtDrawerQ || 1.5, config.filtSoundShaper, config.filtType || 'lowpass', Number(config.tempo) || this.currentBpm || 120);
+            applyVocalWahPCM(audioData, audioDataSize, config.filtDrawerCutoff || 2500, config.filtCutoffHigh || 3400, config.filtDrawerQ || 1.5, config.filtSoundShaper, config.filtType || 'lowpass', Number(config.tempo) || this.currentBpm || 120);
         }
 
         let max = 0.001;
@@ -3690,9 +3806,11 @@ export class SynthEngine {
         this._pendingSeekSec = 0; // one-shot: later re-triggers restart from the loop head as before
         // Transport flag stays true even if every track is muted/empty, so unmuting re-triggers voices
         this.isPlaying = true;
+        this._startShaperModulator();
     }
 
     stop() {
+        this._stopShaperModulator();
         for (const voice of this.trackVoices.values()) this._stopVoiceSource(voice);
         this.sourceNode = null;
         this.activeAudioBuffer = null;

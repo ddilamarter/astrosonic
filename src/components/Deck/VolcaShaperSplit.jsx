@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper } from '../../store/useAppStore.js';
 import { SliderRow } from '../Common/SliderRow.jsx';
-import { computeFilterVocalWah, stepSecondsFor } from '../../dsp/soundShaperEngine.js';
+import { computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor } from '../../dsp/soundShaperEngine.js';
+import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 
 // Pre-voiced macro badges + target faders per eligible module (fixed mapping, no dropdowns).
 export const SHAPER_MACROS = Object.freeze({
@@ -46,71 +47,74 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const filterCfg = track?.mappingModules?.filter || {};
   cfgRef.current = {
     targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth, preset, stepDiv,
-    filterBase: { cutoff: Number(filterCfg.cutoff ?? 2500) || 2500, resonance: Number(filterCfg.resonance ?? 1.5) || 1.5 },
+    filterBase: {
+      cutoff: Number(filterCfg.cutoff ?? 2500) || 2500,
+      cutoffHigh: Number(filterCfg.cutoffHigh ?? 3400) || 3400,
+      resonance: Number(filterCfg.resonance ?? 1.5) || 1.5,
+    },
   };
 
   // rAF render loop: runs only while enabled. Reads store state via getState() and never calls setters.
   useEffect(() => {
     if (!enabled) return undefined;
     let raf = 0;
-    const tick = () => {
-      const cfg = cfgRef.current;
-      const bpm = Math.max(40, Number(useAppStore.getState().bpm) || 120);
-      const stepSec = stepSecondsFor(cfg.stepDiv, bpm);
-      const timeSec = performance.now() / 1000;
-      const pos = (timeSec / stepSec) % STEP_COUNT;
-      const activeIdx = Math.floor(pos);
-      stepRefs.current.forEach((el, k) => {
-        if (!el) return;
-        const on = k === activeIdx;
-        el.dataset.active = on ? 'true' : 'false';
-        el.style.transform = on ? 'scale(1.1)' : 'scale(1)';
-        el.style.boxShadow = on ? '0 0 10px var(--accent)' : 'none';
-      });
-      const left = leftRef.current;
-      if (left) {
-        const lr = left.getBoundingClientRect();
-        cfg.targets.forEach((tname, i) => {
-          const el = needleRefs.current[i];
-          const input = left.querySelector(`[data-param-key="${TARGET_PARAM_KEYS[tname] || tname}"] input[type="range"]`);
-          if (!el || !input) return;
-          const ir = input.getBoundingClientRect();
-          const min = Number(input.min);
-          const max = Number(input.max);
-          const anchor = max > min ? (Number(input.value) - min) / (max - min) : 0;
-          const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
-          let env;
-          let norm;
-          if (macro.macroName === 'VOCAL WAH') {
-            const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.resonance, shaperState, timeSec, bpm);
-            env = Math.abs(wah.mod);
-            norm = tname === 'cutoff' ? wah.cutoffNorm : wah.resonanceNorm;
-          } else {
-            const p = (pos + i * 0.5) % STEP_COUNT;
-            const idx = Math.floor(p);
-            const gate = cfg.steps[idx] ? 1 : 0;
-            env = gate * shaperEnvelope(cfg.contour, cfg.rate, p - idx);
-            const rawCeiling = cfg.ceilings[tname] !== undefined ? cfg.ceilings[tname] * 100 : max;
-            const ceiling = max > min ? Math.min(1, Math.max(0, (rawCeiling - min) / (max - min))) : 1;
-            norm = Math.min(ceiling, Math.max(0, anchor + cfg.depth * env));
-          }
-          el.style.left = `${ir.left - lr.left + ir.width * norm}px`;
-          el.style.top = `${ir.top - lr.top - 6}px`;
-          el.style.height = `${ir.height + 12}px`;
-          el.style.opacity = String(0.25 + 0.6 * env);
-        });
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
+    const parkStopped = () => {
       stepRefs.current.forEach((el) => {
         if (!el) return;
         el.dataset.active = 'false';
         el.style.transform = 'scale(1)';
         el.style.boxShadow = 'none';
       });
+      needleRefs.current.forEach((el) => {
+        if (!el) return;
+        el.style.left = '0%';
+        el.style.opacity = '0';
+      });
+    };
+    const tick = () => {
+      const cfg = cfgRef.current;
+      const engine = getActiveSynthEngine();
+      const clock = engine && typeof engine.getShaperClockSec === 'function'
+        ? engine.getShaperClockSec()
+        : { isPlaying: false, timeSec: 0 };
+      if (!clock.isPlaying) {
+        parkStopped();
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      const bpm = Math.max(40, Number(useAppStore.getState().bpm) || 120);
+      const stepSec = stepSecondsFor(cfg.stepDiv, bpm);
+      const timeSec = clock.timeSec;
+      const pos = (timeSec / stepSec) % STEP_COUNT;
+      const activeIdx = Math.floor(pos);
+      stepRefs.current.forEach((el, k) => {
+        if (!el) return;
+        const on = k === activeIdx && cfg.preset !== 'free';
+        el.dataset.active = on ? 'true' : 'false';
+        el.style.transform = on ? 'scale(1.1)' : 'scale(1)';
+        el.style.boxShadow = on ? '0 0 10px var(--accent)' : 'none';
+      });
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      cfg.targets.forEach((tname, i) => {
+        const el = needleRefs.current[i];
+        if (!el) return;
+        if (macro.macroName === 'VOCAL WAH') {
+          const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm);
+          el.style.left = `${(wah.needleNorm * 100).toFixed(2)}%`;
+          el.style.opacity = String(wah.active ? 0.35 + 0.6 * Math.min(1, wah.harmonicDrive + wah.formantGainDb / 14) : 0.25);
+          return;
+        }
+        const { mod } = evaluateSoundShaper(shaperState, timeSec, bpm);
+        const norm = Math.min(1, Math.max(0, 0.5 + cfg.depth * mod * 0.5));
+        el.style.left = `${(norm * 100).toFixed(2)}%`;
+        el.style.opacity = String(0.25 + 0.6 * Math.abs(mod));
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      parkStopped();
     };
   }, [enabled, moduleName]);
 
@@ -135,7 +139,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
         style={{ borderLeft: '1px solid var(--border)', paddingLeft: 12 }}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="mode-dropdown-label">SOUND SHAPER // {macro.macroName}</span>
+          <span className="whitespace-nowrap truncate text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300">SOUND SHAPER // {macro.macroName}</span>
           <button
             type="button"
             data-slot="c2-shaper-toggle"
@@ -146,7 +150,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             {enabled ? '[ SHAPER ON ]' : '[ SHAPER OFF ]'}
           </button>
         </div>
-        <div className="flex gap-1.5" role="group" aria-label="Rhythm steps">
+        <div className={`flex gap-1.5 ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="group" aria-label="Rhythm steps">
           {Array.from({ length: STEP_COUNT }, (_, k) => (
             <button
               key={k}
@@ -184,7 +188,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
-        <div className="flex gap-1" role="radiogroup" aria-label="Clock division" data-slot="c2-shaper-div" style={{ opacity: preset === 'free' ? 0.4 : 1 }}>
+        <div className={`flex gap-1 ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="radiogroup" aria-label="Clock division" data-slot="c2-shaper-div">
           {STEP_DIVS.map(([id, label]) => (
             <button
               key={id}
@@ -201,7 +205,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
-        <div className="flex" role="radiogroup" aria-label="Envelope contour" data-slot="c2-shaper-contour">
+        <div className={`flex ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="radiogroup" aria-label="Envelope contour" data-slot="c2-shaper-contour">
           {CONTOURS.map(([id, label], idx) => (
             <button
               key={id}
@@ -222,7 +226,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
         </div>
         <SliderRow
           dataSlot="c2-shaper-rate"
-          label="DECAY / RATE"
+          label={preset === 'free' ? 'SWEEP RATE' : 'DECAY / RATE'}
           value={rateValue}
           min={0}
           max={100}
