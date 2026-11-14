@@ -1,4 +1,25 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+
+// Scroll-wheel stepping: ~2.5% of (max - min) per notch, ~0.5% fine-tune when Shift is held.
+const WHEEL_STEP_RATIO = 0.025;
+const WHEEL_FINE_RATIO = 0.005;
+
+// Pure wheel math: returns the next clamped value on the `step` grid (always moves by at least one step).
+export function wheelSteppedValue({ value, min, max, step = 1, deltaY, shiftKey = false }) {
+  const lo = Number(min);
+  const hi = Number(max);
+  const st = Number(step) > 0 ? Number(step) : 1;
+  const cur = Number.isFinite(Number(value)) ? Number(value) : lo;
+  const span = hi - lo;
+  if (!(span > 0) || !Number.isFinite(Number(deltaY)) || Number(deltaY) === 0) return cur;
+  const dir = Number(deltaY) < 0 ? 1 : -1;
+  const ratio = shiftKey ? WHEEL_FINE_RATIO : WHEEL_STEP_RATIO;
+  let snapped = lo + Math.round((cur + dir * span * ratio - lo) / st) * st;
+  if (snapped === cur) snapped = cur + dir * st;
+  const clamped = Math.min(hi, Math.max(lo, snapped));
+  const decimals = (String(st).split('.')[1] || '').length;
+  return Number(clamped.toFixed(decimals));
+}
 
 export function SliderRow({
   label,
@@ -18,8 +39,26 @@ export function SliderRow({
     }
   };
 
+  // Non-passive wheel listener (React's onWheel is passive, so preventDefault would be ignored).
+  const rowRef = useRef(null);
+  const latestRef = useRef(null);
+  latestRef.current = { value, min, max, step, onChange };
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      const cur = latestRef.current;
+      if (!cur || !cur.onChange) return;
+      e.preventDefault();
+      const next = wheelSteppedValue({ value: cur.value, min: cur.min, max: cur.max, step: cur.step, deltaY: e.deltaY, shiftKey: e.shiftKey });
+      if (next !== Number(cur.value)) cur.onChange(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   return (
-    <div className="slider-row" data-slot={dataSlot}>
+    <div ref={rowRef} className="slider-row" data-slot={dataSlot}>
       <div className="slider-meta">
         <span className="min-w-[64px] whitespace-nowrap font-semibold" style={{ fontSize: '0.6875rem' }}>{label}</span>
         <span className="val-badge min-w-[48px] whitespace-nowrap text-right font-mono font-bold" style={{ fontSize: '0.6875rem' }}>

@@ -1,7 +1,12 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
+import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 
 export function DensityDrawerView() {
+  return <VolcaShaperSplit moduleName="density"><DensityControls /></VolcaShaperSplit>;
+}
+
+function DensityControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(mm.density || {}) };
   const s = (k, v) => set('density', k, v);

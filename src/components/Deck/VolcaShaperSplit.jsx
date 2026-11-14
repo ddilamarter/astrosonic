@@ -11,6 +11,7 @@ export const SHAPER_MACROS = Object.freeze({
   overdrive: { macroName: 'GRIT PULSE', targets: ['drive', 'tone'] },
   pan: { macroName: 'SPATIAL ORBIT', targets: ['offset', 'width'] },
   delay: { macroName: 'DUB THROW', targets: ['mix', 'feedback'], ceilings: { feedback: 0.88 } },
+  density: { macroName: 'RATCHET PULSE', targets: ['depth', 'gate'] },
 });
 
 // Macro target -> rendered fader data-param-key (pitch.slew drives Glide; pan.width drives Modulation Depth).

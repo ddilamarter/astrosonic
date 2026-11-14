@@ -29,7 +29,7 @@ const pickArchetypeFields = (m) => {
 };
 
 // RFC-010: the 5 Sound Shaper modules open as wider 2-bay split-panel windows.
-const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DELAY'];
+const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'DELAY'];
 const DEFAULT_LAB_RECTS = {
   REVERB: { x: 140, y: 70, w: 740, h: 680 },
   INGEST: { x: 220, y: 100, w: 840, h: 580 },
@@ -159,7 +159,7 @@ export const INITIAL_BOOT_STATE = Object.freeze({
 });
 
 // Sound Shaper (Volca-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
-const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'delay']);
+const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
 export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
 // Pure rhythm masks for the Volca Sound Shaper 8-step strip (1 = gate open).
 export const SHAPER_PRESET_MASKS = Object.freeze({
@@ -190,7 +190,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
     pan: { enabled: true, spread: 50, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 0, soundShaper: createSoundShaper() },
-    density: { enabled: true, rate: 4 },
+    density: { enabled: true, rate: 4, soundShaper: createSoundShaper() },
     reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
   },
   dataSculpting: {

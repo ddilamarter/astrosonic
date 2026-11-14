@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
 import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
 import { filterPipCount } from '../../../dsp/soundShaperEngine.js';
@@ -28,23 +28,51 @@ const fmtHz = (hz) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.ro
 export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCount = 8, pipSnap = false, onPipSnapToggle }) {
   const lowRef = useRef(null);
   const highRef = useRef(null);
+  const trackRef = useRef(null);
   const lowHz = Math.max(CORRIDOR_MIN_HZ, Math.min(CORRIDOR_LOW_CEIL_HZ, Number(low) || 2500));
   const highHz = Math.max(lowHz + CORRIDOR_MIN_SPAN_HZ, Math.min(CORRIDOR_MAX_HZ, Number(high) || 3400));
   const lowPos = hzToPos(lowHz);
   const highPos = hzToPos(highHz);
   const handleStyle = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', margin: 0, appearance: 'none', background: 'transparent', pointerEvents: 'none' };
   // The handle nearest the pointer's X rises to z-30 so LOW stays grabbable even when it sits under HIGH.
+  const pickLowFromX = (x) => {
+    if (x >= highPos) return false;
+    if (x <= lowPos) return true;
+    return (x - lowPos) <= (highPos - x);
+  };
   const raiseNearestHandle = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
-    const x = (e.clientX - rect.left) / rect.width;
-    let pickLow;
-    if (x >= highPos) pickLow = false;
-    else if (x <= lowPos) pickLow = true;
-    else pickLow = (x - lowPos) <= (highPos - x);
+    const pickLow = pickLowFromX((e.clientX - rect.left) / rect.width);
     if (lowRef.current) lowRef.current.style.zIndex = pickLow ? '30' : '20';
     if (highRef.current) highRef.current.style.zIndex = pickLow ? '20' : '30';
   };
+  // Latest props for the non-passive wheel listener (React's onWheel cannot preventDefault).
+  const latestRef = useRef(null);
+  latestRef.current = { lowHz, highHz, lowPos, highPos, onLowChange, onHighChange };
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      const cur = latestRef.current;
+      if (!cur || e.deltaY === 0) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const x = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const stepPos = dir * (e.shiftKey ? 0.005 : 0.025);
+      const pickLow = x >= cur.highPos ? false : x <= cur.lowPos ? true : (x - cur.lowPos) <= (cur.highPos - x);
+      if (pickLow) {
+        const pos = Math.max(0, Math.min(hzToPos(Math.min(CORRIDOR_LOW_CEIL_HZ, cur.highHz - CORRIDOR_MIN_SPAN_HZ)), cur.lowPos + stepPos));
+        cur.onLowChange?.(Math.round(posToHz(pos)));
+      } else {
+        const pos = Math.max(hzToPos(Math.max(CORRIDOR_MIN_HZ, cur.lowHz + CORRIDOR_MIN_SPAN_HZ)), Math.min(1, cur.highPos + stepPos));
+        cur.onHighChange?.(Math.round(posToHz(pos)));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
   return (
     <div data-slot="c2-sweep-corridor" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div className="flex items-center justify-between gap-2">
@@ -71,6 +99,7 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
         </span>
       </div>
       <div
+        ref={trackRef}
         className="relative h-6"
         style={{ width: '100%' }}
         data-slot="c2-sweep-track"

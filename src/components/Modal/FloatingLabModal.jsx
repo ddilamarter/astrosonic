@@ -83,7 +83,7 @@ const LAB_REGISTRY = {
   MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
   MOD_EQ: { title: '07 EQ', icon: '∿', View: EqDrawerView, minW: 360, minH: 220 },
   MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 560, minH: 260 },
-  MOD_DENSITY: { title: '09 DENSITY', icon: '∿', View: DensityDrawerView, minW: 360, minH: 220 },
+  MOD_DENSITY: { title: '09 RHYTHM', icon: '∿', View: DensityDrawerView, minW: 560, minH: 260 },
   MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 560, minH: 260 }
 };
 
