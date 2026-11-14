@@ -91,7 +91,7 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
               ? { color: '#67e8f9', borderColor: 'rgba(103, 232, 249, 0.7)', background: 'rgba(103, 232, 249, 0.15)', boxShadow: '0 0 8px rgba(103, 232, 249, 0.6)' }
               : { color: 'var(--text-muted, #94a3b8)', borderColor: 'var(--border)', background: 'transparent' }}
           >
-            [ PIP SNAP ]
+            [ STEP FREQ ]
           </button>
         </div>
         <span className="text-[10px] font-mono font-bold text-slate-300 whitespace-nowrap">

@@ -1,7 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper } from '../../store/useAppStore.js';
 import { SliderRow } from '../Common/SliderRow.jsx';
-import { computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor } from '../../dsp/soundShaperEngine.js';
+import {
+  computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel,
+  computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
+} from '../../dsp/soundShaperEngine.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 
 // Pre-voiced macro badges + target faders per eligible module (fixed mapping, no dropdowns).
@@ -32,6 +35,28 @@ export function shaperEnvelope(contour, rate, p) {
 const Q_SLIDER_MIN = 0.1;
 const Q_SLIDER_SPAN = 9.9; // Resonance (Q) drawer slider spans 0.1 - 10
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+// Bar-start micro-badges on the 8-step strip: 1/4 -> B1 @ step 1, B2 @ step 5; 1/2 -> B1..B4 @ steps 1,3,5,7.
+const BAR_BADGE_STEPS = Object.freeze({ '1/4': Object.freeze({ 0: 'B1', 4: 'B2' }), '1/2': Object.freeze({ 0: 'B1', 2: 'B2', 4: 'B3', 6: 'B4' }) });
+
+// Ghost-needle source per module: the two Left Bay drawer faders (data-param-key) read by the rAF loop.
+// Units: fader values are UI units; the dispatch below converts them to the evaluator's normalized base units.
+const GHOST_FADER_KEYS = Object.freeze({
+  pitch: ['depth', 'glide'],
+  overdrive: ['drive', 'tone'],
+  pan: ['depth', 'offset'],
+  density: ['depth', 'gate'],
+  delay: ['feedback', 'mix'],
+});
+
+// Pure per-module evaluator dispatch. Inputs are raw fader values, outputs are ghost needle norms.
+const GHOST_EVALUATORS = Object.freeze({
+  pitch: (depth, glideMs, sh, t, bpm, glideMode) => computePitchVocalGlide(depth / 100, glideMs, sh, t, bpm, glideMode),
+  overdrive: (drivePct, toneHz, sh, t, bpm) => computeOverdriveGritPulse(drivePct / 100, toneHz, sh, t, bpm),
+  pan: (depthPct, offsetPct, sh, t, bpm) => computePanSpatialOrbit(offsetPct / 100, depthPct / 100, sh, t, bpm),
+  density: (depthPct, gatePct, sh, t, bpm) => computeDensityRatchetPulse(depthPct / 100, gatePct / 100, sh, t, bpm),
+  delay: (feedbackPct, mixPct, sh, t, bpm) => computeDelayDubThrow(mixPct / 100, feedbackPct / 100, sh, t, bpm),
+});
 
 // Pins one ghost needle over an anchor element's X extent (px relative to the left bay). Pure DOM geometry.
 // marker=true draws a static dot centred on the anchor (shaper armed while stopped); otherwise a full bar glow.
@@ -67,6 +92,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const filterCfg = track?.mappingModules?.filter || {};
   cfgRef.current = {
     targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth, preset, stepDiv,
+    glideMode: track?.mappingModules?.pitch?.glideMode === 'step' ? 'step' : 'glide',
     filterBase: {
       cutoff: Number(filterCfg.cutoff ?? 2500) || 2500,
       cutoffHigh: Number(filterCfg.cutoffHigh ?? 3400) || 3400,
@@ -109,6 +135,31 @@ export function VolcaShaperSplit({ moduleName, children }) {
       if (cutoffEl) cutoffEl.style.opacity = String(glow);
       if (qEl) qEl.style.opacity = String(glow);
     };
+    // Generic 2-fader ghost renderer for pitch / overdrive / pan / density / delay. Reads the Left Bay faders by
+    // data-param-key, evaluates the pure module evaluator and pins needle1 / needle2 to each fader's track.
+    const renderFaderGhosts = (cfg, timeSec, bpm, live) => {
+      const keys = GHOST_FADER_KEYS[moduleName];
+      const evaluate = GHOST_EVALUATORS[moduleName];
+      if (!keys || !evaluate) return;
+      const bay = leftRef.current;
+      if (!bay) return;
+      const readFader = (key) => {
+        const input = bay.querySelector(`[data-param-key="${key}"] input[type="range"]`);
+        return input ? Number(input.value) : 0;
+      };
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      const a = readFader(keys[0]);
+      const b = readFader(keys[1]);
+      const { needle1Norm, needle2Norm } = evaluate(a, b, shaperState, timeSec, bpm, cfg.glideMode);
+      const [elA, elB] = needleRefs.current;
+      const trackA = bay.querySelector(`[data-param-key="${keys[0]}"] input[type="range"]`);
+      const trackB = bay.querySelector(`[data-param-key="${keys[1]}"] input[type="range"]`);
+      pinNeedle(elA, bay, trackA, needle1Norm, !live);
+      pinNeedle(elB, bay, trackB, needle2Norm, !live);
+      const glow = live ? 0.4 + 0.5 * Math.min(1, Math.abs(needle1Norm - 0.5) + Math.abs(needle2Norm - 0.5)) : 0.55;
+      if (elA) elA.style.opacity = String(glow);
+      if (elB) elB.style.opacity = String(glow);
+    };
     const tick = () => {
       const cfg = cfgRef.current;
       const engine = getActiveSynthEngine();
@@ -117,7 +168,9 @@ export function VolcaShaperSplit({ moduleName, children }) {
         : { isPlaying: false, timeSec: 0 };
       if (!clock.isPlaying) {
         parkStopped();
-        if (isVocalWah) renderVocalWah(cfg, 0, Math.max(40, Number(useAppStore.getState().bpm) || 120), false);
+        const bpmIdle = Math.max(40, Number(useAppStore.getState().bpm) || 120);
+        if (isVocalWah) renderVocalWah(cfg, 0, bpmIdle, false);
+        else renderFaderGhosts(cfg, 0, bpmIdle, false);
         raf = requestAnimationFrame(tick);
         return;
       }
@@ -138,15 +191,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
         raf = requestAnimationFrame(tick);
         return;
       }
-      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
-      cfg.targets.forEach((tname, i) => {
-        const el = needleRefs.current[i];
-        if (!el) return;
-        const { mod } = evaluateSoundShaper(shaperState, timeSec, bpm);
-        const norm = Math.min(1, Math.max(0, 0.5 + cfg.depth * mod * 0.5));
-        el.style.left = `${(norm * 100).toFixed(2)}%`;
-        el.style.opacity = String(0.25 + 0.6 * Math.abs(mod));
-      });
+      renderFaderGhosts(cfg, timeSec, bpm, true);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -161,9 +206,9 @@ export function VolcaShaperSplit({ moduleName, children }) {
       <div ref={leftRef} className="relative min-w-0 flex flex-col gap-2" data-slot="c2-shaper-left-bay">
         <span className="mode-dropdown-label">STATIC DSP // ANCHOR</span>
         {children}
-        {enabled && macro.targets.map((tname, i) => (
+        {enabled && [0, 1].map((i) => (
           <div
-            key={tname}
+            key={`ghost-${i}`}
             ref={(el) => { needleRefs.current[i] = el; }}
             data-slot="c2-shaper-ghost-needle"
             className="pointer-events-none absolute z-40 w-[2px] rounded-full"
@@ -190,24 +235,33 @@ export function VolcaShaperSplit({ moduleName, children }) {
         </div>
         <div className={`flex gap-1.5 ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="group" aria-label="Rhythm steps">
           {Array.from({ length: STEP_COUNT }, (_, k) => (
-            <button
-              key={k}
-              type="button"
-              ref={(el) => { stepRefs.current[k] = el; }}
-              data-slot="c2-shaper-step"
-              data-step={k}
-              data-active="false"
-              aria-pressed={!!steps[k]}
-              onClick={() => toggleTrackSoundShaperStep(trackId, moduleName, k)}
-              className="flex-1 h-9 rounded-md font-mono font-bold text-[12px] cursor-pointer"
-              style={{
-                border: `1px solid ${steps[k] ? 'var(--accent)' : 'var(--border)'}`,
-                background: steps[k] ? 'var(--accent-soft)' : 'transparent',
-                color: steps[k] ? 'var(--text-main)' : 'var(--text-muted)',
-              }}
-            >
-              {k + 1}
-            </button>
+            <div key={k} className="relative flex-1 flex flex-col items-stretch">
+              <button
+                type="button"
+                ref={(el) => { stepRefs.current[k] = el; }}
+                data-slot="c2-shaper-step"
+                data-step={k}
+                data-active="false"
+                aria-pressed={!!steps[k]}
+                onClick={() => toggleTrackSoundShaperStep(trackId, moduleName, k)}
+                className="w-full h-9 rounded-md font-mono font-bold text-[12px] cursor-pointer"
+                style={{
+                  border: `1px solid ${steps[k] ? 'var(--accent)' : 'var(--border)'}`,
+                  background: steps[k] ? 'var(--accent-soft)' : 'transparent',
+                  color: steps[k] ? 'var(--text-main)' : 'var(--text-muted)',
+                }}
+              >
+                {k + 1}
+              </button>
+              {BAR_BADGE_STEPS[stepDiv]?.[k] && (
+                <span
+                  data-slot="c2-shaper-bar-badge"
+                  className="absolute -bottom-3 left-1/2 -translate-x-1/2 text-[8px] font-mono font-bold tracking-wider text-slate-400 whitespace-nowrap pointer-events-none"
+                >
+                  {BAR_BADGE_STEPS[stepDiv][k]}
+                </span>
+              )}
+            </div>
           ))}
         </div>
         <div className="flex flex-wrap gap-1">
@@ -262,6 +316,13 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
+        {preset === 'free' && (
+          <div className="flex items-center gap-2">
+            <span data-slot="c2-shaper-cycle-badge" className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded border border-cyan-500/60 text-cyan-300 whitespace-nowrap">
+              {getFreeWaveBarLabel(rate)}
+            </span>
+          </div>
+        )}
         <SliderRow
           dataSlot="c2-shaper-rate"
           label={preset === 'free' ? 'SWEEP RATE' : 'DECAY / RATE'}

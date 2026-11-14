@@ -48,7 +48,7 @@ export function SculptDrawerView() {
 
 function PitchControls() {
   const { mm, set } = useModuleDrawerState();
-  const p = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(mm.pitch || {}) };
+  const p = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, glideMode: 'glide', ...(mm.pitch || {}) };
   const s = (k, v) => set('pitch', k, v);
   return (
     <>
@@ -56,6 +56,24 @@ function PitchControls() {
       <DrawerFader paramKey="register" label="Octave" value={p.register} displayValue={`${p.register > 0 ? '+' : ''}${p.register} (${p.register === 0 ? 'Normal' : p.register > 0 ? 'High' : 'Sub'})`} min={-2} max={2} defaultValue={0} onChange={(v) => s('register', v)} />
       <DrawerFader paramKey="snap" label="Tune to Scale" value={p.snap} displayValue={`${p.snap}% (${p.snap === 0 ? 'Raw Drift' : p.snap === 100 ? 'Quantized' : 'Blended'})`} min={0} max={100} defaultValue={0} onChange={(v) => s('snap', v)} />
       <DrawerFader paramKey="glide" label="Glide / Portamento" value={p.glide} min={0} max={200} step={5} defaultValue={0} unit=" ms" onChange={(v) => s('glide', v)} />
+      <div className="mode-dropdown-bar" style={{ marginTop: '8px' }}>
+        <span className="mode-dropdown-label">Glide Mode</span>
+        <div role="radiogroup" aria-label="Pitch glide mode" data-slot="c2-pitch-glide-mode" className="flex gap-1">
+          {[['glide', 'GLIDE'], ['step', 'STEP (5TH/OCT)']].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={p.glideMode === id}
+              onClick={() => s('glideMode', id)}
+              className="px-2 h-6 rounded text-[10px] font-mono font-bold cursor-pointer whitespace-nowrap"
+              style={{ border: `1px solid ${p.glideMode === id ? 'var(--accent)' : 'var(--border)'}`, color: p.glideMode === id ? 'var(--accent)' : 'var(--text-muted)' }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
     </>
   );
 }

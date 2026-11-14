@@ -183,7 +183,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, mute: false, solo: false },
   mappingModules: {
-    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0, soundShaper: createSoundShaper() },
+    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
     filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, pipSnap: false, soundShaper: createSoundShaper() },
     overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
@@ -1055,6 +1055,12 @@ export const useAppStore = create(persist((set, get) => ({
               delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 }
             }
           }));
+    }
+    // Pitch glide mode backfill (RFC-010 Pass 2): pre-Pass-2 sessions default to smooth GLIDE.
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (t?.mappingModules?.pitch && !t.mappingModules.pitch.glideMode
+        ? { ...t, mappingModules: { ...t.mappingModules, pitch: { ...t.mappingModules.pitch, glideMode: 'glide' } } }
+        : t));
     }
     // Guard dangling custom_ dataTypes whose metadata / vault record no longer exists.
     // Sound Shaper migration: backfill soundShaper defaults on eligible modules for pre-Shaper sessions.

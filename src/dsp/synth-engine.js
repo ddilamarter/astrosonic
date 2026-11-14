@@ -1,6 +1,9 @@
 import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
-import { computeFilterVocalWah } from './soundShaperEngine.js';
+import {
+    computeFilterVocalWah, computeOverdriveGritPulse, computeDelayDubThrow,
+    computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide, evaluateSoundShaper,
+} from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
 import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
@@ -188,6 +191,54 @@ export function applyKineticGatePCM(buf, size, bpm, floor = 0.3, ceiling = 1.0) 
         if (g < target) g = Math.min(target, g + step);
         else if (g > target) g = Math.max(target, g - step);
         buf[i] *= g;
+    }
+}
+
+/**
+ * Sound Shaper offline gate (RATCHET PULSE): the kinetic gate with depth / duty cycle swept per 32-sample sub-block.
+ * Mirrors the live `_applyModuleShaperLive` density branch. Only called when density.soundShaper is enabled.
+ */
+export function applyShapedKineticGatePCM(buf, size, bpm, shaper, baseDepth, baseGate, floor = 0.3, ceiling = 1.0) {
+    const b = Number(bpm) > 0 ? Number(bpm) : 120;
+    const period = Math.max(2, Math.round((30 / b) * PCM_SR));
+    const step = (ceiling - floor) / Math.max(1, 0.004 * PCM_SR);
+    const BLOCK = 32;
+    let g = ceiling;
+    for (let start = 0; start < size; start += BLOCK) {
+        const end = Math.min(size, start + BLOCK);
+        const r = computeDensityRatchetPulse(baseDepth, baseGate, shaper, start / PCM_SR, b);
+        const blockFloor = Math.max(floor, 1 - r.targetDepth * (1 - r.targetGate));
+        for (let i = start; i < end; i++) {
+            const target = (i % period) < period / 2 * (r.targetGate * 2) ? ceiling : blockFloor;
+            if (g < target) g = Math.min(target, g + step);
+            else if (g > target) g = Math.max(target, g - step);
+            buf[i] *= g;
+        }
+    }
+}
+
+/**
+ * Sound Shaper offline pitch (VOCAL GLIDE): variable-rate linear resampler with the detune excursion swept per
+ * 32-sample sub-block. Read head advances by 2^(cents/1200) so offline WAV pitch matches the live sourceNode.detune.
+ * Output is wrapped modulo the loop length so the loop seam stays continuous.
+ */
+export function applyShapedPitchPCM(buf, size, bpm, shaper, baseDepth, baseGlide, glideMode = 'glide') {
+    const b = Number(bpm) > 0 ? Number(bpm) : 120;
+    const src = new Float32Array(buf.subarray(0, size));
+    const BLOCK = 32;
+    let readPos = 0;
+    for (let start = 0; start < size; start += BLOCK) {
+        const end = Math.min(size, start + BLOCK);
+        const r = computePitchVocalGlide(baseDepth, baseGlide, shaper, start / PCM_SR, b, glideMode);
+        const rate = Math.pow(2, r.detuneCents / 1200);
+        for (let i = start; i < end; i++) {
+            const p0 = Math.floor(readPos);
+            const frac = readPos - p0;
+            const i0 = ((p0 % size) + size) % size;
+            const i1 = (i0 + 1) % size;
+            buf[i] = src[i0] * (1 - frac) + src[i1] * frac;
+            readPos += rate;
+        }
     }
 }
 
@@ -840,6 +891,8 @@ export class SynthEngine {
         }
         this._applyDelayGate(voice, track, globalConfig);
         if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
+        this._syncModuleShaperState(voice, track, flags);
+        if (this.isPlaying) this._applyModuleShaperLive(voice, this.getShaperClockSec().timeSec);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
@@ -1408,6 +1461,103 @@ export class SynthEngine {
         glide(voice.preFilterDryGain?.gain, 1 - h);
     }
 
+    /** Captures per-voice Sound Shaper configs and manual base values from the track (RAW/bypass => disabled). */
+    _syncModuleShaperState(voice, track, flags) {
+        const mm = track?.mappingModules || {};
+        const sh = (m) => (m?.soundShaper?.enabled && flags && flags.isBypassed !== true ? m.soundShaper : null);
+        voice.overdriveEnabled = Boolean(flags?.overdrive);
+        voice.panEnabled = Boolean(flags?.pan);
+        voice.densityEnabled = Boolean(flags?.density);
+        voice.pitchEnabled = Boolean(flags?.pitch);
+        voice.overdriveShaper = sh(mm.overdrive);
+        voice.delayShaper = sh(mm.delay);
+        voice.panShaper = sh(mm.pan);
+        voice.densityShaper = sh(mm.density);
+        voice.pitchShaper = sh(mm.pitch);
+        voice.pitchGlideMode = mm.pitch?.glideMode === 'step' ? 'step' : 'glide';
+        voice.shaperBase = {
+            drive: Math.max(0, Math.min(1, Number(mm.overdrive?.drive ?? 15) / 100)),
+            tone: Math.max(200, Math.min(8000, Number(mm.overdrive?.tone ?? 800))),
+            delayMix: Math.max(0, Math.min(1, Number(mm.delay?.mix ?? 0) / 100)),
+            delayFb: Math.max(0, Math.min(DELAY_FB_CEILING, Number(mm.delay?.feedback ?? 30) / 100)),
+            panOffset: Math.max(-1, Math.min(1, Number(mm.pan?.offset ?? 0) / 100)),
+            panDepth: Math.max(0, Math.min(1, Number(mm.pan?.depth ?? 100) / 100)),
+            gateDepth: Math.max(0, Math.min(1, Number(mm.density?.depth ?? 75) / 100)),
+            gateLen: Math.max(0.05, Math.min(1, Number(mm.density?.gate ?? 50) / 100)),
+            pitchDepth: Math.max(0, Math.min(1, Number(mm.pitch?.depth ?? 50) / 100)),
+            pitchGlide: Math.max(0, Math.min(500, Number(mm.pitch?.glide ?? 0))),
+        };
+    }
+
+    /**
+     * Live Sound Shaper for 06 OVERDRIVE, 10 DELAY, 08 PAN, 09 RHYTHM and 02 PITCH. Reads the per-voice
+     * base values captured at sync time and steers the existing strip nodes with 18 ms setTargetAtTime ramps.
+     * When the shaper is off, the base values are restored (manual slider state).
+     */
+    _applyModuleShaperLive(voice, timeSec) {
+        if (!voice || !this.audioCtx) return;
+        const ctx = this.audioCtx;
+        const now = ctx.currentTime;
+        const TAU = 0.018;
+        const glide = (param, target) => {
+            if (!param || typeof param.setTargetAtTime !== 'function') return;
+            if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+            param.setTargetAtTime(target, now, TAU);
+        };
+        const bpm = this.currentBpm || 120;
+        const t = Number.isFinite(timeSec) ? timeSec : 0;
+        const base = voice.shaperBase || {};
+
+        const od = voice.overdriveShaper;
+        if (od && voice.overdriveEnabled) {
+            const r = computeOverdriveGritPulse(base.drive ?? 0.5, base.tone ?? 800, od, t, bpm);
+            glide(voice.preDriveGain?.gain, 1 + r.targetDrive * 0.5);
+            glide(voice.eqMid?.frequency, r.targetTone);
+        } else if (voice.overdriveShaperEngaged) {
+            glide(voice.preDriveGain?.gain, 1.0);
+            glide(voice.eqMid?.frequency, 1000);
+        }
+        voice.overdriveShaperEngaged = Boolean(od && voice.overdriveEnabled);
+
+        const dl = voice.delayShaper;
+        if (dl && voice.delayEnabled) {
+            const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, t, bpm);
+            glide(voice.delayWet?.gain, r.targetMix);
+            glide(voice.delayFeedback?.gain, Math.min(DELAY_FB_CEILING, r.targetFeedback));
+        } else if (voice.delayShaperEngaged) {
+            glide(voice.delayWet?.gain, base.delayMix ?? 0);
+            glide(voice.delayFeedback?.gain, base.delayFb ?? 0);
+        }
+        voice.delayShaperEngaged = Boolean(dl && voice.delayEnabled);
+
+        const pn = voice.panShaper;
+        if (pn && voice.panEnabled) {
+            const r = computePanSpatialOrbit(base.panOffset ?? 0, base.panDepth ?? 1, pn, t, bpm);
+            glide(voice.pannerNode?.pan, Math.max(-1, Math.min(1, (voice.mixerPan || 0) + r.targetOffset)));
+        } else if (voice.panShaperEngaged) {
+            this._applyVoicePan(voice);
+        }
+        voice.panShaperEngaged = Boolean(pn && voice.panEnabled);
+
+        const dn = voice.densityShaper;
+        if (dn && voice.densityEnabled) {
+            const r = computeDensityRatchetPulse(base.gateDepth ?? 0.75, base.gateLen ?? 0.5, dn, t, bpm);
+            glide(voice.gateNode?.gain, Math.max(0.3, 1 - r.targetDepth * (1 - r.targetGate)));
+        } else if (voice.densityShaperEngaged) {
+            glide(voice.gateNode?.gain, 1.0);
+        }
+        voice.densityShaperEngaged = Boolean(dn && voice.densityEnabled);
+
+        const pt = voice.pitchShaper;
+        if (pt && voice.pitchEnabled) {
+            const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, t, bpm, voice.pitchGlideMode);
+            glide(voice.sourceNode?.detune, r.detuneCents);
+        } else if (voice.pitchShaperEngaged) {
+            glide(voice.sourceNode?.detune, 0);
+        }
+        voice.pitchShaperEngaged = Boolean(pt && voice.pitchEnabled);
+    }
+
     /** Current phrase-wrapped transport clock for the Sound Shaper (live and UI share this source). */
     getShaperClockSec() {
         const isPlaying = Boolean(this.isPlaying);
@@ -1426,6 +1576,7 @@ export class SynthEngine {
             for (const voice of this.trackVoices.values()) {
                 if (voice._route !== 'live') continue;
                 this._applyShaperFilterLive(voice, clock.timeSec);
+                this._applyModuleShaperLive(voice, clock.timeSec);
             }
         }, 20);
     }
@@ -2177,6 +2328,14 @@ export class SynthEngine {
         const bite = Number(mm.sculpt?.bite ?? cfg.sculptBite ?? 0);
         cfg.sculptBite = flags.isBypassed ? 0 : Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0));
         cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
+        // Sound Shaper offline parity (shaper ON only; static paths untouched when disabled)
+        const shaperOn = (m) => (!flags.isBypassed && m?.soundShaper?.enabled ? m.soundShaper : null);
+        cfg.densityShaper = shaperOn(mm.density);
+        cfg.pitchShaper = shaperOn(mm.pitch);
+        cfg.pitchGlideMode = mm.pitch?.glideMode === 'step' ? 'step' : 'glide';
+        cfg.overdriveShaper = shaperOn(mm.overdrive);
+        cfg.delayShaper = shaperOn(mm.delay);
+        cfg.panShaper = shaperOn(mm.pan);
         cfg.dynComp = !flags.isBypassed && Boolean(mm.velocity?.enabled);
         cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
         
@@ -3430,6 +3589,12 @@ export class SynthEngine {
             for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;
         }
 
+        // 02 PITCH VOCAL GLIDE (shaper ON only): post-render variable-rate resampler, matching live sourceNode.detune
+        if (config && config.pitchShaper) {
+            applyShapedPitchPCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120,
+                config.pitchShaper, (config.pitchDepth ?? 50) / 100, Number(config.pitchGlide) || 0, config.pitchGlideMode);
+        }
+
         // Sculpt Bite (attack stage): HF transient pre-emphasis + soft-clip, opt-in via config.sculptBite
         if (config && config.sculptBite > 0) {
             applySculptBitePCM(audioData, audioDataSize, config.sculptBite);
@@ -3437,7 +3602,15 @@ export class SynthEngine {
 
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness
         if (config && config.enableOverdrive) {
-            this._applyRMSAnchor(audioData, null, (buf) => applyOverdrive(buf, audioDataSize, config));
+            // GRIT PULSE (shaper ON): offline uses ONE phase-0 drive/tone for the full loop (known limitation: the live
+            // path sweeps per block; a per-block offline sweep needs stateful IIR changes in overdrive-engine.js).
+            let odConfig = config;
+            if (config.overdriveShaper) {
+                const r = computeOverdriveGritPulse((config.overdriveDrive ?? 50) / 100, config.overdriveTone ?? 800,
+                    config.overdriveShaper, 0, Number(config.tempo) || this.currentBpm || 120);
+                odConfig = { ...config, overdriveDrive: r.targetDrive * 100, overdriveTone: r.targetTone };
+            }
+            this._applyRMSAnchor(audioData, null, (buf) => applyOverdrive(buf, audioDataSize, odConfig));
         }
 
         // Delay insert (post-Overdrive, pre-Pan): cyclic feedback delay rendered into the mono PCM.
@@ -3445,13 +3618,21 @@ export class SynthEngine {
         // seamlessly. Playback and WAV export both read this buffer, so they are identical.
         // The whole block (including its internal peak re-normalisation) sits inside the RMS anchor.
         if (!OFFLINE_DELAY_BYPASS && config && config.enableDelay && config.delayMix > 0.001) {
+          // DUB THROW (shaper ON): phase-0 mix/feedback; feedback hard-clamped to 0.88 and delayTime never touched
+          let dlyMix = config.delayMix;
+          let dlyFb = Number(config.delayFeedback) || 0;
+          if (config.delayShaper) {
+            const rd = computeDelayDubThrow(config.delayMix, dlyFb, config.delayShaper, 0, Number(config.tempo) || this.currentBpm || 120);
+            dlyMix = rd.targetMix;
+            dlyFb = rd.targetFeedback;
+          }
           this._applyRMSAnchor(audioData, null, (audioData) => {
             const N = audioDataSize;
             const bpmNow = Number(config.tempo) || this.currentBpm || 120;
             const D = Math.round((60 / bpmNow) * (config.delayBeats || 0.5) * 44100);
-            const clampedFeedback = Math.min(Number(config.delayFeedback) || 0, DELAY_FB_CEILING);
+            const clampedFeedback = Math.min(dlyFb, DELAY_FB_CEILING);
             const fb = Math.max(0, clampedFeedback);
-            const mix = Math.min(1, Math.max(0, config.delayMix));
+            const mix = Math.min(1, Math.max(0, dlyMix));
             if (D >= 1 && N > 1) {
                 const dry = new Float32Array(audioData);
                 const echo = new Float32Array(N);
@@ -3485,7 +3666,13 @@ export class SynthEngine {
 
         // Kinetic gate VCA (live gateNode sits post-reverb / pre-pan): rhythmic 8th-note chop, pre-pan on mono PCM
         if (config && config.kineticGate) {
-            applyKineticGatePCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120);
+            const bpmGate = Number(config.tempo) || this.currentBpm || 120;
+            if (config.densityShaper) {
+                const dm = config.densityShaper;
+                applyShapedKineticGatePCM(audioData, audioDataSize, bpmGate, dm, (config.denseDepth ?? 75) / 100, (config.denseGate ?? 50) / 100);
+            } else {
+                applyKineticGatePCM(audioData, audioDataSize, bpmGate);
+            }
         }
 
         this.applyStereoPan(st, config);
@@ -3601,9 +3788,23 @@ export class SynthEngine {
         const targetCrossoverHz = Number.isFinite(rawMonoBass) ? Math.max(0, rawMonoBass) : 140;
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
+        const panShaper = config && config.panShaper && isPanMapped ? config.panShaper : null;
+        const panBaseOffset = Math.max(-1, Math.min(1, targetPanOffset));
+        const panBaseDepth = Math.max(0, Math.min(1, targetPanDepth));
+        const panBpm = Number(config ? config.tempo : NaN) || this.currentBpm || 120;
+        let shapedOffset = targetPanOffset;
+        let shapedDepth = targetPanDepth;
+
         for (let i = 0; i < st.audioDataSize; i++) {
-            st.dspState.panDepth += (targetPanDepth - st.dspState.panDepth) * paramSlewAlpha;
-            st.dspState.panOffset += (targetPanOffset - st.dspState.panOffset) * paramSlewAlpha;
+            if (panShaper && i % 32 === 0) {
+                const r = computePanSpatialOrbit(panBaseOffset, panBaseDepth, panShaper, i / PCM_SR, panBpm);
+                shapedOffset = r.targetOffset;
+                shapedDepth = r.targetDepth;
+            }
+            const offsetGoal = panShaper ? shapedOffset : targetPanOffset;
+            const depthGoal = panShaper ? shapedDepth : targetPanDepth;
+            st.dspState.panDepth += (depthGoal - st.dspState.panDepth) * paramSlewAlpha;
+            st.dspState.panOffset += (offsetGoal - st.dspState.panOffset) * paramSlewAlpha;
 
             const monoSample = st.audioData[i];
             let mod = 0;

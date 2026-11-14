@@ -33,9 +33,23 @@ export function stepSecondsFor(stepDiv, bpm) {
   return (60 / Math.max(40, Number(bpm) || 120)) * mult;
 }
 
-/** FREE WAVE frequency: rate 0 -> 0.08 Hz (12.5 s cycle), rate 1 -> 2.0 Hz (0.5 s cycle). */
-export function freeWaveHz(rate) {
-  return 0.08 * Math.pow(25, clamp(Number(rate) || 0, 0, 1));
+const FREE_BEATS_PER_BAR = 4;
+const FREE_BAR_CYCLES = [4, 2, 1, 0.5, 0.25, 0.125];
+const FREE_BAR_LABELS = ['4 BARS', '2 BARS', '1 BAR', '1/2 BAR', '1/4 BAR', '1/8 BAR'];
+
+/** FREE WAVE bar-cycle index: rate 0 -> 4 BARS, rate 1 -> 1/8 BAR (bar-locked, never arbitrary Hz). */
+function freeWaveIndex(rate) {
+  return Math.min(5, Math.max(0, Math.floor(clamp(Number(rate) || 0, 0, 1) * 5.999)));
+}
+
+/** FREE WAVE cycle length in seconds: bar-cycle multiple of 4 beats at the current tempo. */
+export function freeWaveCycleSec(rate, bpm) {
+  return FREE_BAR_CYCLES[freeWaveIndex(rate)] * FREE_BEATS_PER_BAR * (60 / Math.max(40, Number(bpm) || 120));
+}
+
+/** UI badge for the FREE WAVE bar-locked cycle (e.g. '1 BAR', '2 BARS'). */
+export function getFreeWaveBarLabel(rate) {
+  return FREE_BAR_LABELS[freeWaveIndex(rate)];
 }
 
 /** Step envelope duration scaled to the step length: rate 0 -> 0.35 x step, rate 1 -> 1.8 x step. */
@@ -74,8 +88,8 @@ export function evaluateSoundShaper(shaper, timeSec, bpm) {
   const stepIndex = ((n % STEP_COUNT) + STEP_COUNT) % STEP_COUNT;
 
   if (shaper.preset === 'free') {
-    const hz = freeWaveHz(shaper.rate);
-    return { active: true, mod: Math.sin(2 * Math.PI * hz * t) * depth, stepIndex };
+    const cycleSec = freeWaveCycleSec(shaper.rate, bpm);
+    return { active: true, mod: Math.sin((2 * Math.PI * t) / cycleSec) * depth, stepIndex };
   }
 
   const steps = Array.isArray(shaper.steps) ? shaper.steps : [];
@@ -141,5 +155,84 @@ export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, 
     formantGainDb,
     harmonicDrive,
     needleNorm: vocalBandNorm(targetFreqHz),
+  };
+}
+
+const DELAY_FB_CEILING = 0.88;
+const OD_TONE_MIN_HZ = 200;
+const OD_TONE_MAX_HZ = 8000;
+const PITCH_STEP_CENTS = Object.freeze([-2400, -1200, -700, 0, 700, 1200, 2400]);
+const PITCH_EXCURSION_CENTS = 2400;
+const PITCH_GLIDE_MAX_MS = 500;
+
+/** 06 OVERDRIVE GRIT PULSE: drive and mid-focus tone swept by the shared modulator. */
+export function computeOverdriveGritPulse(baseDrive, baseTone, shaper, timeSec, bpm) {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+  const targetDrive = clamp(Number(baseDrive) + mod * 0.55, 0, 1);
+  const targetTone = clamp(Number(baseTone) * Math.pow(2, mod * 2.0), OD_TONE_MIN_HZ, OD_TONE_MAX_HZ);
+  return {
+    targetDrive,
+    targetTone,
+    needle1Norm: targetDrive,
+    needle2Norm: Math.log(targetTone / OD_TONE_MIN_HZ) / Math.log(OD_TONE_MAX_HZ / OD_TONE_MIN_HZ),
+  };
+}
+
+/** 10 DELAY DUB THROW: wet mix and feedback swept; feedback hard-clamped to 0.88, delayTime never touched. */
+export function computeDelayDubThrow(baseMix, baseFeedback, shaper, timeSec, bpm) {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+  const targetMix = clamp(Number(baseMix) + mod * 0.65, 0, 1);
+  const targetFeedback = clamp(Number(baseFeedback) + mod * 0.45, 0, DELAY_FB_CEILING);
+  return {
+    targetMix,
+    targetFeedback,
+    needle1Norm: targetFeedback / DELAY_FB_CEILING,
+    needle2Norm: targetMix,
+  };
+}
+
+/** 08 PAN SPATIAL ORBIT: centre offset and stereo depth swept (offset -1..+1). */
+export function computePanSpatialOrbit(baseOffset, baseDepth, shaper, timeSec, bpm) {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+  const targetOffset = clamp(Number(baseOffset) + mod * 0.85, -1, 1);
+  const targetDepth = clamp(Number(baseDepth) + Math.abs(mod) * 0.5, 0, 1);
+  return {
+    targetOffset,
+    targetDepth,
+    needle1Norm: targetDepth,
+    needle2Norm: (targetOffset + 1) * 0.5,
+  };
+}
+
+/** 09 RHYTHM RATCHET PULSE: ratchet depth and gate duty cycle swept. */
+export function computeDensityRatchetPulse(baseDepth, baseGate, shaper, timeSec, bpm) {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+  const targetDepth = clamp(Number(baseDepth) + mod * 0.65, 0, 1);
+  const targetGate = clamp(Number(baseGate) + mod * 0.5, 0.05, 1.0);
+  return {
+    targetDepth,
+    targetGate,
+    needle1Norm: targetDepth,
+    needle2Norm: targetGate,
+  };
+}
+
+/** 02 PITCH VOCAL GLIDE: +/-2 octave detune excursion; 'step' snaps to the 5th/octave ladder. */
+export function computePitchVocalGlide(baseDepth, baseGlide, shaper, timeSec, bpm, glideMode = 'glide') {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+  const rawCents = clamp(mod * PITCH_EXCURSION_CENTS, -PITCH_EXCURSION_CENTS, PITCH_EXCURSION_CENTS);
+  let detuneCents = rawCents;
+  if (glideMode === 'step') {
+    detuneCents = PITCH_STEP_CENTS.reduce((best, c) => (Math.abs(c - rawCents) < Math.abs(best - rawCents) ? c : best), PITCH_STEP_CENTS[0]);
+  }
+  const excursion = Math.abs(mod);
+  const targetDepth = clamp(Number(baseDepth) + excursion * 0.5, 0, 1);
+  const targetGlide = clamp(Number(baseGlide) + excursion * 180, 0, PITCH_GLIDE_MAX_MS);
+  return {
+    detuneCents,
+    targetDepth,
+    targetGlide,
+    needle1Norm: clamp(targetGlide / PITCH_GLIDE_MAX_MS, 0, 1),
+    needle2Norm: targetDepth,
   };
 }
