@@ -13,8 +13,9 @@ export function wheelSteppedValue({ value, min, max, step = 1, deltaY, shiftKey 
   const span = hi - lo;
   if (!(span > 0) || !Number.isFinite(Number(deltaY)) || Number(deltaY) === 0) return cur;
   const dir = Number(deltaY) < 0 ? 1 : -1;
-  const ratio = shiftKey ? WHEEL_FINE_RATIO : WHEEL_STEP_RATIO;
-  let snapped = lo + Math.round((cur + dir * span * ratio - lo) / st) * st;
+  const baseIncrement = span * (shiftKey ? WHEEL_FINE_RATIO : WHEEL_STEP_RATIO);
+  const effectiveDelta = !shiftKey && Number(step) > 0 ? Math.max(Number(step), baseIncrement) : baseIncrement;
+  let snapped = lo + Math.round((cur + dir * effectiveDelta - lo) / st) * st;
   if (snapped === cur) snapped = cur + dir * st;
   const clamped = Math.min(hi, Math.max(lo, snapped));
   const decimals = (String(st).split('.')[1] || '').length;

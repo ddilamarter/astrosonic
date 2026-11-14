@@ -229,7 +229,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             type="button"
             data-slot="c2-shaper-toggle"
             aria-pressed={enabled}
-            className={`whitespace-nowrap shrink-0 px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase tracking-wider border transition-all cursor-pointer opacity-100 ${enabled ? 'bg-cyan-950/75 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.4)]' : 'bg-[#151a28] border-slate-600 text-slate-200 hover:border-cyan-400/70 hover:text-white'}`}
+            className={`whitespace-nowrap shrink-0 inline-flex items-center justify-center h-6 px-3 rounded-[2px] border border-[#2c3a57] border-t-[#6f82a6] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer opacity-100 transition-all bg-[linear-gradient(180deg,#2a3448_0%,#1a2233_45%,#232d42_100%)] shadow-[0_2px_3px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.18)] ${enabled ? 'text-[#00e5ff] border-[#00e5ff] border-t-[#00e5ff] bg-[linear-gradient(180deg,#0b1f2b,#0f2c3a)] shadow-[inset_0_1px_3px_rgba(0,0,0,0.7),0_0_12px_rgba(0,229,255,0.55)]' : 'text-[#c5d0e6] hover:text-[#00e5ff] hover:shadow-[0_2px_3px_rgba(0,0,0,0.7),0_0_10px_rgba(0,229,255,0.45)]'}`}
             onClick={() => updateTrackSoundShaper(trackId, moduleName, { enabled: !enabled })}
           >
             {enabled ? '[ SHAPER ON ]' : '[ SHAPER OFF ]'}
