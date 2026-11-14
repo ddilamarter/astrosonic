@@ -79,7 +79,7 @@ export function Header({ triggerBufferUpdate } = {}) {
   ];
 
   return (
-    <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-2 flex-nowrap w-full max-w-full">
+    <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-1.5 flex-nowrap w-full max-w-full">
       {/* C0.1 Brand Hub */}
       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
         <div className="logo text-base font-bold tracking-widest text-white">
@@ -148,11 +148,11 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.4 Harmonic Law */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 min-w-0 shrink">
         <span className="text-xs font-semibold tracking-wider text-[var(--text-dim)] uppercase select-none">KEY</span>
         <select
           id="scaleSelect"
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-0 max-w-[165px] truncate"
           value={scale}
           onChange={(e) => setScale(e.target.value)}
           title="Key / Scale"
@@ -217,7 +217,7 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.6b Global Preset Selector */}
-      <div className="flex items-center gap-1.5 px-2 border-l border-r border-[var(--border)] h-8 shrink-0 flex-nowrap">
+      <div className="flex items-center gap-1.5 px-2 border-l border-r border-[var(--border)] h-8 min-w-0 shrink flex-nowrap">
         <span className="text-[10px] font-mono uppercase text-zinc-400 whitespace-nowrap">PRESET:</span>
         <select
           data-slot="c0-preset-select"
@@ -227,7 +227,7 @@ export function Header({ triggerBufferUpdate } = {}) {
             const pKey = e.target.value;
             if (pKey) applyGlobalPreset(pKey);
           }}
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2 max-w-[130px] truncate"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-0 max-w-[135px] truncate"
         >
           <optgroup label="Factory Presets">
             {Object.entries(FACTORY_GLOBAL_PRESETS).map(([k, p]) => (
@@ -242,6 +242,10 @@ export function Header({ triggerBufferUpdate } = {}) {
             </optgroup>
           )}
         </select>
+      </div>
+
+      {/* C0.7 Right Cluster */}
+      <div className="ml-auto flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           data-slot="c0-preset-save"
@@ -249,15 +253,14 @@ export function Header({ triggerBufferUpdate } = {}) {
             const name = window.prompt('Save Global Console Preset As:');
             if (name && name.trim()) saveGlobalUserPreset(name.trim());
           }}
-          className="px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded transition-colors whitespace-nowrap"
+          className="px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded transition-colors whitespace-nowrap shrink-0"
           title="Save current console state as preset"
         >
           Save Preset
         </button>
-      </div>
 
-      {/* C0.7 Session */}
-      <div className="shrink-0 flex items-center gap-1.5">
+        {/* C0.7 Session */}
+        <div className="shrink-0 flex items-center gap-1.5">
         <button
           id="openSessionBtn"
           type="button"
@@ -314,6 +317,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <div className="avatar cursor-pointer" title="Profile">
           DD
         </div>
+      </div>
       </div>
     </div>
   );
