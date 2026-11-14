@@ -47,7 +47,7 @@ function contourValue(contour, dt, envSec) {
     if (u < 0.75) return Math.pow(u / 0.75, 2.2);
     return 0.5 * (1 + Math.cos(Math.PI * ((u - 0.75) / 0.25)));
   }
-  if (contour === 'wave') return 0.5 - 0.5 * Math.cos(2 * Math.PI * u);
+  if (contour === 'wave') return 0.5 - 0.5 * Math.cos(4 * Math.PI * u);
   if (dt < PLUCK_SNAP_SEC) return dt / PLUCK_SNAP_SEC;
   return Math.pow(Math.max(0, 1 - u), 2.8);
 }

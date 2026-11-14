@@ -729,11 +729,13 @@ export class SynthEngine {
         const seek = Math.max(0, startTime - this.playStartTime);
         const list = this.activeTracks || [];
         for (const voice of this.trackVoices.values()) {
-            if (voice._route === 'bypass' || !voice.buffer) {
+            const shouldSound = voice._route !== 'bypass' && voice.audible !== false && Boolean(voice.buffer && voice.buffer.duration > 0);
+            if (!shouldSound) {
                 if (voice.sourceNode) this._stopVoiceSource(voice);
                 continue;
             }
-            if (!voice.sourceNode) {
+            // Respawn only when missing or when the loop still points at a replaced (stale) buffer
+            if (!voice.sourceNode || voice.sourceNode.buffer !== voice.buffer) {
                 const track = list.find((t) => t.id === voice.trackId);
                 this._spawnVoiceSource(voice, track, startTime, seek);
             }
@@ -743,8 +745,10 @@ export class SynthEngine {
     /** Creates a fresh looping BufferSource for one strip at the given transport seek, using its current route. */
     _spawnVoiceSource(voice, track, startTime, seek) {
         this._stopVoiceSource(voice);
-        const dur = voice.buffer.duration || this.phraseDurationSec || 1;
-        const offset = (Number(seek) || 0) % dur;
+        if (!voice.buffer || !(voice.buffer.duration > 0)) return;
+        const dur = voice.buffer.duration;
+        // Wrap the offset into the (possibly shorter) new buffer so start() can never throw IndexSizeError
+        const safeOffset = ((Number(seek) || 0) % dur + dur) % dur;
         const sourceNode = this.audioCtx.createBufferSource();
         sourceNode.buffer = voice.buffer;
         sourceNode.loop = true;
@@ -753,9 +757,16 @@ export class SynthEngine {
             if (sourceNode.detune) sourceNode.detune.value = 0;
         }
         sourceNode.connect(this._sourceTarget(voice));
-        sourceNode.start(startTime, offset);
+        try {
+            sourceNode.start(startTime, safeOffset);
+        } catch (err) {
+            // Never let a rejected start() strand the transport: drop the half-built node and keep the rest running
+            try { sourceNode.disconnect(); } catch (e) {}
+            console.warn('[SynthEngine] source start rejected:', err);
+            return;
+        }
         voice.sourceNode = sourceNode;
-        if (voice._route === 'live' && track) this._startVoiceMod(voice, track, startTime, offset);
+        if (voice._route === 'live' && track) this._startVoiceMod(voice, track, startTime, safeOffset);
     }
 
     /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
@@ -2302,6 +2313,12 @@ export class SynthEngine {
                 voice.buffer.copyToChannel(fresh.getChannelData(1), 1);
             } else {
                 voice.buffer = fresh;
+            }
+            // Length-changed buffers need a fresh loop source; the old one would keep playing stale PCM
+            const shouldSound = this.isPlaying && voice._route === 'live' && voice.audible !== false && Boolean(voice.buffer && voice.buffer.duration > 0);
+            if (shouldSound && voice.sourceNode && voice.sourceNode.buffer !== voice.buffer) {
+                const startTime = this.audioCtx.currentTime + 0.005;
+                this._spawnVoiceSource(voice, track, startTime, Math.max(0, startTime - this.playStartTime));
             }
             this._syncVoiceFromTrack(voice, track, globalConfig);
         } finally {

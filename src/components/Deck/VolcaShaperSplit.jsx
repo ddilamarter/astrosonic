@@ -28,8 +28,27 @@ export function shaperEnvelope(contour, rate, p) {
   return Math.exp(-p * (2 + r * 10));
 }
 
+const Q_SLIDER_MIN = 0.1;
+const Q_SLIDER_SPAN = 9.9; // Resonance (Q) drawer slider spans 0.1 - 10
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+// Pins one ghost needle over an anchor element's X extent (px relative to the left bay). Pure DOM geometry.
+// marker=true draws a static dot centred on the anchor (shaper armed while stopped); otherwise a full bar glow.
+function pinNeedle(el, bay, anchor, norm, marker) {
+  if (!el || !bay || !anchor) return;
+  const b = bay.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  el.style.left = `${(a.left - b.left + clamp01(norm) * a.width).toFixed(2)}px`;
+  el.style.top = marker
+    ? `${(a.top - b.top + a.height / 2 - 3).toFixed(2)}px`
+    : `${(a.top - b.top - 4).toFixed(2)}px`;
+  el.style.height = marker ? '6px' : `${(a.height + 8).toFixed(2)}px`;
+  el.style.width = marker ? '6px' : '2px';
+}
+
 export function VolcaShaperSplit({ moduleName, children }) {
   const macro = SHAPER_MACROS[moduleName];
+  const isVocalWah = macro?.macroName === 'VOCAL WAH';
   const track = useAppStore((s) => (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]);
   const updateTrackSoundShaper = useAppStore((s) => s.updateTrackSoundShaper);
   const toggleTrackSoundShaperStep = useAppStore((s) => s.toggleTrackSoundShaperStep);
@@ -65,11 +84,28 @@ export function VolcaShaperSplit({ moduleName, children }) {
         el.style.transform = 'scale(1)';
         el.style.boxShadow = 'none';
       });
+      if (isVocalWah) return; // VOCAL WAH needles stay pinned to their anchors (static marker when stopped)
       needleRefs.current.forEach((el) => {
         if (!el) return;
         el.style.left = '0%';
         el.style.opacity = '0';
       });
+    };
+    // VOCAL WAH ghost needles: needle 0 rides the Sweep Corridor at needleNorm, needle 1 rides the Resonance (Q)
+    // slider at effectiveQNorm. live=false renders the stopped static marker at the phase-0 position.
+    const renderVocalWah = (cfg, timeSec, bpm, live) => {
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm);
+      const effectiveQNorm = clamp01((wah.effectiveQ - Q_SLIDER_MIN) / Q_SLIDER_SPAN);
+      const bay = leftRef.current;
+      const corridor = bay ? bay.querySelector('[data-slot="c2-sweep-track"]') : null;
+      const qSlider = bay ? bay.querySelector('[data-param-key="resonance"] input[type="range"]') : null;
+      const glow = wah.active ? 0.35 + 0.6 * Math.min(1, wah.harmonicDrive + wah.formantGainDb / 14) : 0.55;
+      const [cutoffEl, qEl] = needleRefs.current;
+      pinNeedle(cutoffEl, bay, corridor, wah.needleNorm, !live);
+      pinNeedle(qEl, bay, qSlider, effectiveQNorm, !live);
+      if (cutoffEl) cutoffEl.style.opacity = String(glow);
+      if (qEl) qEl.style.opacity = String(glow);
     };
     const tick = () => {
       const cfg = cfgRef.current;
@@ -79,6 +115,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
         : { isPlaying: false, timeSec: 0 };
       if (!clock.isPlaying) {
         parkStopped();
+        if (isVocalWah) renderVocalWah(cfg, 0, Math.max(40, Number(useAppStore.getState().bpm) || 120), false);
         raf = requestAnimationFrame(tick);
         return;
       }
@@ -94,16 +131,15 @@ export function VolcaShaperSplit({ moduleName, children }) {
         el.style.transform = on ? 'scale(1.1)' : 'scale(1)';
         el.style.boxShadow = on ? '0 0 10px var(--accent)' : 'none';
       });
+      if (isVocalWah) {
+        renderVocalWah(cfg, timeSec, bpm, true);
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
       cfg.targets.forEach((tname, i) => {
         const el = needleRefs.current[i];
         if (!el) return;
-        if (macro.macroName === 'VOCAL WAH') {
-          const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm);
-          el.style.left = `${(wah.needleNorm * 100).toFixed(2)}%`;
-          el.style.opacity = String(wah.active ? 0.35 + 0.6 * Math.min(1, wah.harmonicDrive + wah.formantGainDb / 14) : 0.25);
-          return;
-        }
         const { mod } = evaluateSoundShaper(shaperState, timeSec, bpm);
         const norm = Math.min(1, Math.max(0, 0.5 + cfg.depth * mod * 0.5));
         el.style.left = `${(norm * 100).toFixed(2)}%`;
@@ -116,7 +152,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
       cancelAnimationFrame(raf);
       parkStopped();
     };
-  }, [enabled, moduleName]);
+  }, [enabled, moduleName, isVocalWah]);
 
   return (
     <div className="grid grid-cols-[1fr_1.15fr] gap-4 h-full" data-slot="c2-shaper-split" data-module={moduleName}>
@@ -128,7 +164,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             key={tname}
             ref={(el) => { needleRefs.current[i] = el; }}
             data-slot="c2-shaper-ghost-needle"
-            className="pointer-events-none absolute w-[2px] rounded-full"
+            className="pointer-events-none absolute z-40 w-[2px] rounded-full"
             style={{ left: 0, top: 0, height: 0, opacity: 0, transform: 'translateX(-50%)', background: 'var(--accent)', boxShadow: '0 0 8px var(--accent)' }}
           />
         ))}
