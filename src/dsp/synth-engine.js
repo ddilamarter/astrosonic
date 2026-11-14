@@ -32,12 +32,16 @@ export function biquadMagnitude(type, f, fc, qParam, sampleRate = 44100) {
     return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
+/** Pre-filter drive gain for the VOCAL WAH saturation feed: 1.0 (clean) at h=0 to 2.4 (warm) at h=1. */
+const WAH_DRIVE_GAIN = (h) => 1 + 1.4 * h;
+
+
 /**
  * 05 FILTER VOCAL WAH (offline): per-64-sample-block RBJ biquad retune driven by computeFilterVocalWah.
  * Mirrors the live Web Audio BiquadFilterNode: lowpass/highpass Q in dB, bandpass Q linear.
  */
 export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, shaper, mode, bpm, sampleRate = 44100) {
-    const BLOCK = 64;
+    const BLOCK = shaper && shaper.enabled ? 32 : 64;
     const type = mode === 'highpass' || mode === 'bandpass' ? mode : 'lowpass';
     const nyquist = sampleRate / 2 - 1;
     const biquadCoeffs = (kind, fc, q) => {
@@ -57,27 +61,39 @@ export function applyVocalWahPCM(buf, size, cutoffLowHz, cutoffHighHz, baseQ, sh
         const a0 = 1 + alpha;
         return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: (-2 * cosW0) / a0, a2: (1 - alpha) / a0 };
     };
-    const shapeDrive = (x, amount) => (amount > 0 ? Math.tanh(x * (1 + 3 * amount)) / Math.tanh(1 + 3 * amount) : x);
+    // Fixed tanh saturator (mirrors the live static WaveShaper curve); input clamped to the curve domain.
+    const WAH_SAT_K = 3;
+    const satCurve = (v) => Math.tanh(WAH_SAT_K * Math.max(-1, Math.min(1, v))) / Math.tanh(WAH_SAT_K);
+    // 14 ms one-pole slew: smooths per-block parameter targets so step retriggers glide without ringing.
+    const slewAlpha = (n) => 1 - Math.exp(-n / (0.014 * sampleRate));
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     let f1 = 0, f2 = 0, g1 = 0, g2 = 0;
+    let sm = null;
     for (let start = 0; start < size; start += BLOCK) {
         const end = Math.min(size, start + BLOCK);
         const wah = computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, start / sampleRate, bpm);
-        const qMain = type === 'bandpass' ? Math.max(1e-4, wah.effectiveQ) : Math.pow(10, wah.effectiveQ / 20);
-        const c = biquadCoeffs(type, wah.targetFreqHz, qMain);
-        const useFormant = wah.formantGainDb > 0;
-        const fCoeffs = useFormant ? biquadCoeffs('peaking', wah.formantFreqHz, wah.formantGainDb) : null;
+        if (!sm) sm = { f: wah.targetFreqHz, q: wah.effectiveQ, ff: wah.formantFreqHz, fg: wah.formantGainDb, h: wah.harmonicDrive };
+        const a = slewAlpha(end - start);
+        sm.f += a * (wah.targetFreqHz - sm.f);
+        sm.q += a * (wah.effectiveQ - sm.q);
+        sm.ff += a * (wah.formantFreqHz - sm.ff);
+        sm.fg += a * (wah.formantGainDb - sm.fg);
+        sm.h += a * (wah.harmonicDrive - sm.h);
+        const qMain = type === 'bandpass' ? Math.max(1e-4, sm.q) : Math.pow(10, sm.q / 20);
+        const c = biquadCoeffs(type, sm.f, qMain);
+        // 0 dB peaking is an exact identity, so the formant stage always runs and stays continuous.
+        const fCoeffs = biquadCoeffs('peaking', sm.ff, sm.fg);
+        const drive = WAH_DRIVE_GAIN(sm.h);
+        const wetMix = sm.h;
+        const dryMix = 1 - sm.h;
         for (let i = start; i < end; i++) {
-            let x = shapeDrive(buf[i], wah.harmonicDrive);
+            const x0 = buf[i];
+            const x = dryMix * x0 + wetMix * (satCurve(x0 * drive) / drive);
             const y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
             x2 = x1; x1 = x; y2 = y1; y1 = Number.isFinite(y) ? y : 0;
-            let out = y1;
-            if (fCoeffs) {
-                const fy = fCoeffs.b0 * out + fCoeffs.b1 * f1 + fCoeffs.b2 * f2 - fCoeffs.a1 * g1 - fCoeffs.a2 * g2;
-                f2 = f1; f1 = out; g2 = g1; g1 = Number.isFinite(fy) ? fy : 0;
-                out = g1;
-            }
-            buf[i] = out;
+            const fy = fCoeffs.b0 * y1 + fCoeffs.b1 * f1 + fCoeffs.b2 * f2 - fCoeffs.a1 * g1 - fCoeffs.a2 * g2;
+            f2 = f1; f1 = y1; g2 = g1; g1 = Number.isFinite(fy) ? fy : 0;
+            buf[i] = g1;
         }
     }
 }
@@ -902,9 +918,19 @@ export class SynthEngine {
         }
         // 05 FILTER VOCAL WAH live circuit: pre-filter soft-clip feed (identity curve = unity) and a
         // cascaded peaking formant node at 0 dB so static filter behaviour is untouched until the shaper engages.
+        // The saturator curve is set once and never swapped during playback. Harmonic drive is a
+        // parallel dry/wet crossfade (dry 1 / wet 0 at idle), so the idle path is an exact bypass.
+        const preFilterDryGain = ctx.createGain();
+        preFilterDryGain.gain.setValueAtTime(1, ctx.currentTime);
+        const preFilterDriveGain = ctx.createGain();
+        preFilterDriveGain.gain.setValueAtTime(1, ctx.currentTime);
         const preFilterDriveNode = ctx.createWaveShaper();
-        preFilterDriveNode.curve = null;
+        preFilterDriveNode.curve = this._makeSatCurve();
         preFilterDriveNode.oversample = '2x';
+        const preFilterCompGain = ctx.createGain();
+        preFilterCompGain.gain.setValueAtTime(1, ctx.currentTime);
+        const preFilterWetGain = ctx.createGain();
+        preFilterWetGain.gain.setValueAtTime(0, ctx.currentTime);
         const formantFilterNode = ctx.createBiquadFilter();
         formantFilterNode.type = 'peaking';
         formantFilterNode.Q.value = 3.2;
@@ -1004,8 +1030,13 @@ export class SynthEngine {
         dryGainNode.connect(gainNode);
         
         // Wet FX chain: filterNode → preFilterDriveNode → formantFilterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
-        filterNode.connect(preFilterDriveNode);
-        preFilterDriveNode.connect(formantFilterNode);
+        filterNode.connect(preFilterDryGain);
+        preFilterDryGain.connect(formantFilterNode);
+        filterNode.connect(preFilterDriveGain);
+        preFilterDriveGain.connect(preFilterDriveNode);
+        preFilterDriveNode.connect(preFilterCompGain);
+        preFilterCompGain.connect(preFilterWetGain);
+        preFilterWetGain.connect(formantFilterNode);
         formantFilterNode.connect(preDriveGain);
         preDriveGain.connect(driveNode);
         driveNode.connect(eqLow);
@@ -1047,7 +1078,8 @@ export class SynthEngine {
         const channelStrip = {
             trackId,
             inputNode: filterNode,
-            filterNode, preFilterDriveNode, formantFilterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
+            formantFilterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
             sculptBite,
             sculptVca,
             dynComp,
@@ -1312,7 +1344,10 @@ export class SynthEngine {
         const t = Number.isFinite(now) ? now : this.audioCtx.currentTime;
         const gainParam = voice.formantFilterNode?.gain;
         if (gainParam && typeof gainParam.setTargetAtTime === 'function') gainParam.setTargetAtTime(0, t, 0.012);
-        if (voice.preFilterDriveNode) voice.preFilterDriveNode.curve = null;
+        if (voice.preFilterDryGain) voice.preFilterDryGain.gain.setTargetAtTime(1, t, 0.018);
+        if (voice.preFilterDriveGain) voice.preFilterDriveGain.gain.setTargetAtTime(1, t, 0.018);
+        if (voice.preFilterCompGain) voice.preFilterCompGain.gain.setTargetAtTime(1, t, 0.018);
+        if (voice.preFilterWetGain) voice.preFilterWetGain.gain.setTargetAtTime(0, t, 0.018);
         if (voice.filterNode) {
             if (voice.filterNode.detune) voice.filterNode.detune.setValueAtTime(0, t);
             if (Number.isFinite(voice.drawerCutoff)) voice.filterNode.frequency.setValueAtTime(voice.drawerCutoff, t);
@@ -1320,15 +1355,14 @@ export class SynthEngine {
         }
     }
 
-    /** Harmonic-feed soft-clip curve for the pre-filter WaveShaper (drive 0..1). */
-    _makeHarmonicCurve(drive) {
-        const amount = Math.max(0, Math.min(1, drive));
-        const n = 256;
+    /** Static tanh saturator for the pre-filter WaveShaper; normalized so |f(1)| = 1. Matches applyVocalWahPCM. */
+    _makeSatCurve() {
+        const n = 1024;
+        const k = 3;
         const curve = new Float32Array(n);
-        const k = 1 + 3 * amount;
         for (let i = 0; i < n; i++) {
             const x = (i / (n - 1)) * 2 - 1;
-            curve[i] = amount > 0 ? Math.tanh(x * k) / Math.tanh(k) : x;
+            curve[i] = Math.tanh(k * x) / Math.tanh(k);
         }
         return curve;
     }
@@ -1343,7 +1377,7 @@ export class SynthEngine {
         if (!node || !this.audioCtx || !voice.filterEnabled) return;
         const ctx = this.audioCtx;
         const now = ctx.currentTime;
-        const TAU = 0.012;
+        const TAU = 0.018;
         const shaper = voice.filterShaper;
         if (!shaper) {
             if (voice._wahEngaged) {
@@ -1355,20 +1389,22 @@ export class SynthEngine {
         voice._wahEngaged = true;
         const t = Number.isFinite(timeSec) ? timeSec : 0;
         const wah = computeFilterVocalWah(voice.drawerCutoff, voice.drawerCutoffHigh, voice.filterBaseQ, shaper, t, this.currentBpm || 120);
-        node.frequency.setTargetAtTime(wah.targetFreqHz, now, TAU);
-        node.Q.setTargetAtTime(wah.effectiveQ, now, TAU);
+        const glide = (param, target) => {
+            if (!param || typeof param.setTargetAtTime !== 'function') return;
+            if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+            param.setTargetAtTime(target, now, TAU);
+        };
+        glide(node.frequency, wah.targetFreqHz);
+        glide(node.Q, wah.effectiveQ);
         if (voice.formantFilterNode) {
-            voice.formantFilterNode.frequency.setTargetAtTime(wah.formantFreqHz, now, TAU);
-            const gainParam = voice.formantFilterNode.gain;
-            if (gainParam && typeof gainParam.setTargetAtTime === 'function') gainParam.setTargetAtTime(wah.formantGainDb, now, TAU);
+            glide(voice.formantFilterNode.frequency, wah.formantFreqHz);
+            glide(voice.formantFilterNode.gain, wah.formantGainDb);
         }
-        if (voice.preFilterDriveNode) {
-            const curveKey = Math.round(wah.harmonicDrive * 20);
-            if (voice._harmonicKey !== curveKey) {
-                voice.preFilterDriveNode.curve = this._makeHarmonicCurve(curveKey / 20);
-                voice._harmonicKey = curveKey;
-            }
-        }
+        const h = wah.harmonicDrive;
+        glide(voice.preFilterDriveGain?.gain, WAH_DRIVE_GAIN(h));
+        glide(voice.preFilterCompGain?.gain, 1 / WAH_DRIVE_GAIN(h));
+        glide(voice.preFilterWetGain?.gain, h);
+        glide(voice.preFilterDryGain?.gain, 1 - h);
     }
 
     /** Current phrase-wrapped transport clock for the Sound Shaper (live and UI share this source). */
@@ -1390,7 +1426,7 @@ export class SynthEngine {
                 if (voice._route !== 'live') continue;
                 this._applyShaperFilterLive(voice, clock.timeSec);
             }
-        }, 30);
+        }, 20);
     }
 
     _stopShaperModulator() {
