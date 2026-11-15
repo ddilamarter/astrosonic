@@ -8,6 +8,8 @@ export function Header({ triggerBufferUpdate } = {}) {
   const [showSettings, setShowSettings] = useState(false);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const devMode = useAppStore((s) => s.devMode);
+  const setDevMode = useAppStore((s) => s.setDevMode);
 
   const isPlaying = useAppStore((s) => s.isPlaying);
   const togglePlayback = useAppStore((s) => s.togglePlay);
@@ -255,7 +257,7 @@ export function Header({ triggerBufferUpdate } = {}) {
             if (name && name.trim()) saveGlobalUserPreset(name.trim());
           }}
           className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${SHAPER_PLATE_OFF}`}
-          title="Save current console state as preset"
+          title="Save current console state as preset. Stored locally in this browser. For permanent, portable backup across devices, use SAVE in the top bar to export an .astrosonic session file."
         >
           Save Preset
         </button>
@@ -313,6 +315,18 @@ export function Header({ triggerBufferUpdate } = {}) {
                 {t.label}
               </button>
             ))}
+            <h3>Developer</h3>
+            <label
+              data-slot="settings-dev-mode-toggle"
+              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer', userSelect: 'none' }}
+            >
+              <input
+                type="checkbox"
+                checked={devMode}
+                onChange={(e) => setDevMode(e.target.checked)}
+              />
+              Developer Mode (Show Preset JSON Harvester)
+            </label>
           </div>
         )}
         <div className="avatar cursor-pointer" title="Profile">

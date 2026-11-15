@@ -347,6 +347,8 @@ export class SynthEngine {
         this.masterGainNode = null;
         this._analyser = null;
         this.masterBus = null;
+        this._masterBusRawBypass = false;
+        this._pendingMasterBusParams = null;
         this.limiterMode = DEFAULT_LIMITER_MODE;
         this.activeAudioBuffer = null;
 
@@ -396,18 +398,17 @@ export class SynthEngine {
             // Built BEFORE the summing bus so its input exists when the mix is routed in.
             // [ RAW ] relays around it (dry = 1 / wet = 0); FX = dry 0 / wet 1.
             this.masterBus = new MasterBusEngine(this.audioCtx);
+            if (this._pendingMasterBusParams) this.masterBus.setParams(this._pendingMasterBusParams);
             this.masterBusDryNode = this.audioCtx.createGain();
-            this.masterBusDryNode.gain.value = 1;
+            this.masterBusDryNode.gain.value = this._masterBusRawBypass ? 1 : 0;
             this.masterBusWetNode = this.audioCtx.createGain();
-            this.masterBusWetNode.gain.value = 0;
+            this.masterBusWetNode.gain.value = this._masterBusRawBypass ? 0 : 1;
             this.masterBus.connect(this.masterBusWetNode);
             this.masterBusWetNode.connect(this.masterGainNode);
             this.masterBusDryNode.connect(this.masterGainNode);
             /* === [MODULE: MASTER BUS CONSOLE] END === */
 
-            if (this.eqNodes.length > 0) {
-                this.eqNodes[this.eqNodes.length - 1].connect(this.masterGainNode);
-            }
+            // Legacy eqNodes chain is retired from the live path (EQ lives in MasterBusEngine): no direct link to masterGainNode.
 
             /* === [MODULE: LIVE TRACK REVERB INSERT] START === */
             // Source -> reverbInput -> (dry | convolver -> wet) -> reverbOutput -> EQ/Master
@@ -425,11 +426,7 @@ export class SynthEngine {
             this.reverbNode.connect(this.wetGainNode);
             this.wetGainNode.connect(this.reverbOutputNode);
 
-            if (this.enableEQ && this.eqNodes.length > 0) {
-                this.reverbOutputNode.connect(this.eqNodes[0]);
-            } else {
-                this.reverbOutputNode.connect(this.masterGainNode);
-            }
+            // Reverb insert output is not routed to the master path (per-track strips own reverb; no parallel dry leak).
             this._reverbIRKey = null;
             if (this._pendingReverbParams) {
                 this.updateLiveReverb(this._pendingReverbParams);
@@ -739,7 +736,7 @@ export class SynthEngine {
 
     /**
      * Live C1 TILT shelves. Gains come from computeTiltShelfParams via buildTiltCoeffs' source of truth:
-     * low shelf = -tiltDb @ 400 Hz, high shelf = +tiltDb @ 1600 Hz. RAW (rackBypassed) forces 0 dB.
+     * low shelf = -tiltDb @ 350 Hz, high shelf = +tiltDb @ 1800 Hz. RAW (rackBypassed) forces 0 dB.
      */
     _applyVoiceTilt(voice, track, flags) {
         if (!voice || !voice.tiltLow || !voice.tiltHigh || !this.audioCtx) return;
@@ -1130,15 +1127,15 @@ export class SynthEngine {
         eqHigh.connect(sculptBite);
         sculptBite.connect(sculptVca);
         sculptVca.connect(dynComp);
-        // C1 TILT EQ (Option A): two complementary shelves pivoted at 800 Hz, inserted post-dynamics.
-        // tiltLow (400 Hz, -tiltDb) -> tiltHigh (1600 Hz, +tiltDb). Flat (0 dB) at rest; live-updated via mixer.tilt.
+        // C1 TILT EQ (Option A): two complementary shelves pivoted near 800 Hz, inserted post-dynamics.
+        // tiltLow (350 Hz, -tiltDb) -> tiltHigh (1800 Hz, +tiltDb). Flat (0 dB) at rest; live-updated via mixer.tilt.
         const tiltLow = ctx.createBiquadFilter();
         tiltLow.type = 'lowshelf';
-        tiltLow.frequency.setValueAtTime(400, now);
+        tiltLow.frequency.setValueAtTime(350, now);
         tiltLow.gain.setValueAtTime(0, now);
         const tiltHigh = ctx.createBiquadFilter();
         tiltHigh.type = 'highshelf';
-        tiltHigh.frequency.setValueAtTime(1600, now);
+        tiltHigh.frequency.setValueAtTime(1800, now);
         tiltHigh.gain.setValueAtTime(0, now);
         dynComp.connect(tiltLow);
         tiltLow.connect(tiltHigh);
@@ -3956,18 +3953,21 @@ export class SynthEngine {
     setMasterLimiterMode(mode) {
         this.limiterMode = normalizeLimiterMode(mode);
         if (this.masterBus) this.masterBus.setParams({ limiterMode: this.limiterMode });
+        else this._pendingMasterBusParams = { ...(this._pendingMasterBusParams || {}), limiterMode: this.limiterMode };
     }
 
     /** Live Master Bus Console parameters (EQ / COMP / Spatial / Limiter). Smoothed inside MasterBusEngine. */
     setMasterBusParams(params) {
-        if (!this.masterBus || !params) return;
+        if (!params) return;
         const mapped = mapConsoleToMasterParams({ ...params, limiterMode: normalizeLimiterMode(params.limiterMode) });
         this.limiterMode = mapped.limiterMode;
+        if (!this.masterBus) { this._pendingMasterBusParams = mapped; return; }
         this.masterBus.setParams(mapped);
     }
 
     /** RAW (rackBypassed) relays around the Master Bus. Dry/wet invariant: RAW = dry 1 / wet 0; FX = dry 0 / wet 1. */
     setMasterBusRawBypass(rackBypassed) {
+        this._masterBusRawBypass = rackBypassed === true;
         if (!this.audioCtx || !this.masterBusDryNode || !this.masterBusWetNode) return;
         const now = this.audioCtx.currentTime;
         const dry = rackBypassed ? 1 : 0;

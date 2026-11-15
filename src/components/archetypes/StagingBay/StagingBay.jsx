@@ -467,6 +467,9 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
         data-slot="vault-header"
         style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, borderBottom: '1px solid var(--border, #374151)', flexWrap: 'wrap' }}
       >
+        <p data-slot="vault-local-storage-note" style={{ width: '100%', margin: 0, fontSize: 10, color: 'var(--text-muted, #94a3b8)', lineHeight: 1.4 }}>
+          Stored locally in this browser. For permanent, portable backup across devices, use SAVE in the top bar to export an .astrosonic session file.
+        </p>
         <button type="button" data-slot="vault-tab-factory" aria-selected={tab === 'factory'} className={btnClass(tab === 'factory')} onClick={() => setTab('factory')}>
           FACTORY STOCK
         </button>

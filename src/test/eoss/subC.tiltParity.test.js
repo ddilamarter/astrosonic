@@ -15,23 +15,23 @@ const tiltResponseDb = (pct, freqHz) =>
   buildTiltCoeffs(pct, SR).reduce((sum, c) => sum + biquadMagnitudeDb(c, freqHz, SR), 0);
 
 describe('Sub-C EOSS: Zone C1 TILT EQ (live/offline parity)', () => {
-  it('maps -100 / 0 / +100 % to +/-6 dB with complementary 400 Hz low and 1600 Hz high shelves', () => {
-    expect(TILT_MAX_DB).toBe(6);
+  it('maps -100 / 0 / +100 % to +/-11 dB with complementary 350 Hz low and 1800 Hz high shelves', () => {
+    expect(TILT_MAX_DB).toBe(11);
     const minus = computeTiltShelfParams(-100);
     const zero = computeTiltShelfParams(0);
     const plus = computeTiltShelfParams(100);
-    expect(minus.tiltDb).toBe(-6);
+    expect(minus.tiltDb).toBe(-11);
     expect(zero.tiltDb).toBe(0);
-    expect(plus.tiltDb).toBe(6);
-    expect(plus.lowShelf).toEqual({ freqHz: 400, gainDb: -6 });
-    expect(plus.highShelf).toEqual({ freqHz: 1600, gainDb: 6 });
-    expect(minus.lowShelf).toEqual({ freqHz: 400, gainDb: 6 });
-    expect(minus.highShelf).toEqual({ freqHz: 1600, gainDb: -6 });
+    expect(plus.tiltDb).toBe(11);
+    expect(plus.lowShelf).toEqual({ freqHz: 350, gainDb: -11 });
+    expect(plus.highShelf).toEqual({ freqHz: 1800, gainDb: 11 });
+    expect(minus.lowShelf).toEqual({ freqHz: 350, gainDb: 11 });
+    expect(minus.highShelf).toEqual({ freqHz: 1800, gainDb: -11 });
   });
 
   it('clamps out-of-range and non-finite inputs to the -100..+100 contract', () => {
-    expect(computeTiltShelfParams(250).tiltDb).toBe(6);
-    expect(computeTiltShelfParams(-250).tiltDb).toBe(-6);
+    expect(computeTiltShelfParams(250).tiltDb).toBe(11);
+    expect(computeTiltShelfParams(-250).tiltDb).toBe(-11);
     expect(computeTiltShelfParams(NaN).tiltDb).toBe(0);
   });
 

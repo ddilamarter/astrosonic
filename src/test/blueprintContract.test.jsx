@@ -8,7 +8,7 @@ import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { FloatingLabModal } from '../components/Modal/FloatingLabModal.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
-import { useAppStore, computeScrubSnap, computeMetricBar } from '../store/useAppStore.js';
+import { useAppStore, computeScrubSnap, computeMetricBar, MAX_TRACKS, DEV_MODE_STORAGE_KEY } from '../store/useAppStore.js';
 import { SynthEngine, applySculptBitePCM, applyKineticGatePCM, applyDynCompPCM, DELAY_FB_CEILING } from '../dsp/synth-engine.js';
 import { SpectralVisualizer } from '../ui/spectral-visualizer.js';
 import { buildManifestMarkdown } from '../export/manifest-export.js';
@@ -107,7 +107,8 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
     });
   });
 
-  it('Enforces the 3-track maximum ceiling to prevent UI/DSP drift', () => {
+  it('Enforces the 4-track maximum ceiling to prevent UI/DSP drift', () => {
+    expect(MAX_TRACKS).toBe(4);
     // Isolation: reset to a single track so prior tests cannot pre-fill the ceiling
     useAppStore.setState({ tracks: [useAppStore.getState().tracks[0]] });
     const initialCount = useAppStore.getState().tracks.length;
@@ -120,7 +121,8 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
     });
 
     const finalCount = useAppStore.getState().tracks.length;
-    expect(finalCount).toBeLessThanOrEqual(3);
+    expect(finalCount).toBe(MAX_TRACKS);
+    expect(finalCount).toBeLessThanOrEqual(4);
     expect(finalCount).toBeGreaterThan(initialCount); // Ensures at least some were added
   });
 });

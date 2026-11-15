@@ -141,9 +141,7 @@ export function ModulationLabView() {
   const setTrackModulationMatrix = useAppStore((s) => s.setTrackModulationMatrix);
   const matrix = activeTrack?.modulationMatrix || datasetConfig.defaultMatrix;
   const [copied, setCopied] = useState(false);
-  const setSelectedTrackId = useAppStore((s) => s.setSelectedTrackId);
-  const copyModulationMatrix = useAppStore((s) => s.copyModulationMatrix);
-  const [cloneTargetId, setCloneTargetId] = useState('');
+  const devMode = useAppStore((s) => s.devMode);
   const idCounter = useRef(0);
   const draggingRef = useRef(false); // true while a MOD DEPTH fader is being dragged (store commit deferred)
   const amalgamationEnabled = useAppStore((s) => s.amalgamationEnabled);
@@ -293,62 +291,6 @@ export function ModulationLabView() {
           <span className="font-semibold tracking-wider" style={{ color: 'var(--text-main)' }}>LOCAL MODULATION MATRIX</span>
         </div>
         <div className="flex items-center gap-3">
-          {/* In-Lab Track Switcher */}
-          <div className="flex items-center gap-1.5 bg-zinc-900/90 border border-zinc-700 rounded px-2 py-1">
-            <span data-slot="mod-lab-track-swatch" className="w-2 h-2 rounded-full" style={{ background: activeColor }} />
-            <span className="text-[10px] font-mono uppercase text-zinc-400">Track:</span>
-            <select
-              data-slot="mod-lab-track-select"
-              aria-label="Active track"
-              value={activeTrack?.id ?? ""}
-              onChange={(e) => {
-                const trackId = Number(e.target.value);
-                if (trackId) setSelectedTrackId(trackId);
-              }}
-              className="bg-transparent text-xs font-mono font-bold focus:outline-none cursor-pointer"
-              style={{ color: activeColor }}
-            >
-              {(tracks || []).map((t) => (
-                <option key={t.id} value={t.id} className="bg-zinc-900 text-zinc-100" style={{ color: t.color }}>
-                  {`● ${t.title || t.name || `Track ${t.id}`}`}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Matrix Replicator */}
-          {(tracks || []).length > 1 && (
-            <div className="flex items-center gap-1.5 bg-zinc-900/60 border border-zinc-800 rounded px-2 py-1">
-              <span className="text-[10px] font-mono uppercase text-zinc-500">Clone to:</span>
-              <select
-                data-slot="mod-lab-clone-target-select"
-                aria-label="Clone matrix target track"
-                value={cloneTargetId}
-                onChange={(e) => setCloneTargetId(e.target.value)}
-                className="bg-transparent text-xs font-mono text-zinc-300 focus:outline-none cursor-pointer"
-              >
-                <option value="" disabled className="bg-zinc-900 text-zinc-500">Select Track</option>
-                {(tracks || []).filter((t) => t.id !== activeTrack?.id).map((t) => (
-                  <option key={t.id} value={t.id} className="bg-zinc-900 text-zinc-100">
-                    {t.title || t.name || `Track ${t.id}`}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                data-slot="mod-lab-clone-apply-btn"
-                disabled={!cloneTargetId}
-                onClick={() => {
-                  if (!cloneTargetId || !activeTrack) return;
-                  copyModulationMatrix(activeTrack.id, Number(cloneTargetId));
-                  setCloneTargetId("");
-                }}
-                className="btn-hw btn-hw-sm"
-              >
-                Apply ➔
-              </button>
-            </div>
-          )}
         </div>
         <button
           type="button"
@@ -514,6 +456,7 @@ export function ModulationLabView() {
             <span>Reset Source Defaults</span>
           </button>
 
+          {devMode && (
           <button
             type="button"
             data-slot="mod-lab-harvest-json"
@@ -535,6 +478,7 @@ export function ModulationLabView() {
             <span>{copied ? '✔' : '📋'}</span>
             <span>{copied ? 'Copied to Clipboard!' : 'DEV: Harvest Preset JSON'}</span>
           </button>
+          )}
         </div>
       </section>
     </div>

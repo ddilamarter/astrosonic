@@ -1,15 +1,15 @@
 // Track-level TILT EQ (Zone C1). Pure, hermetic helper shared by the live per-track
 // BiquadFilterNode shelves (synth-engine.js) and the offline PCM renderer, so both paths
 // use the exact same coefficients.
-//   tiltPct -100..+100  ->  tiltDb = (pct / 100) * 6.0  (+/-6 dB max)
-//   Low shelf  @ 400 Hz  gain = -tiltDb  (darkens when tilting up)
-//   High shelf @ 1600 Hz gain = +tiltDb  (brightens when tilting up)
-//   Pivot at 800 Hz (geometric mean of the two shelf corners).
+//   tiltPct -100..+100  ->  tiltDb = (pct / 100) * 11.0  (+/-11 dB max)
+//   Low shelf  @ 350 Hz  gain = -tiltDb  (darkens when tilting up)
+//   High shelf @ 1800 Hz gain = +tiltDb  (brightens when tilting up)
+//   Pivot near 800 Hz (geometric mean of the two shelf corners, ~790 Hz).
 import { lowShelfCoeffs, highShelfCoeffs, DEFAULT_SAMPLE_RATE, clamp } from './MasterBusEngine.js';
 
-export const TILT_MAX_DB = 6.0;
-export const TILT_LOW_SHELF_HZ = 400;
-export const TILT_HIGH_SHELF_HZ = 1600;
+export const TILT_MAX_DB = 11.0;
+export const TILT_LOW_SHELF_HZ = 350;
+export const TILT_HIGH_SHELF_HZ = 1800;
 export const TILT_PIVOT_HZ = 800;
 
 export function computeTiltShelfParams(tiltPct) {

@@ -145,7 +145,7 @@ export default function TrackManager() {
       </div>
 
       {/* Dynamic Scrollable Track List */}
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
         {tracks.map((track, index) => {
           const isSelected = track.id === selectedTrackId;
           const toneIndex = track.toneIndex || 1;
@@ -175,7 +175,7 @@ export default function TrackManager() {
                     }
                   : undefined
               }
-              className={`track-card p-2 rounded-lg border transition-all cursor-pointer flex flex-col gap-1.5 ${
+              className={`track-card p-1.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-1 ${
                 isSelected
                   ? ''
                   : 'border-[var(--border,#2d3748)] hover:brightness-125'
@@ -410,7 +410,7 @@ export default function TrackManager() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-0.5 mt-1 pt-1.5 border-t border-white/[0.06]">
                     <span className="text-[9px] font-medium text-[var(--text-muted,#94a3b8)] w-7 shrink-0">
                       TILT
                     </span>
@@ -449,7 +449,7 @@ export default function TrackManager() {
                           if (next !== curTilt) updateTrackMixer(track.id, 'tilt', next);
                         }, { passive: false });
                       }}
-                      className="mixer-fader w-full"
+                      className="mixer-fader fader-square-thumb w-full"
                     />
                     <span className="text-[9px] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {formatTilt(mixer.tilt ?? 0)}

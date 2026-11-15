@@ -6,7 +6,7 @@ const PLAY_SEL = '#playBtn';
 const STRIP_SEL = '[data-slot="c1-track-strip"]';
 const MUTE_SEL = '[data-slot="c1-mute-btn"]';
 const SOLO_SEL = '[data-slot="c1-solo-btn"]';
-const MAX_TRACKS = 3;
+const MAX_TRACKS = 4;
 const LATENCY_BUDGET_MS = 1000;
 const AUDIBLE_RMS = 0.001;
 const SILENT_RMS = 0.0002;
@@ -140,7 +140,7 @@ test.describe('Mute / Solo stress gate', () => {
     const solo = (i) => page.locator(SOLO_SEL).nth(i);
     let ids = [];
 
-    await test.step('boot with <= 3 tracks', async () => {
+    await test.step('boot with <= 4 tracks', async () => {
       await page.goto('/', { waitUntil: 'networkidle' });
       await expect(page.locator(STRIP_SEL).first()).toBeVisible();
       const stripCount = await page.locator(STRIP_SEL).count();

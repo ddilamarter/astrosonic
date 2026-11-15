@@ -164,8 +164,8 @@ export function VisualizerDeck({ synth }) {
   return (
     <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[160px] overflow-hidden">
       <div className="deck-top-row">
-        <div className="deck-title-group">
-          <div className="visualizer-label">
+        <div className="deck-title-group min-w-0 flex-1 flex items-center gap-2">
+          <div className="visualizer-label min-w-0 truncate" title={currentTitle}>
             Visualizing: <span>{currentTitle}</span>
           </div>
           {showWarning && (
@@ -192,8 +192,8 @@ export function VisualizerDeck({ synth }) {
 
         <div className="deck-controls">
           <span
-            className="audio-status-badge"
             id="loopSyncBadge"
+            className="audio-status-badge shrink-0 whitespace-nowrap"
           >
             ⏱ Loop: {totalBars} Bar{totalBars !== 1 ? 's' : ''} @ {bpm} BPM
           </span>
