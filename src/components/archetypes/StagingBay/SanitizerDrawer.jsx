@@ -28,7 +28,7 @@ function Header({ asset, onDiscard }) {
         type="button"
         data-slot="btn-discard-draft"
         onClick={onDiscard}
-        style={{ ...mono, fontSize: 11, background: 'transparent', border: '1px solid #2c3a57', color: '#ff9d00', padding: '3px 10px', borderRadius: 3, cursor: 'pointer' }}
+        className="btn-hw btn-hw-sm btn-hw-danger"
       >
         [ ✕ DISCARD DRAFT ]
       </button>

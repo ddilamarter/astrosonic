@@ -1,4 +1,4 @@
-﻿# AstroSonic EOSS Layer 3 — Signal Flow Architecture
+# AstroSonic EOSS Layer 3 — Signal Flow Architecture
 
 **Version:** 1.0.0  
 **Status:** CANONICAL REFERENCE — Immutable Signal Topology  
@@ -93,7 +93,8 @@ Telemetry Curve → User-Selected C2 AudioParams (Filter Cutoff / Drive / EQ / G
   - Wet Chain: filterNode → 10 DSP modules → pannerNode → wetGainNode → gainNode
 - **C2**: Visualizer Tap (dead-end analyser)
 - **C3**: Mixer Bus (track gainNodes → masterSumNode)
-- **C3**: Master Bus (masterSumNode → spatial → EQ → limiter → masterGainNode → speakers)
+- **C1**: Track TILT EQ (post-dynamics insert: low shelf 400 Hz @ -tiltDb → high shelf 1600 Hz @ +tiltDb; ±6 dB; RAW bypassed)
+- **C3**: Master Bus Console (masterSumNode → MasterBusEngine [EQ → VCA COMP → M/S Spatial → Limiter PUSH+CEIL+CLN/WRM/BRK] → masterGainNode → speakers). [ RAW ] relays around the bus (dry=1 / wet=0); FX = dry 0 / wet 1.
 
 ## L3 Semantic State Lexicon
 

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAppStore, selectPhraseSecondsLabel } from '../../store/useAppStore.js';
 import { saveCurrentSession, loadSessionFromFile } from '../../export/session-file.js';
+import { SHAPER_PLATE_BASE, SHAPER_PLATE_OFF, SHAPER_SIZE_SM } from '../Common/shaperPlate.js';
 import { FACTORY_GLOBAL_PRESETS } from '../../constants/factoryPresets.js';
 
 export function Header({ triggerBufferUpdate } = {}) {
@@ -141,7 +142,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         <button
           id="tapTempoBtn"
           onClick={handleTapTempo}
-          className="font-mono text-xs font-bold tracking-wider px-2 py-1 rounded border border-white/10 bg-white/5 text-[var(--text-main)] cursor-pointer hover:bg-white/10"
+          className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${SHAPER_PLATE_OFF}`}
         >
           TAP
         </button>
@@ -253,7 +254,7 @@ export function Header({ triggerBufferUpdate } = {}) {
             const name = window.prompt('Save Global Console Preset As:');
             if (name && name.trim()) saveGlobalUserPreset(name.trim());
           }}
-          className="px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded transition-colors whitespace-nowrap shrink-0"
+          className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${SHAPER_PLATE_OFF}`}
           title="Save current console state as preset"
         >
           Save Preset
@@ -265,7 +266,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="openSessionBtn"
           type="button"
           onClick={() => sessionInputRef.current && sessionInputRef.current.click()}
-          className="font-mono text-xs font-bold uppercase tracking-tight px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors whitespace-nowrap"
+          className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${SHAPER_PLATE_OFF}`}
           title="Open .astrosonic session (or drop a file anywhere)"
         >
           Open
@@ -274,7 +275,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           id="saveSessionBtn"
           type="button"
           onClick={handleSaveSession}
-          className="font-mono text-xs font-bold uppercase tracking-tight px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[var(--text-dim)] hover:text-white transition-colors whitespace-nowrap"
+          className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${SHAPER_PLATE_OFF}`}
           title="Save .astrosonic session"
         >
           Save

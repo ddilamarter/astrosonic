@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BAR_SEC, analyzeColumn } from './sanitizerDsp.js';
-import { btn, btnActive } from './benchUi.jsx';
+import { btnClass } from './benchUi.jsx';
 
 const mono = { fontFamily: 'monospace' };
 const heading = { ...mono, fontSize: 11, fontWeight: 'bold', color: '#94a3b8', marginBottom: 8 };
-const actionBtn = { ...btn, flex: 1, padding: '6px 8px', fontSize: 11 };
+const actionBtn = { flex: 1 };
 
 function fmt(n) {
   if (!Number.isFinite(n)) return '—';
@@ -59,20 +59,12 @@ function ActionDeck({ asset, title, editable, auditioning, onAudition, onEdit, o
           type="button"
           data-slot="btn-audition"
           onClick={() => onAudition(asset)}
-          style={{
-            ...actionBtn,
-            background: auditioning ? '#ef4444' : '#00e5ff',
-            color: '#06080d',
-            fontWeight: 'bold',
-            border: '2px outset #7df3ff',
-            borderColor: auditioning ? '#fca5a5' : '#7df3ff',
-            borderStyle: 'outset',
-            boxShadow: auditioning ? '0 0 8px rgba(239, 68, 68, 0.45)' : '0 0 8px rgba(0, 229, 255, 0.45)'
-          }}
+          className={btnClass(auditioning, 'btn-hw-sm')}
+          style={{ ...actionBtn, color: auditioning ? '#fca5a5' : undefined }}
         >
           {auditioning ? '[ ◼ STOP ]' : '[ ▶ PLAY ]'}
         </button>
-        <button type="button" data-slot="btn-edit-prep" disabled={!editable} title={editable ? 'Open in Sanitizer bench' : 'Factory assets are read-only'} onClick={() => onEdit(asset.id)} style={{ ...actionBtn, ...lock }}>
+        <button type="button" data-slot="btn-edit-prep" disabled={!editable} title={editable ? 'Open in Sanitizer bench' : 'Factory assets are read-only'} onClick={() => onEdit(asset.id)} className={btnClass()} style={{ ...actionBtn, ...lock }}>
           [ ⚙ EDIT PREP ]
         </button>
       </div>
@@ -81,7 +73,7 @@ function ActionDeck({ asset, title, editable, auditioning, onAudition, onEdit, o
         data-slot="btn-delete"
         disabled={!editable}
         onClick={confirmDelete}
-        style={{ ...btn, padding: '4px 8px', fontSize: 10, color: editable ? '#b45f5f' : '#94a3b8', borderColor: editable ? '#7f3a3a' : 'var(--border, #374151)', background: 'transparent', opacity: editable ? 1 : 0.4, cursor: editable ? 'pointer' : 'not-allowed' }}
+        className="btn-hw btn-hw-sm btn-hw-danger" style={{ opacity: editable ? 1 : 0.4, cursor: editable ? 'pointer' : 'not-allowed' }}
       >
         [ ✕ Delete Asset ]
       </button>
@@ -196,7 +188,7 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
               setRenameValue(title);
               setRenaming(true);
             }}
-            style={{ ...mono, background: 'transparent', border: 'none', padding: '4px 0 0', fontSize: 10, color: '#94a3b8', cursor: editable && !renaming ? 'pointer' : 'not-allowed', opacity: editable && !renaming ? 1 : 0.4 }}
+            className="btn-hw btn-hw-sm" style={{ opacity: editable && !renaming ? 1 : 0.4, cursor: editable && !renaming ? 'pointer' : 'not-allowed' }}
           >
             [ ✎ Rename Asset ]
           </button>
@@ -236,7 +228,7 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
             type="button"
             data-slot="btn-save-description"
             onClick={saveNotes}
-            style={{ ...btnActive, width: '100%', marginTop: 6, padding: '5px 8px', fontSize: 11, background: 'transparent' }}
+            className="btn-hw btn-hw-sm is-active" style={{ width: '100%', marginTop: 6 }}
           >
             {saved ? 'Saved!' : '[ ✓ SAVE DESCRIPTION ]'}
           </button>
@@ -253,7 +245,7 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
       <Telemetry stats={stats} origin={editable ? asset.source : 'Factory ROM'} />
 
       {onLoad && (
-        <button type="button" data-slot="btn-load-selected-dataset" style={{ ...btnActive, width: '100%', marginTop: 12 }} onClick={() => onLoad(asset)}>
+        <button type="button" data-slot="btn-load-selected-dataset" className="btn-hw btn-hw-lg is-active" style={{ width: '100%', marginTop: 12 }} onClick={() => onLoad(asset)}>
           [ LOAD TO TRACK ]
         </button>
       )}
@@ -263,7 +255,7 @@ export function InspectorDeck({ asset, editable, auditioning, onAudition, onEdit
           type="button"
           data-slot="btn-clone-to-sanitizer"
           title="Create an editable copy in the Sanitizer (FACTORY ROM stays read-only)"
-          style={{ ...btn, width: '100%', marginTop: 6, padding: '5px 8px', fontSize: 11 }}
+          className="btn-hw btn-hw-sm" style={{ width: '100%', marginTop: 6 }}
           onClick={() => onCloneToSanitizer(asset)}
         >
           [ CLONE TO SANITIZER ]

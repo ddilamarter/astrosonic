@@ -5,7 +5,7 @@ const SCROLL_SEL = '.cards-scroll-container';
 const STRIP_SEL = '[data-slot="c2-module-strip"]';
 const BYPASS_SEL = '.rack-bypass-btn';
 const PLAY_SEL = '#playBtn';
-const EXPECTED_STRIPS = 10;
+const EXPECTED_STRIPS = 8;
 const CANVAS_SEL = '#astroVisualizer';
 const DECK_SEL = '.visualizer-deck';
 
@@ -55,7 +55,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
-  test('layout geometry: no vertical scrollbar and 10 equal-height strips inside the panel', async ({ page }) => {
+  test('layout geometry: no vertical scrollbar and 8 equal-height strips inside the panel', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     const scroller = page.locator(SCROLL_SEL).first();
     await expect(scroller).toBeVisible();
@@ -76,7 +76,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
     }));
 
-    // All 10/10 C2 strips (including the 5-band EQ) must share the same collapsed 46px height.
+    // All 8/8 C2 creative-module strips must share the same collapsed 46px height.
     const cardHeights = await page.locator(STRIP_SEL).evaluateAll((nodes) => nodes
       .map((n) => n.getBoundingClientRect().height));
     expect(cardHeights.length).toBe(EXPECTED_STRIPS);

@@ -65,6 +65,17 @@ export function useSynthEngine() {
     synth.setMasterLimiterMode(masterLimiterMode);
   }, [synth, masterLimiterMode]);
 
+  // 1c. Master Bus Console (EQ / COMP / Spatial / Limiter): live, zipper-free parameter push.
+  const masterBus = useAppStore((s) => s.masterBus);
+  useEffect(() => {
+    synth.setMasterBusParams(masterBus);
+  }, [synth, masterBus]);
+
+  // 1d. [ RAW ] relays the Master Bus out (dry = 1 / wet = 0). FX restores it (dry = 0 / wet = 1).
+  useEffect(() => {
+    synth.setMasterBusRawBypass(rackBypassed);
+  }, [synth, rackBypassed]);
+
   // 2. Live EQ Topology & Faders (Direct Web Audio BiquadFilter manipulation)
   useEffect(() => {
     if (synth.audioCtx && synth.eqNodes && synth.eqNodes.length > 0) {
@@ -295,7 +306,9 @@ export function useSynthEngine() {
     };
   }, [synth, irEngine, getConfigSnapshot]);
 
-  // Re-generate audio when core synthesis parameters change
+  // Re-generate audio when core synthesis parameters change.
+  // `spatial` is intentionally NOT a dependency: Master Bus Console width / mono edits live in the
+  // store's masterBus and reach the live graph through setMasterBusParams (AudioParam smoothing only).
   useEffect(() => {
     triggerBufferUpdate();
   }, [
@@ -304,7 +317,6 @@ export function useSynthEngine() {
     totalBars,
     scale,
     sculpt,
-    spatial,
     reverb,
     rackBypassed, // Global RAW / FX bypass regenerates every track
     trackRenderKey // Track set changes (add / remove) only
@@ -407,7 +419,14 @@ export function useSynthEngine() {
     }).filter(Boolean);
     if (entries.length === 0) return;
 
-    const { left, right } = mixMasterBus(entries, size, (Number(state.masterVolume) || 0) / 100, state.masterLimiterMode);
+    const { left, right } = mixMasterBus(
+      entries,
+      size,
+      (Number(state.masterVolume) || 0) / 100,
+      state.masterLimiterMode,
+      state.masterBus,
+      Boolean(state.rackBypassed)
+    );
     const wavBlob = generateStandaloneWavBlob(left, right, size);
 
     const bars = state.totalBars;

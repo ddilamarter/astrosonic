@@ -65,17 +65,7 @@ const selectStyle = {
   minWidth: 0,
 };
 
-const pillStyle = (on) => ({
-  cursor: 'pointer',
-  fontFamily: MONO,
-  fontSize: '0.7rem',
-  fontWeight: 700,
-  padding: '2px 8px',
-  borderRadius: 999,
-  border: `1px solid ${on ? '#fbbf24' : 'var(--border)'}`,
-  color: on ? '#fbbf24' : 'var(--text-muted, #94a3b8)',
-  background: on ? 'rgba(251,191,36,0.1)' : 'transparent',
-});
+const hwBtn = (on) => `btn-hw btn-hw-sm${on ? ' is-active' : ''}`;
 
 const sectionLabel = { color: 'var(--text-muted, #94a3b8)' };
 
@@ -252,8 +242,8 @@ export function ModulationLabView() {
             <span data-slot="mod-lab-slew-readout" className="font-bold" style={{ width: 52, textAlign: 'right', color: 'var(--text-main)' }}>{src.slew} ms</span>
           </Field>
           <Field label="POLARITY" labelWidth={116}>
-            <button type="button" aria-pressed={src.polarity === 'norm'} onClick={() => patchSource({ polarity: 'norm' })} style={pillStyle(src.polarity === 'norm')}>NORMAL</button>
-            <button type="button" aria-pressed={src.polarity === 'invert'} onClick={() => patchSource({ polarity: 'invert' })} style={pillStyle(src.polarity === 'invert')}>INVERT</button>
+            <button type="button" aria-pressed={src.polarity === 'norm'} onClick={() => patchSource({ polarity: 'norm' })} className={hwBtn(src.polarity === 'norm')}>NORMAL</button>
+            <button type="button" aria-pressed={src.polarity === 'invert'} onClick={() => patchSource({ polarity: 'invert' })} className={hwBtn(src.polarity === 'invert')}>INVERT</button>
           </Field>
         </>
       );
@@ -353,7 +343,7 @@ export function ModulationLabView() {
                   copyModulationMatrix(activeTrack.id, Number(cloneTargetId));
                   setCloneTargetId("");
                 }}
-                className="px-2 py-0.5 text-[10px] font-mono font-bold rounded bg-zinc-800 hover:bg-zinc-700 text-cyan-300 border border-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="btn-hw btn-hw-sm"
               >
                 Apply ➔
               </button>
@@ -370,11 +360,7 @@ export function ModulationLabView() {
               synth.setAmalgamationMasterBypass(!amalgamationEnabled);
             }
           }}
-          className={`px-3 py-1 text-xs font-mono font-bold rounded border transition-all ${
-            amalgamationEnabled
-              ? 'bg-cyan-950/40 border-cyan-500/60 text-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.2)]'
-              : 'bg-zinc-900 border-zinc-700 text-zinc-400'
-          }`}
+          className={`btn-hw btn-hw-sm${amalgamationEnabled ? ' is-active' : ''}`}
         >
           {amalgamationEnabled ? '[ AMALGAMATION ACTIVE ]' : '[ LAB MUTED ]'}
         </button>
@@ -393,12 +379,7 @@ export function ModulationLabView() {
               id={s.id === 'telemetry' ? 'source-tab-telemetry' : undefined}
               aria-label={s.id === 'telemetry' ? 'Telemetry Kinetic Modulation' : undefined}
               onClick={() => setActiveSourceId(s.id)}
-              className={`${s.id === 'telemetry' ? 'px-4 py-2 text-sm font-bold tracking-wide' : 'px-3 py-1.5 text-xs font-bold'} rounded font-mono transition-all duration-150 ${
-                on
-                  ? 'border-2 border-[var(--track-accent)] bg-zinc-800/90 text-zinc-100 font-bold shadow-[0_0_12px_rgba(var(--track-accent-rgb,34,211,238),0.3)]'
-                  : 'border border-zinc-700 hover:border-zinc-500 bg-zinc-900/90 text-zinc-400 hover:text-zinc-200 shadow-sm'
-              }`}
-              style={{ cursor: 'pointer' }}
+              className={`btn-hw btn-hw-sm${on ? ' is-active' : ''}`}
             >
               [ {s.label} <span data-slot="mod-lab-tab-badge" style={{ fontWeight: 400, opacity: 0.8 }}>· {sourceBadge(s)}</span> ]
             </button>
@@ -506,8 +487,8 @@ export function ModulationLabView() {
                 // Muted -> depth 0; unmuted -> restore the target's depth
                 synth.updateLiveModDepth(activeTrack.id, t.dest, nextMuted ? 0 : t.depth, activeSourceId);
               }
-            }} style={pillStyle(t.muted)}>[MUTE]</button>
-            <button type="button" aria-label={`Remove target T${i + 1}`} onClick={() => removeTarget(t.id)} style={pillStyle(false)}>[✕]</button>
+            }} className={hwBtn(t.muted)}>MUTE</button>
+            <button type="button" aria-label={`Remove target T${i + 1}`} onClick={() => removeTarget(t.id)} className="btn-hw btn-hw-icon btn-hw-danger">✕</button>
           </div>
         ))}
         <div>
@@ -516,8 +497,7 @@ export function ModulationLabView() {
             data-slot="mod-lab-assign-target"
             onClick={() => addTarget()}
             disabled={targets.length >= 10}
-            className="px-3 py-1 rounded text-xs font-mono font-bold transition-all duration-150 hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ border: '1px solid var(--track-accent, #22d3ee)', color: 'var(--track-accent, #22d3ee)', background: 'transparent', cursor: 'pointer' }}
+            className="btn-hw btn-hw-sm"
           >
             [ + ASSIGN TARGET ]
           </button>
@@ -527,7 +507,7 @@ export function ModulationLabView() {
           <button
             type="button"
             data-slot="mod-lab-reset-defaults"
-            className="px-3 py-1.5 rounded border border-zinc-700 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 text-xs font-mono flex items-center gap-1.5 transition-all duration-150"
+            className="btn-hw btn-hw-sm"
             onClick={() => activeTrack && setTrackModulationMatrix(activeTrack.id, { ...matrix, [activeSourceId]: cloneMatrix(datasetConfig.defaultMatrix)[activeSourceId] })}
           >
             <span className="text-zinc-400">↺</span>
@@ -537,11 +517,7 @@ export function ModulationLabView() {
           <button
             type="button"
             data-slot="mod-lab-harvest-json"
-            className={`px-3 py-1.5 rounded border text-xs font-mono flex items-center gap-1.5 transition-all duration-150 ${
-              copied
-                ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-300'
-                : 'border-amber-500/40 bg-amber-950/20 hover:bg-amber-900/30 text-amber-300'
-            }`}
+            className={`btn-hw btn-hw-sm${copied ? ' is-active' : ''}`}
             onClick={() => {
               const payload = {
                 trackId: selectedTrackId || 'track-1',

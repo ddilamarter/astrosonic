@@ -4,6 +4,9 @@ import { useAppStore } from '../../store/useAppStore.js';
 // Canonical lab launcher. Visual language mirrors Column 3 `.export-trigger`:
 // var(--border) edge on var(--panel-bg), hover = border rgba(255,255,255,0.22) + 0.09 -> 0.2 sheen.
 // `tone` is accepted for call-site compatibility but intentionally does not alter styling.
+// Machined 3D plate surface (inset top highlight, bottom shadow, crisp border). Shared with MasterRack export buttons.
+export const LAB_PLATE_CLASS = 'btn-hw btn-hw-lg';
+
 export function LabLauncher({
   labId,
   label,
@@ -39,7 +42,7 @@ export function LabLauncher({
       type="button"
       data-slot={dataSlot || `launcher-${String(labId).toLowerCase()}`}
       onClick={handleClick}
-      className={`flex items-center ${alignClass} gap-2 px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--panel-bg)] text-[var(--text-main)] text-sm font-mono font-semibold tracking-wide cursor-pointer select-none transition-all duration-200 hover:border-[rgba(255,255,255,0.22)] hover:bg-[rgba(255,255,255,0.07)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_-1px_0_rgba(0,0,0,0.6),0_2px_6px_rgba(0,0,0,0.5)] active:scale-[0.98] ${className}`}
+      className={`flex items-center ${alignClass} gap-2 ${LAB_PLATE_CLASS} ${className}`}
     >
       {renderIcon(icon)}
       <span className="truncate">{label}</span>

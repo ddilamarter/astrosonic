@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { wheelSteppedValue } from '../Common/SliderRow.jsx';
 
 // L2-ROT canonical rotary dial. Approved Bay 01 cosmetic, parameterized:
 // 'stepped' (2 or 4+ detents with cyan pips) or 'continuous' (outer reference arc).
@@ -29,6 +30,7 @@ const DEFAULT_ANGLES = {
 const SIZES = {
   standard: { knob: KNOB_STANDARD, w: W_STANDARD, h: H_STANDARD, cy: 52, pipOffset: PIP_OFFSET_STANDARD },
   compact: { knob: KNOB_COMPACT, w: W_COMPACT, h: H_COMPACT, cy: 42, pipOffset: PIP_OFFSET_COMPACT },
+  micro: { knob: 36, w: 60, h: 58, cy: 29, pipOffset: 4 },
 };
 
 const resolveSteps = (steps) => {
@@ -43,16 +45,23 @@ const resolveSteps = (steps) => {
   });
 };
 
+// 4-step detent sweep: evenly spaced radial ticks across the 270-degree arc (VAR 02 // 4-STEP DETENTED).
+const DETENT_TICK_ANGLES = [-135, -45, 45, 135];
+
 export function L2RotaryKnob({
   size = 'standard',
   mode = 'stepped',
   value = 0,
   onChange,
   steps = [],
+  // Optional 4-step detents: [{ value, label }]. Renders radial ticks and snaps drag / wheel to them.
+  detents,
   min: minProp,
   max: maxProp,
   step = 0.01,
   homeDetent: homeDetentProp = DEFAULT_HOME,
+  // Only an explicitly passed step snaps continuous drag; otherwise drag stays at full pixel resolution.
+  hasExplicitStep = false,
   unit = '',
   taper = 'linear',
   label,
@@ -60,10 +69,49 @@ export function L2RotaryKnob({
 }) {
   const [dragAngle, setDragAngle] = useState(null);
   const dragRef = useRef(null);
-  const stepped = mode === 'stepped';
+  const rootRef = useRef(null);
+  const latestRef = useRef(null);
+  // Non-passive native wheel (React onWheel is passive, so preventDefault would be ignored).
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      const cur = latestRef.current;
+      if (!cur || !cur.onChange) return;
+      e.preventDefault();
+      if (cur.detentValues) {
+        // Wheel steps one detent per notch, snapping to the 4 positions (never a fractional value).
+        const vals = cur.detentValues;
+        const idx = vals.findIndex((v) => Number(v) === Number(cur.value));
+        const from = idx >= 0 ? idx : 0;
+        if (!e.deltaY) return;
+        // Scroll up (deltaY < 0) steps forward / clockwise (+1 detent); scroll down steps back (-1).
+        const dir = e.deltaY < 0 ? 1 : -1;
+        const nextIdx = Math.max(0, Math.min(vals.length - 1, from + dir));
+        if (vals[nextIdx] !== Number(cur.value)) cur.onChange(vals[nextIdx]);
+        return;
+      }
+      if (cur.stepped) return;
+      const lo = cur.min !== undefined ? cur.min : 0;
+      const hi = cur.max !== undefined ? cur.max : cur.switched ? 1 : 100;
+      const next = wheelSteppedValue({ value: cur.value, min: lo, max: hi, step: cur.step, deltaY: e.deltaY, shiftKey: e.shiftKey });
+      if (next !== Number(cur.value)) cur.onChange(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+  // Detents resolve to stepped steps at fixed sweep angles, so drag and click snap to the 4 positions.
+  const detentList = Array.isArray(detents) && detents.length > 0 ? detents : null;
+  const detentSteps = detentList
+    ? detentList.map((d, i) => ({ value: d.value, label: d.label, sublabel: d.sublabel, angle: DETENT_TICK_ANGLES[i] ?? 0 }))
+    : null;
+  const stepped = mode === 'stepped' || Boolean(detentSteps);
   const switched = mode === 'switched';
+  const detentValues = detentSteps ? detentSteps.map((d) => d.value) : null;
+  latestRef.current = { value, min: minProp, max: maxProp, step, onChange, stepped, switched, detentValues };
   const geom = SIZES[size] || SIZES.standard;
-  const isCompact = geom === SIZES.compact;
+  const isMicro = geom === SIZES.micro;
+  const isCompact = geom === SIZES.compact || isMicro;
   const KNOB = geom.knob;
   const W = geom.w;
   const H = geom.h;
@@ -81,15 +129,15 @@ export function L2RotaryKnob({
     const large = Math.abs(a1 - a0) > 180 ? 1 : 0;
     return `M ${p0.x} ${p0.y} A ${r} ${r} 0 ${large} 1 ${p1.x} ${p1.y}`;
   };
-  const READOUT_FONT_SIZE = isCompact ? 9.5 : 11;
+  const READOUT_FONT_SIZE = isMicro ? 8 : isCompact ? 9.5 : 11;
   const POINTER_WIDTH = isCompact ? 1.5 : 3;
-  const POINTER_HEIGHT = isCompact ? 6 : KNOB * 0.32;
+  const POINTER_HEIGHT = isMicro ? 5 : isCompact ? 6 : KNOB * 0.32;
   const PIP_DIAMETER = isCompact ? 3 : 4;
   
   const min = minProp !== undefined ? minProp : 0;
   const max = maxProp !== undefined ? maxProp : switched ? 1 : 100;
   const inDetent = switched && value === homeDetent.value;
-  const list = stepped ? resolveSteps(steps) : [];
+  const list = stepped ? (detentSteps || resolveSteps(steps)) : [];
   const hasSteps = list.length > 0;
 
   const exact = hasSteps ? list.find((s) => s.value === value) : null;
@@ -159,7 +207,8 @@ export function L2RotaryKnob({
       }
     } else {
       const nt = Math.max(0, Math.min(1, d.startT + (d.startY - e.clientY) / PX_FULL));
-      emit(Math.round(tToValue(nt) * 10) / 10);
+      const raw = tToValue(nt);
+      emit(hasExplicitStep && step > 0 ? Math.round((raw - min) / step) * step + min : raw);
     }
   };
 
@@ -194,9 +243,11 @@ export function L2RotaryKnob({
 
   return (
     <div
+      ref={rootRef}
       data-slot={dataSlot}
       data-value={String(value)}
       data-mode={mode}
+      data-detented={detentSteps ? String(detentSteps.length) : undefined}
       style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', userSelect: 'none' }}
     >
       {label ? (
@@ -311,9 +362,9 @@ export function L2RotaryKnob({
             borderRadius: '50%',
             cursor: 'ns-resize',
             touchAction: 'none',
-            background: 'conic-gradient(from 0deg, #161d2a, #3a4a70, #0d121d, #3a4a70, #161d2a, #3a4a70, #0d121d, #3a4a70, #161d2a)',
-            border: '2px solid #2c3a57',
-            boxShadow: '0 4px 10px rgba(0,0,0,0.7), inset 0 0 8px rgba(0,0,0,0.6)',
+            background: 'radial-gradient(circle closest-side, transparent calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 5px), transparent calc(100% - 5px)), radial-gradient(circle at 50% 42%, #1e2633 0%, #10151d 100%)',
+            border: '1px solid #2c3645',
+            boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.75), inset 0 0 0 1px rgba(0,0,0,0.5), 0 2px 6px rgba(0,0,0,0.6)',
             transform: `rotate(${angle}deg)`,
             transition: dragAngle === null && stepped ? 'transform 120ms ease-out' : 'none',
           }}
@@ -326,8 +377,8 @@ export function L2RotaryKnob({
               width: POINTER_WIDTH,
               height: POINTER_HEIGHT,
               borderRadius: 2,
-              background: '#00e5ff',
-              boxShadow: '0 0 6px #00e5ff',
+              background: '#22d3ee',
+              boxShadow: '0 0 4px rgba(34,211,238,0.8)',
             }}
           />
         </div>

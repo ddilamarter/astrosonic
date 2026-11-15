@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper } from '../../store/useAppStore.js';
 import { SliderRow } from '../Common/SliderRow.jsx';
+import { Tooltip } from '../Common/Tooltip.jsx';
 import {
   computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel,
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
@@ -44,7 +45,7 @@ const BAR_BADGE_STEPS = Object.freeze({ '1/4': Object.freeze({ 0: 'B1', 4: 'B2' 
 // Ghost-needle source per module: the two Left Bay drawer faders (data-param-key) read by the rAF loop.
 // Units: fader values are UI units; the dispatch below converts them to the evaluator's normalized base units.
 const GHOST_FADER_KEYS = Object.freeze({
-  pitch: ['depth', 'glide'],
+  pitch: ['glide', 'depth'], // evaluator order: needle1 = glide (ms), needle2 = depth
   overdrive: ['drive', 'tone'],
   pan: ['depth', 'offset'],
   density: ['depth', 'gate'],
@@ -53,25 +54,22 @@ const GHOST_FADER_KEYS = Object.freeze({
 
 // Pure per-module evaluator dispatch. Inputs are raw fader values, outputs are ghost needle norms.
 const GHOST_EVALUATORS = Object.freeze({
-  pitch: (depth, glideMs, sh, t, bpm, glideMode) => computePitchVocalGlide(depth / 100, glideMs, sh, t, bpm, glideMode),
+  pitch: (glideMs, depth, sh, t, bpm, glideMode) => computePitchVocalGlide(depth / 100, glideMs, sh, t, bpm, glideMode),
   overdrive: (drivePct, toneHz, sh, t, bpm) => computeOverdriveGritPulse(drivePct / 100, toneHz, sh, t, bpm),
   pan: (depthPct, offsetPct, sh, t, bpm) => computePanSpatialOrbit(offsetPct / 100, depthPct / 100, sh, t, bpm),
   density: (depthPct, gatePct, sh, t, bpm) => computeDensityRatchetPulse(depthPct / 100, gatePct / 100, sh, t, bpm),
   delay: (feedbackPct, mixPct, sh, t, bpm) => computeDelayDubThrow(mixPct / 100, feedbackPct / 100, sh, t, bpm),
 });
 
-// Pins one ghost needle over an anchor element's X extent (px relative to the left bay). Pure DOM geometry.
-// marker=true draws a static dot centred on the anchor (shaper armed while stopped); otherwise a full bar glow.
-function pinNeedle(el, bay, anchor, norm, marker) {
+// Pins one ghost needle as a full-height bar glow over an anchor element's X extent (px relative to the left bay).
+function pinNeedle(el, bay, anchor, norm) {
   if (!el || !bay || !anchor) return;
   const b = bay.getBoundingClientRect();
   const a = anchor.getBoundingClientRect();
   el.style.left = `${(a.left - b.left + clamp01(norm) * a.width).toFixed(2)}px`;
-  el.style.top = marker
-    ? `${(a.top - b.top + a.height / 2 - 3).toFixed(2)}px`
-    : `${(a.top - b.top - 4).toFixed(2)}px`;
-  el.style.height = marker ? '6px' : `${(a.height + 8).toFixed(2)}px`;
-  el.style.width = marker ? '6px' : '2px';
+  el.style.top = `${(a.top - b.top - 4).toFixed(2)}px`;
+  el.style.height = `${(a.height + 8).toFixed(2)}px`;
+  el.style.width = '2px';
 }
 
 export function VolcaShaperSplit({ moduleName, children }) {
@@ -86,6 +84,10 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const { enabled, preset, steps, contour, rate, depth, stepDiv } = shaper;
   const rateValue = Math.round(rate * 100);
   const depthValue = Math.round(depth * 100);
+  // Ghost needles animate only while transport plays, the shaper is armed, RAW is off and depth is non-zero.
+  const isPlaying = useAppStore((s) => s.isPlaying);
+  const rackBypassed = useAppStore((s) => s.rackBypassed);
+  const ghostActive = Boolean(isPlaying && enabled && !rackBypassed && Number(depth) !== 0);
 
   const leftRef = useRef(null);
   const needleRefs = useRef([]);
@@ -103,27 +105,31 @@ export function VolcaShaperSplit({ moduleName, children }) {
     },
   };
 
-  // rAF render loop: runs only while enabled. Reads store state via getState() and never calls setters.
+  // rAF render loop: runs only while ghostActive. Reads store state via getState() and never calls setters.
+  // Inactive (stopped, RAW, shaper off or depth 0): ghost needles are hidden and step pads are parked.
   useEffect(() => {
-    if (!enabled) return undefined;
     let raf = 0;
-    const parkStopped = () => {
+    const parkSteps = () => {
       stepRefs.current.forEach((el) => {
         if (!el) return;
         el.dataset.active = 'false';
         el.style.transform = 'scale(1)';
         el.style.boxShadow = 'none';
       });
-      if (isVocalWah) return; // VOCAL WAH needles stay pinned to their anchors (static marker when stopped)
+    };
+    const hideNeedles = () => {
       needleRefs.current.forEach((el) => {
-        if (!el) return;
-        el.style.left = '0%';
-        el.style.opacity = '0';
+        if (el) el.style.opacity = '0';
       });
     };
+    if (!ghostActive) {
+      parkSteps();
+      hideNeedles();
+      return undefined;
+    }
     // VOCAL WAH ghost needles: needle 0 rides the Sweep Corridor at needleNorm, needle 1 rides the Resonance (Q)
-    // slider at effectiveQNorm. live=false renders the stopped static marker at the phase-0 position.
-    const renderVocalWah = (cfg, timeSec, bpm, live) => {
+    // slider at effectiveQNorm.
+    const renderVocalWah = (cfg, timeSec, bpm) => {
       const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
       const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm, { pipSnap: Boolean(cfg.filterBase.pipSnap) });
       const effectiveQNorm = clamp01((wah.effectiveQ - Q_SLIDER_MIN) / Q_SLIDER_SPAN);
@@ -132,14 +138,14 @@ export function VolcaShaperSplit({ moduleName, children }) {
       const qSlider = bay ? bay.querySelector('[data-param-key="resonance"] input[type="range"]') : null;
       const glow = wah.active ? 0.35 + 0.6 * Math.min(1, wah.harmonicDrive + wah.formantGainDb / 14) : 0.55;
       const [cutoffEl, qEl] = needleRefs.current;
-      pinNeedle(cutoffEl, bay, corridor, wah.needleNorm, !live);
-      pinNeedle(qEl, bay, qSlider, effectiveQNorm, !live);
+      pinNeedle(cutoffEl, bay, corridor, wah.needleNorm);
+      pinNeedle(qEl, bay, qSlider, effectiveQNorm);
       if (cutoffEl) cutoffEl.style.opacity = String(glow);
       if (qEl) qEl.style.opacity = String(glow);
     };
     // Generic 2-fader ghost renderer for pitch / overdrive / pan / density / delay. Reads the Left Bay faders by
     // data-param-key, evaluates the pure module evaluator and pins needle1 / needle2 to each fader's track.
-    const renderFaderGhosts = (cfg, timeSec, bpm, live) => {
+    const renderFaderGhosts = (cfg, timeSec, bpm) => {
       const keys = GHOST_FADER_KEYS[moduleName];
       const evaluate = GHOST_EVALUATORS[moduleName];
       if (!keys || !evaluate) return;
@@ -156,9 +162,9 @@ export function VolcaShaperSplit({ moduleName, children }) {
       const [elA, elB] = needleRefs.current;
       const trackA = bay.querySelector(`[data-param-key="${keys[0]}"] input[type="range"]`);
       const trackB = bay.querySelector(`[data-param-key="${keys[1]}"] input[type="range"]`);
-      pinNeedle(elA, bay, trackA, needle1Norm, !live);
-      pinNeedle(elB, bay, trackB, needle2Norm, !live);
-      const glow = live ? 0.4 + 0.5 * Math.min(1, Math.abs(needle1Norm - 0.5) + Math.abs(needle2Norm - 0.5)) : 0.55;
+      pinNeedle(elA, bay, trackA, needle1Norm);
+      pinNeedle(elB, bay, trackB, needle2Norm);
+      const glow = 0.4 + 0.5 * Math.min(1, Math.abs(needle1Norm - 0.5) + Math.abs(needle2Norm - 0.5));
       if (elA) elA.style.opacity = String(glow);
       if (elB) elB.style.opacity = String(glow);
     };
@@ -169,10 +175,9 @@ export function VolcaShaperSplit({ moduleName, children }) {
         ? engine.getShaperClockSec()
         : { isPlaying: false, timeSec: 0 };
       if (!clock.isPlaying) {
-        parkStopped();
-        const bpmIdle = Math.max(40, Number(useAppStore.getState().bpm) || 120);
-        if (isVocalWah) renderVocalWah(cfg, 0, bpmIdle, false);
-        else renderFaderGhosts(cfg, 0, bpmIdle, false);
+        // Transport stopped: keep polling for the next play edge, but hide ghosts and park step pads.
+        parkSteps();
+        hideNeedles();
         raf = requestAnimationFrame(tick);
         return;
       }
@@ -188,20 +193,17 @@ export function VolcaShaperSplit({ moduleName, children }) {
         el.style.transform = on ? 'scale(1.1)' : 'scale(1)';
         el.style.boxShadow = on ? '0 0 10px var(--accent)' : 'none';
       });
-      if (isVocalWah) {
-        renderVocalWah(cfg, timeSec, bpm, true);
-        raf = requestAnimationFrame(tick);
-        return;
-      }
-      renderFaderGhosts(cfg, timeSec, bpm, true);
+      if (isVocalWah) renderVocalWah(cfg, timeSec, bpm);
+      else renderFaderGhosts(cfg, timeSec, bpm);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      parkStopped();
+      parkSteps();
+      hideNeedles();
     };
-  }, [enabled, moduleName, isVocalWah]);
+  }, [ghostActive, moduleName, isVocalWah]);
 
   return (
     <div className="grid grid-cols-[1fr_1.15fr] gap-4 h-full" data-slot="c2-shaper-split" data-module={moduleName}>
@@ -224,7 +226,10 @@ export function VolcaShaperSplit({ moduleName, children }) {
         style={{ borderLeft: '1px solid var(--border)', paddingLeft: 12 }}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="whitespace-nowrap truncate text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300">SOUND SHAPER // {macro.macroName}</span>
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="whitespace-nowrap truncate text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300">SOUND SHAPER // {macro.macroName}</span>
+            <Tooltip tip="Solid handle = your static anchor value. Glowing ghost needle = live modulated value driven by Sound Shaper. Positive TALK DEPTH pushes above the anchor (or tightens gate length on Rhythm); negative TALK DEPTH sweeps below it. PLUCK/SWELL jump and decay back to the handle, while WAVE oscillates symmetrically." />
+          </div>
           <button
             type="button"
             data-slot="c2-shaper-toggle"

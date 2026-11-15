@@ -66,13 +66,12 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
       >
         <div className="flex items-center gap-4 min-w-0">
           <h2 className="text-base font-semibold" style={{ color: 'var(--text-main)' }}>
-            🔭 Telemetry &amp; Observatory
+            Telemetry &amp; Observatory
           </h2>
         </div>
         <button
           type="button"
-          className="text-sm px-2 py-1 rounded"
-          style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
+          className="btn-hw btn-hw-sm"
           onClick={() => { ScratchpadSynth.stopPreview(); onClose(); }}
         >
           ✕ Close
@@ -87,7 +86,7 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
                 type="text"
                 className="search-bar flex-1 min-w-0"
                 style={{ paddingRight: '2rem' }}
-                placeholder="🔍 Search datasets..."
+                placeholder="Search datasets..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -143,8 +142,7 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
                               <button
                                 type="button"
                                 data-slot="observatory-load-track-btn"
-                                className="px-2 py-1 rounded font-bold"
-                                style={{ border: '1px solid var(--accent)', color: 'var(--accent)', background: 'var(--accent-soft)' }}
+                                className="btn-hw btn-hw-sm is-active"
                                 onClick={() => {
                                   if (!activeTrack) return;
                                   setTrackDataType(activeTrack.id, item.id);
@@ -157,11 +155,10 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
                               <button
                                 type="button"
                                 data-slot="observatory-test-sanitizer-btn"
-                                className="px-2 py-1 rounded font-bold"
-                                style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
+                                className="btn-hw btn-hw-sm"
                                 onClick={() => testInSanitizer(item.id)}
                               >
-                                [ 🧪 Test in Sanitizer ]
+                                [ Test in Sanitizer ]
                               </button>
                             </div>
                           </div>
@@ -193,14 +190,13 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
                                   type="button"
                                   aria-label={`Delete ${item.title}`}
                                   title="Delete custom dataset"
-                                  className="text-xs font-mono px-1 rounded"
-                                  style={{ border: '1px solid var(--border)', color: 'var(--text-main)' }}
+                                  className="btn-hw btn-hw-icon btn-hw-danger"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     removeCustomDataset(item.id);
                                   }}
                                 >
-                                  [ ✕ ]
+                                  ✕
                                 </button>
                               </div>
                             )}

@@ -771,7 +771,7 @@ class ParityAudioContext {
     return { numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (ch) => data[ch], copyToChannel() {} };
   }
   createGain() { return { gain: { value: 1, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
-  createBiquadFilter() { return { type: 'lowpass', frequency: { value: 1000, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, Q: { value: 0.7, setValueAtTime() {}, setTargetAtTime() {} }, gain: { value: 0, setValueAtTime() {} }, connect() {}, disconnect() {} }; }
+  createBiquadFilter() { return { type: 'lowpass', frequency: { value: 1000, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, Q: { value: 0.7, setValueAtTime() {}, setTargetAtTime() {} }, gain: { value: 0, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
   createConvolver() { return { buffer: null, normalize: false, connect() {}, disconnect() {} }; }
   createDelay() { return { delayTime: { value: 0, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
   createDynamicsCompressor() { return { threshold: { value: -24, setValueAtTime() {} }, knee: { value: 30, setValueAtTime() {} }, ratio: { value: 12, setValueAtTime() {} }, attack: { value: 0.003, setValueAtTime() {} }, release: { value: 0.25, setValueAtTime() {} }, connect() {}, disconnect() {} }; }

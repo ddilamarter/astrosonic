@@ -5,7 +5,7 @@ import { filterPipCount } from '../../../dsp/soundShaperEngine.js';
 
 const CORRIDOR_MIN_HZ = 65;
 const CORRIDOR_MAX_HZ = 5000;
-const CORRIDOR_LOW_CEIL_HZ = 4900;
+const CORRIDOR_LOW_CEIL_HZ = 4800;
 const CORRIDOR_MIN_SPAN_HZ = 40;
 
 const hzToPos = (hz) => Math.log(hz / CORRIDOR_MIN_HZ) / Math.log(CORRIDOR_MAX_HZ / CORRIDOR_MIN_HZ);
@@ -75,8 +75,8 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
   }, []);
   return (
     <div data-slot="c2-sweep-corridor" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex items-center gap-1.5">
           <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300 whitespace-nowrap">
             CORRIDOR (65–5k)
           </span>
@@ -86,15 +86,12 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
             aria-pressed={pipSnap}
             onClick={onPipSnapToggle}
             title="Magnetic snap to beat-synced corridor pips"
-            className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap transition-colors"
-            style={pipSnap
-              ? { color: '#67e8f9', borderColor: 'rgba(103, 232, 249, 0.7)', background: 'rgba(103, 232, 249, 0.15)', boxShadow: '0 0 8px rgba(103, 232, 249, 0.6)' }
-              : { color: 'var(--text-muted, #94a3b8)', borderColor: 'var(--border)', background: 'transparent' }}
+            className={`btn-hw btn-hw-sm whitespace-nowrap shrink-0${pipSnap ? ' is-active' : ''}`}
           >
             [ STEP FREQ ]
           </button>
         </div>
-        <span className="text-[10px] font-mono font-bold text-slate-300 whitespace-nowrap">
+        <span className="text-[10px] font-mono font-bold text-slate-300 whitespace-nowrap shrink-0">
           LOW: {fmtHz(lowHz)} · HIGH: {fmtHz(highHz)}
         </span>
       </div>

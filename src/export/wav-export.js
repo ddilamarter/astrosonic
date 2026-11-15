@@ -1,11 +1,15 @@
-import { applyMasterCeiling, DEFAULT_LIMITER_MODE } from '../dsp/master-limiter.js';
+import { DEFAULT_LIMITER_MODE } from '../dsp/master-limiter.js';
+import { processMasterBusOffline } from '../dsp/masterBusOffline.js';
+import { mapConsoleToMasterParams } from '../dsp/MasterBusEngine.js';
 
 /**
  * WYSIWYG master bus summing. Sums the already-rendered PCM of every audible track (solo-aware,
- * mute-aware) with fader gain + balance pan, applies master gain and a hard ceiling clamp.
+ * mute-aware) with fader gain + balance pan, runs the summed stereo through the SAME Master Bus
+ * chain as live (EQ -> COMP -> Spatial -> Limiter via processMasterBusOffline), then applies master gain.
+ * `busParams` is the Master Bus Console state (store `masterBus`); `rackBypassed` skips the bus (RAW).
  * `entries`: [{ left, right, gain, pan }] where pan is -1..1. Returns { left, right }.
  */
-export function mixMasterBus(entries, size, masterGain = 1, limiterMode = DEFAULT_LIMITER_MODE) {
+export function mixMasterBus(entries, size, masterGain = 1, limiterMode = DEFAULT_LIMITER_MODE, busParams = null, rackBypassed = false) {
     const left = new Float32Array(size);
     const right = new Float32Array(size);
     for (const { left: l, right: r, gain, pan } of entries) {
@@ -22,11 +26,15 @@ export function mixMasterBus(entries, size, masterGain = 1, limiterMode = DEFAUL
             right[i] += sr[i] * gR;
         }
     }
+    const mapped = mapConsoleToMasterParams({ ...(busParams || {}), limiterMode: busParams?.limiterMode ?? limiterMode });
+    const bus = processMasterBusOffline(left, right, mapped, { rackBypassed });
+    const outL = bus.left;
+    const outR = bus.right;
     for (let i = 0; i < size; i++) {
-        left[i] = Math.max(-1.0, Math.min(1.0, applyMasterCeiling(left[i] * masterGain, limiterMode)));
-        right[i] = Math.max(-1.0, Math.min(1.0, applyMasterCeiling(right[i] * masterGain, limiterMode)));
+        outL[i] = Math.max(-1.0, Math.min(1.0, outL[i] * masterGain));
+        outR[i] = Math.max(-1.0, Math.min(1.0, outR[i] * masterGain));
     }
-    return { left, right };
+    return { left: outL, right: outR };
 }
 
 export function generateStandaloneWavBlob(audioDataL, audioDataR, audioDataSize) {

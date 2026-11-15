@@ -49,7 +49,8 @@ export function serializeSessionBundle(storeState, customDatasets = [], customIr
     masterBus: {
       spatial: clone(s.spatial),
       masterLimiterMode: s.masterLimiterMode,
-      eq: clone(s.eq)
+      eq: clone(s.eq),
+      console: clone(s.masterBus)
     },
     tracks: clone(s.tracks),
     selectedTrackId: s.selectedTrackId,
