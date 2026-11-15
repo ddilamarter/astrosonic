@@ -88,6 +88,9 @@ export const ZONE_OBSERVATORY_SLOTS = Object.freeze({
 // Zone C1 track-level clone control (rendered once per track strip).
 export const ZONE_C1_CLONE_SLOT = 'c1-track-clone-btn';
 
+// Zone C1 track-level TILT fader (Option A): center-detented, -100..+100 %.
+export const ZONE_C1_TILT_SLOT = 'c1-tilt-fader';
+
 // Canonical Module 10 (Delay) feedback ceiling (gain) and its percent-scale equivalent.
 export const DELAY_FEEDBACK_MAX = 0.88;
 export const DELAY_FEEDBACK_MAX_PCT = 88;
@@ -105,33 +108,65 @@ export const ZONE_C1 = Object.freeze({
     'c1-mute-btn',
     'c1-solo-btn',
     'c1-vol-fader',
-    'c1-pan-fader'
+    'c1-pan-fader',
+    'c1-tilt-fader'
   ])
 });
 
-// Zone C2: Center column. One module strip per MODULE_REGISTRY key, each with a power toggle.
+// Zone C2 creative-module strips (Phase 2B declutter): 03 VELOCITY and 07 EQ are retired from the
+// faceplate. The DSP / CV-destination registry (MODULE_KEYS, MODULE_BOM) is intentionally unchanged.
+export const C2_STRIP_MODULE_KEYS = Object.freeze([
+  'sculpt',
+  'pitch',
+  'reverb',
+  'filter',
+  'overdrive',
+  'pan',
+  'density',
+  'delay'
+]);
+
+// Zone C2: Center column. One module strip per creative module (8), each with a power toggle.
 export const ZONE_C2 = Object.freeze({
   topLevel: Object.freeze(['c2-visualizer', 'c2-master-bypass', 'c2-mod-lab-launcher']),
   visualizerSourceToggle: 'c2-vis-source',
   visualizerSourceOptions: Object.freeze(['track', 'master']),
   moduleStrip: 'c2-module-strip',
   modulePower: 'c2-module-power',
-  modules: MODULE_KEYS
+  modules: C2_STRIP_MODULE_KEYS
 });
 
-// Zone C3: Master bus (includes the Event Horizon Ceiling selector).
+// Zone C3: Master Bus Console (Chassis-Core archetype). Every control carries a stable data-slot.
+// `slots` are always mounted. `tabGatedSlots` mount only on their processor tab (COMP default / EQ).
 export const ZONE_C3 = Object.freeze({
   slots: Object.freeze([
     'c3-master-rack',
+    'c3-master-meter',
+    'c3-comp-eq-bay',
+    'c3-comp-view',
+    'c3-master-spatial',
+    'c3-master-limiter',
     'c3-stereo-width',
     'c3-mono-maker',
     'c3-limiter-mode',
+    'c3-export-dock',
     'c3-export-wav',
     'c3-export-midi',
     'c3-bundle-manifest',
-    'c3-auto-manifest-toggle',
-    'c3-provenance-lab-btn'
-  ])
+    'c3-auto-manifest-toggle'
+  ]),
+  tabGatedSlots: Object.freeze(['c3-eq-view', 'c3-eq-curve']),
+  // Master COMP 2 x 3 grid: ATTACK | RELEASE | FILTER (top) / THRESHOLD | MAKEUP | RATIO (bottom).
+  compKnobSlots: Object.freeze([
+    'master-comp-attack',
+    'master-comp-release',
+    'master-comp-filter',
+    'master-comp-thresh',
+    'master-comp-makeup',
+    'master-comp-ratio',
+  ]),
+  // Power jewels on the SPATIAL and LIMITER headers (decoupled, stopPropagation).
+  powerJewelSlots: Object.freeze(['master-spatial-enabled', 'master-limiter-enabled']),
 });
 
 // Canonical drawer/faceplate bill of materials: every drawer control (key, label, unit) per insert module.

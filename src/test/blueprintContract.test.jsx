@@ -321,11 +321,15 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     return bySlot(strip, 'c2-readout-label').map((n) => n.textContent);
   };
 
+  // Phase 2B declutter: only the 8 rendered creative strips carry a faceplate (03 VELOCITY / 07 EQ retired).
+  const RENDERED_FACEPLATE = Object.entries(C2_FACEPLATE_SCHEMA).filter(([k]) => ZONE_C2.modules.includes(k));
+
   it('schema covers exactly the canonical modules', () => {
     expect(Object.keys(C2_FACEPLATE_SCHEMA)).toEqual([...MODULE_KEYS]);
+    expect(Object.keys(RENDERED_FACEPLATE).length).toBe(ZONE_C2.modules.length);
   });
 
-  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
     '%s renders its canonical Tier 2 labels in order',
     (key, labels) => {
       const { container } = render(<MappingDeck />);
@@ -333,7 +337,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     }
   );
 
-  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
     '%s Tier 2 labels are uppercase, trimmed and non-empty',
     (key, labels) => {
       const { container } = render(<MappingDeck />);
@@ -345,7 +349,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     }
   );
 
-  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
     '%s renders every MODULE_BOM parameter name with zero missing',
     (key, labels) => {
       const { container } = render(<MappingDeck />);
@@ -355,7 +359,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     }
   );
 
-  it.each(Object.entries(C2_FACEPLATE_SCHEMA).map(([k, v]) => [k, v]))(
+  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
     '%s Tier 2 labels bind var(--text-muted), stay visible, and readout opacity >= 0.75 when disabled',
     (key) => {
       const { container } = render(<MappingDeck />);
@@ -393,7 +397,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
       });
     });
 
-    it.each(Object.entries(MODULE_BOM).map(([id, params]) => [id, params]))(
+    it.each(Object.entries(MODULE_BOM).filter(([id]) => ZONE_C2.modules.includes(id)).map(([id, params]) => [id, params]))(
       '%s drawer parameter keys exactly equal Tier 2 faceplate keys (and the BOM)',
       (id, params) => {
         const { container } = renderWithFloatingWindow(id);
@@ -460,6 +464,14 @@ describe('Blueprint contract: Zone C3 Master Bus', () => {
     expect(bySlot(container, slot).length).toBe(1);
   });
 
+  it.each(ZONE_C3.tabGatedSlots.map((s) => [s]))('renders tab-gated %s on the EQ tab', (slot) => {
+    const { container } = render(<MasterRack />);
+    const eqTab = container.querySelector('[role="tab"][data-tab="eq"]');
+    expect(eqTab).not.toBeNull();
+    act(() => { eqTab.click(); });
+    expect(bySlot(container, slot).length).toBe(1);
+  });
+
   it('bundle manifest toggle updates the store', () => {
     useAppStore.getState().setBundleManifest(false);
     const { container } = render(<MasterRack />);
@@ -490,8 +502,6 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
 
   it.each([
     ['Telemetry & Observatory', () => render(<DatasetLibrary />)],
-    ['Master Spatial Field', () => render(<MasterRack />)],
-    ['Event Horizon Ceiling', () => render(<MasterRack />)],
     ['Export & Render', () => render(<MasterRack />)]
   ])('renders the "%s" header as the shared uppercase SectionHeader primitive', (label, renderFn) => {
     const { container } = renderFn();
@@ -514,10 +524,10 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
     const headers = [
       ...[...c1.querySelectorAll('h2, h3')].filter((h) => /telemetry & observatory/i.test(h.textContent)),
       ...[...c3.querySelectorAll('h2, h3')].filter((h) =>
-        /master spatial field|event horizon ceiling|export & render/i.test(h.textContent)
+        /export & render/i.test(h.textContent)
       )
     ];
-    expect(headers.length).toBeGreaterThanOrEqual(4);
+    expect(headers.length).toBeGreaterThanOrEqual(2);
     const signature = 'text-xs font-bold tracking-widest uppercase';
     headers.forEach((h) => {
       signature.split(' ').forEach((cls) => expect(h.className).toContain(cls));
@@ -770,12 +780,12 @@ describe('DSP provenance telemetry (Item 6)', () => {
   it.each([
     ['vela-pulsar', 'Vela Pulsar'],
     ['kepler-186f', 'Kepler-186f']
-  ])('all 10 module tooltips render the active target name for %s', (id, name) => {
+  ])('all 8 rendered module tooltips render the active target name for %s', (id, name) => {
     const { tracks, selectedTrackId } = useAppStore.getState();
     const active = tracks.find((t) => t.id === selectedTrackId) || tracks[0];
     useAppStore.getState().setTrackDataType(active.id, id);
     const { container, unmount } = render(<MappingDeck />);
-    MODULE_KEYS.forEach((key) => {
+    ZONE_C2.modules.forEach((key) => {
       const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
       const hint = strip.querySelector('.tooltip-hint');
       expect(hint, `tooltip for ${key}`).not.toBeNull();

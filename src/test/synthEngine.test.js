@@ -41,11 +41,28 @@ class MockOfflineAudioContext {
   }
 
   createGain() {
-    return { gain: { value: 1, setTargetAtTime: () => {}, cancelScheduledValues: () => {} }, connect: () => {}, disconnect: () => {} };
+    return {
+      gain: {
+        value: 1,
+        setValueAtTime: () => {},
+        setTargetAtTime: () => {},
+        linearRampToValueAtTime: () => {},
+        cancelScheduledValues: () => {}
+      },
+      connect: () => {},
+      disconnect: () => {}
+    };
   }
 
   createBiquadFilter() {
-    return { type: 'lowpass', frequency: { value: 1000 }, Q: { value: 0.7 }, gain: { value: 0 }, connect: () => {}, disconnect: () => {} };
+    const param = (value) => ({
+      value,
+      setValueAtTime: () => {},
+      setTargetAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      cancelScheduledValues: () => {}
+    });
+    return { type: 'lowpass', frequency: param(1000), Q: param(0.7), gain: param(0), connect: () => {}, disconnect: () => {} };
   }
 
   createConvolver() {
@@ -61,7 +78,23 @@ class MockOfflineAudioContext {
   }
 
   createDynamicsCompressor() {
-    return { threshold: { value: -24 }, knee: { value: 30 }, ratio: { value: 12 }, attack: { value: 0.003 }, release: { value: 0.25 }, connect: () => {}, disconnect: () => {} };
+    const param = (value) => ({
+      value,
+      setValueAtTime: () => {},
+      setTargetAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      cancelScheduledValues: () => {}
+    });
+    return {
+      threshold: param(-24),
+      knee: param(30),
+      ratio: param(12),
+      attack: param(0.003),
+      release: param(0.25),
+      reduction: 0,
+      connect: () => {},
+      disconnect: () => {}
+    };
   }
 
   createAnalyser() {

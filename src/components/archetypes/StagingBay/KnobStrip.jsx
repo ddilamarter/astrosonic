@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { PLAY_LENGTHS } from './sanitizerDsp.js';
-import { Tip, btn, btnActive } from './benchUi.jsx';
+import { Tip, btnClass } from './benchUi.jsx';
 import { LatchingButton } from '../../Primitives/LatchingButton.jsx';
 import { L2RotaryKnob } from '../../Primitives/L2RotaryKnob.jsx';
 import { L2Fader } from '../../Primitives/L2Fader.jsx';
@@ -104,11 +104,11 @@ export function TransportBar({ playing, volume, listen, onPlay, onStop, onVolume
       </div>
       <div data-slot="listen-switch" style={{ display: 'flex', alignItems: 'center', gap: 4, ...mono, fontSize: 11 }}>
         DSP MONITOR
-        <button type="button" data-slot="listen-prepared" aria-pressed={listen === 'prepared'} style={listen === 'prepared' ? btnActive : btn} onClick={() => onListen('prepared')}>
+        <button type="button" data-slot="listen-prepared" aria-pressed={listen === 'prepared'} className={btnClass(listen === 'prepared')} onClick={() => onListen('prepared')}>
           PREPARED
         </button>
         <span>vs</span>
-        <button type="button" data-slot="listen-original" aria-pressed={listen === 'original'} style={listen === 'original' ? btnActive : btn} onClick={() => onListen('original')}>
+        <button type="button" data-slot="listen-original" aria-pressed={listen === 'original'} className={btnClass(listen === 'original')} onClick={() => onListen('original')}>
           RAW
         </button>
       </div>

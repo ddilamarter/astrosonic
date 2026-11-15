@@ -5,11 +5,9 @@ import { useAppStore } from '../../store/useAppStore.js';
 const C2_WINDOW_MODULES = Object.freeze({
   MOD_SCULPT: 'sculpt',
   MOD_PITCH: 'pitch',
-  MOD_VELOCITY: 'velocity',
   REVERB: 'reverb',
   MOD_FILTER: 'filter',
   MOD_OVERDRIVE: 'overdrive',
-  MOD_EQ: 'eq',
   MOD_PAN: 'pan',
   MOD_DENSITY: 'density',
   MOD_DELAY: 'delay',
@@ -18,10 +16,8 @@ const C2_WINDOW_MODULES = Object.freeze({
 // Mirrors the faceplate defaults in MappingDeck / CosmicReverbCard for modules without a stored enabled flag.
 const MODULE_DEFAULT_ENABLED = Object.freeze({
   pitch: true,
-  velocity: true,
   filter: true,
   overdrive: false,
-  eq: false,
   pan: true,
   density: true,
   delay: false,

@@ -4,19 +4,8 @@ export const CYAN = 'var(--accent, #22d3ee)';
 export const AMBER = '#f59e0b';
 export const RED = '#ef4444';
 
-export const btn = {
-  background: 'transparent',
-  borderWidth: 1,
-  borderStyle: 'solid',
-  borderColor: 'var(--border, #374151)',
-  color: 'var(--text-main, #e5e7eb)',
-  padding: '2px 8px',
-  fontSize: 11,
-  fontFamily: 'monospace',
-  cursor: 'pointer',
-  borderRadius: 3
-};
-export const btnActive = { ...btn, borderColor: CYAN, color: CYAN };
+export const btnClass = (active = false, extra = '') =>
+  `btn-hw btn-hw-sm${active ? ' is-active' : ''}${extra ? ` ${extra}` : ''}`;
 export const inputStyle = {
   background: '#05080f',
   color: 'inherit',
@@ -104,7 +93,7 @@ export function Tip({ text, slot = 'tip' }) {
 
 export function Toggle({ on, onChange, label, slot }) {
   return (
-    <button type="button" data-slot={slot} aria-pressed={on} onClick={() => onChange(!on)} style={on ? btnActive : btn}>
+    <button type="button" data-slot={slot} aria-pressed={on} className={btnClass(on)} onClick={() => onChange(!on)}>
       {on ? '● ' : '○ '}
       {label}
     </button>

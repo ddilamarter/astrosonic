@@ -2,7 +2,7 @@ import React from 'react';
 import { useAppStore, TRACK_PALETTE } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
-import { MODULE_REGISTRY, EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
+import { MODULE_REGISTRY, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
 import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
 import { DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 
@@ -139,7 +139,6 @@ export function MappingDeck() {
   const amalgamationEnabled = useAppStore((s) => s.amalgamationEnabled);
   const toggleAmalgamationEnabled = useAppStore((s) => s.toggleAmalgamationEnabled);
   const isLabOpen = useAppStore((s) => Boolean(s.floatingLabs?.MODULATION?.open));
-  const eqIsOpen = useAppStore((s) => Boolean(s.floatingLabs?.MOD_EQ?.open));
 
   const drawersOpen = useAppStore((s) => s.drawersOpen);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
@@ -160,12 +159,10 @@ export function MappingDeck() {
   // Per-track module bindings. createTrack() only seeds a few keys per module, so stored values are
   // merged over safe fallbacks to keep every control fully controlled (no undefined -> NaN).
   const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(activeTrack?.mappingModules?.pitch || {}) };
-  const velState = { enabled: true, sensitivity: 80, mode: 'expander', depth: 100, floor: 0, curve: 0, smooth: 0, ...(activeTrack?.mappingModules?.velocity || {}) };
   const filterState = { enabled: true, cutoff: 2500, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
   const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 15, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
   const driveMode = resolveOverdriveMode(driveState.mode);
   const driveBadge = OVERDRIVE_DISPLAY[driveMode.id]?.badge || driveMode.badge;
-  const eqState = { enabled: false, low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api', ...(activeTrack?.mappingModules?.eq || {}) };
   const panState = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
   const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(activeTrack?.mappingModules?.density || {}) };
   const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 0, ...(activeTrack?.mappingModules?.delay || {}) };
@@ -341,25 +338,6 @@ export function MappingDeck() {
             activeColor={activeColor}
           />
 
-          {/* VELOCITY STRIP (Module 02) */}
-          <ModuleStrip
-            id="velocity"
-            labKey="MOD_VELOCITY"
-            title={MODULE_REGISTRY.velocity.title}
-            ariaLabel="Toggle Velocity"
-            {...narrativeFor('velocity')}
-            enabled={velState.enabled}
-            onToggle={() => updateTrackModule(activeTrack?.id, 'velocity', 'enabled', !velState.enabled)}
-            badge={String(velState.mode).toUpperCase()}
-            readouts={[
-              ['FLOOR', `${velState.floor}%`, 'floor'],
-              ['DEPTH', `${velState.depth}%`, 'depth'],
-              ['DRIVE', `${velState.curve}%`, 'curve'],
-              ['SMOOTH', `${velState.smooth}ms`, 'smooth']
-            ]}
-            activeColor={activeColor}
-          />
-
           {/* REVERB STRIP (Module 03 - POST-FX aux, physically relocated above the fold) */}
           <CosmicReverbCard
             key="reverb"
@@ -402,128 +380,6 @@ export function MappingDeck() {
             ]}
             activeColor={activeColor}
           />
-
-          {/* 5-BAND GRAPHIC EQ SLIM STRIP (Module 05) */}
-          <div
-            data-topology={eqState.topology || 'api'}
-            data-popover-root="eq"
-            data-slot="c2-module-strip"
-            data-module-id="eq"
-            className="eq-module-wrapper"
-            style={{ position: 'relative', flexShrink: 0, alignSelf: 'start' }}
-          >
-            <div
-              className="tactile-chassis eq-strip cursor-pointer"
-              role="button"
-              tabIndex={0}
-              aria-expanded={eqIsOpen}
-              onClick={() => toggleFloatingLab('MOD_EQ')}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggleFloatingLab('MOD_EQ');
-                }
-              }}
-              style={{
-                height: '46px',
-                minHeight: '46px',
-                maxHeight: '46px',
-                boxSizing: 'border-box',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: '3px 10px',
-                borderRadius: '6px',
-                borderColor: `${activeColor}35`,
-                borderLeftWidth: '3px',
-                borderLeftColor: activeColor,
-                cursor: 'pointer',
-                overflow: 'hidden'
-              }}
-            >
-              {/* TIER 1: header row */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <div
-                className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
-                }}
-              >
-              <div
-                className={`jewel-led ${eqState.enabled ? 'on' : 'off'}`}
-                data-slot="c2-module-power"
-                role="switch"
-                aria-checked={eqState.enabled}
-                aria-label="Toggle 5-Band Graphic EQ"
-                tabIndex={0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    updateTrackModule(activeTrack?.id, 'eq', 'enabled', !eqState.enabled);
-                  }
-                }}
-              />
-              </div>
-              <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{MODULE_REGISTRY.eq.title}</span>
-              <Tooltip
-                {...narrativeFor('eq')}
-              />
-              <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: eqState.enabled ? activeColor : 'var(--text-muted)' }}>
-                {EQ_TOPOLOGY_LABELS[eqState.topology]?.badge || String(eqState.topology).toUpperCase()}
-              </span>
-              <button
-                type="button"
-                className="cyber-badge font-mono font-bold px-2 py-0.5"
-                aria-expanded={eqIsOpen}
-                style={{ cursor: 'pointer', fontSize: '0.7rem', color: 'var(--text-main)' }}
-              >
-                {eqIsOpen ? 'CLOSE ▲' : 'EDIT ▼'}
-              </button>
-              </div>
-
-              {/* TIER 2: real-time band readouts */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '6px',
-                  overflow: 'visible',
-                  opacity: eqState.enabled ? 1 : 0.8
-                }}
-              >
-                {[['60', 'low'], ['250', 'lowMid'], ['1K', 'mid'], ['4K', 'highMid'], ['12K', 'high']].map(([freq, bandKey]) => (
-                  <div
-                    key={bandKey}
-                    style={{
-                      display: 'flex',
-                      flex: 1,
-                      minWidth: 0,
-                      alignItems: 'baseline',
-                      justifyContent: 'center',
-                      gap: '4px',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    <span data-slot="c2-readout-label" data-param-key={bandKey} className="font-mono text-[0.625rem] font-semibold text-[var(--text-muted)]" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{freq}</span>
-                    <span data-slot="c2-readout-value" data-param-key={bandKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>
-                      {eqState[bandKey] > 0 ? '+' : ''}{Number(eqState[bandKey]).toFixed(1)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-          </div>
-
-
 
           {/* DELAY STRIP (Module 08: metric-synced, rendered into the track PCM) */}
           <ModuleStrip

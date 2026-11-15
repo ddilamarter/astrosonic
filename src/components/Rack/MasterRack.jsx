@@ -1,144 +1,115 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { SectionHeader } from '../Primitives/SectionHeader.jsx';
-import { SliderRow } from '../Common/SliderRow.jsx';
-import { LIMITER_MODES } from '../../dsp/master-limiter.js';
+import { LAB_PLATE_CLASS } from '../Primitives/LabLauncher.jsx';
+import { MasterBusConsole } from '../archetypes/MasterBusConsole/MasterBusConsole.jsx';
 import { downloadManifest } from '../../export/manifest-export.js';
 
-export function MasterRack({ onExportMidi, onExportWav, irEngine }) {
-  const spatial = useAppStore((s) => s.spatial);
-  const updateSpatial = useAppStore((s) => s.updateSpatial);
-  const masterLimiterMode = useAppStore((s) => s.masterLimiterMode);
-  const setMasterLimiterMode = useAppStore((s) => s.setMasterLimiterMode);
-  const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
+// Live [ GR | OUT ] meter feed (MasterBusEngine via synth.getMasterMeters). Idle floor when stopped.
+const IDLE_METERS = Object.freeze({ grDb: 0, outPeakDb: -60, outRmsDb: -60 });
+// Identical to the C1 OBSERVATORY LabLauncher styling (see Primitives/LabLauncher.jsx).
+const EXPORT_BTN_CLASS = `w-full flex items-center justify-center gap-2 ${LAB_PLATE_CLASS}`;
+
+export function MasterRack({ onExportMidi, onExportWav, synth }) {
+  const masterBus = useAppStore((s) => s.masterBus);
+  const updateMasterBus = useAppStore((s) => s.updateMasterBus);
+  const isPlaying = useAppStore((s) => s.isPlaying);
   const bundleManifest = useAppStore((s) => s.bundleManifest);
   const setBundleManifest = useAppStore((s) => s.setBundleManifest);
 
-  // Auto-export bundle: also download the provenance manifest after a WAV / MIDI export
-  const bundleIfEnabled = () => {
-    if (useAppStore.getState().bundleManifest) downloadManifest(useAppStore.getState());
+  const [liveMeters, setLiveMeters] = useState(IDLE_METERS);
+  const rafRef = useRef(null);
+
+  // Animate the meter with requestAnimationFrame only while the transport is running.
+  // Meter frames only update this component's meter state; EqCurve is memoized so it never re-renders from them.
+  useEffect(() => {
+    if (!isPlaying || !synth || typeof synth.getMasterMeters !== 'function') {
+      setLiveMeters(IDLE_METERS);
+      return undefined;
+    }
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled) return;
+      const m = synth.getMasterMeters();
+      if (m) setLiveMeters(m);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [isPlaying, synth]);
+
+  // Auto-Bundle: export the audio/MIDI file, then stagger the provenance manifest (and a MIDI
+  // sibling for WAV) by 150 ms so the browser never blocks multi-downloads.
+  // Auto-Bundle ON: WAV => audio + MIDI + manifest; MIDI => MIDI + manifest. 150 ms stagger between files.
+  const exportWithBundle = (kind) => {
+    const bundle = useAppStore.getState().bundleManifest;
+    const steps = kind === 'wav'
+      ? (bundle ? [onExportWav, onExportMidi, () => downloadManifest(useAppStore.getState())] : [onExportWav])
+      : (bundle ? [onExportMidi, () => downloadManifest(useAppStore.getState())] : [onExportMidi]);
+    steps.forEach((fn, i) => {
+      if (typeof fn !== 'function') return;
+      if (i === 0) fn();
+      else setTimeout(fn, i * 150);
+    });
   };
 
+  const exportDock = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', height: '100%', padding: '6px', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <SectionHeader>Export & Render</SectionHeader>
+      <button
+        type="button"
+        data-slot="c3-export-wav"
+        className={EXPORT_BTN_CLASS}
+        onClick={() => exportWithBundle('wav')}
+      >
+        Export Audio [.wav]
+      </button>
+      <button
+        type="button"
+        data-slot="c3-export-midi"
+        className={EXPORT_BTN_CLASS}
+        onClick={() => exportWithBundle('midi')}
+      >
+        Export MIDI [.mid]
+      </button>
+      <div className="flex items-center gap-2">
+        <label
+          data-slot="c3-bundle-manifest"
+          className="flex items-center gap-2 text-xs font-mono cursor-pointer text-[var(--text-dim)]"
+        >
+          <input
+            type="checkbox"
+            data-slot="c3-auto-manifest-toggle"
+            checked={bundleManifest}
+            onChange={(e) => setBundleManifest(e.target.checked)}
+          />
+          Auto-bundle with WAV
+        </label>
+        <Tooltip
+          tip={
+            <>
+              <strong>Auto-Bundle Provenance with Master WAV</strong>
+              <br />
+              Simultaneously downloads a matching _Manifest.md sidecar file with every WAV export. Provides ready-to-paste astrophysical liner notes, track origins, and patch recall for your YouTube video descriptions, Spotify release credits, SoundCloud notes, and sample pack documentation.
+            </>
+          }
+        />
+      </div>
+    </div>
+  );
+
   return (
-    <div className="col-right w-[350px] flex-shrink-0 flex flex-col overflow-y-auto overflow-x-hidden">
-      {/* 2. MASTER SPATIAL FIELD */}
-      <div data-slot="c3-master-rack" className="cyber-panel col-master section-box">
-        <SectionHeader>
-          Master Spatial Field
-          <Tooltip
-            physics="Mid/Side matrix expanding high-frequency side phase while centering low frequencies."
-            utility="Creates wide ambient soundstages with mono club sub stability."
-          />
-        </SectionHeader>
-        <p className="section-desc">
-          Sculpt the stereo image. Expand high frequencies past the speakers while anchoring low-end sub frequencies dead center.
-        </p>
-
-        <div className="mixer-fader-group" style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '10px', '--fader-accent': 'var(--text-muted)' }}>
-          <SliderRow
-            dataSlot="c3-stereo-width"
-            label="Stereo Width (M/S)"
-            value={spatial.stereoWidth}
-            displayValue={`${spatial.stereoWidth}% (${spatial.stereoWidth === 100 ? 'Natural' : spatial.stereoWidth > 100 ? 'Wide' : 'Narrow'})`}
-            min={0}
-            max={200}
-            step={5}
-            defaultValue={100}
-            onChange={(stereoWidth) => updateSpatial({ stereoWidth })}
-          />
-          <SliderRow
-            dataSlot="c3-mono-maker"
-            label="Mono Maker (Bass Crossover)"
-            value={spatial.monoBass}
-            min={0}
-            max={300}
-            step={10}
-            defaultValue={140}
-            unit=" Hz"
-            onChange={(monoBass) => updateSpatial({ monoBass })}
-          />
-        </div>
-      </div>
-
-      {/* 3. EVENT HORIZON CEILING */}
-      <div data-slot="c3-limiter-mode" className="cyber-panel col-master section-box">
-        <SectionHeader>
-          Event Horizon Ceiling
-          <Tooltip
-            physics="Master-bus ceiling: clean -3 dBFS clamp, warm tanh saturation, or brickwall hard clamp."
-            utility="Protects playback and the exported WAV from overs; warm adds gentle harmonic glue."
-          />
-        </SectionHeader>
-        <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-          {LIMITER_MODES.map((m) => (
-            <button
-              key={m}
-              data-limiter-mode={m}
-              className="export-trigger text-xs font-mono font-semibold"
-              aria-pressed={masterLimiterMode === m}
-              style={masterLimiterMode === m ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
-              onClick={() => setMasterLimiterMode(m)}
-            >
-              {m.charAt(0).toUpperCase() + m.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 4. EXPORT & RENDER */}
-      <div className="cyber-panel col-master section-box">
-        <SectionHeader>Export & Render</SectionHeader>
-        <button
-          data-slot="c3-export-wav"
-          className="export-trigger mb-3 text-xs font-bold tracking-wider py-2.5"
-          onClick={() => { onExportWav?.(); bundleIfEnabled(); }}
-        >
-          [ ⤓ Export Audio (.wav) ]
-          <br />
-          <span style={{ fontSize: '0.75rem', fontWeight: 'normal', color: 'var(--text-dim)' }}>
-            Master PCM WAV
-          </span>
-        </button>
-        <button
-          data-slot="c3-export-midi"
-          className="export-trigger text-xs font-bold tracking-wider py-2.5"
-          onClick={() => { onExportMidi?.(); bundleIfEnabled(); }}
-        >
-          [ ⤓ Export MIDI (.mid) ]
-          <br />
-          <span style={{ fontSize: '0.75rem', fontWeight: 'normal', color: 'var(--text-dim)' }}>
-            Metric Phrase Grid
-          </span>
-        </button>
-        <div className="mt-3">
-          <LabLauncher className="w-full" align="start" dataSlot="c3-provenance-lab-btn" icon="telescope" labId="PROVENANCE" label="Astro Provenance Lab" tone="amber" />
-        </div>
-        <div className="flex items-center gap-2 mt-3">
-          <label
-            data-slot="c3-bundle-manifest"
-            className="flex items-center gap-2 text-xs font-mono cursor-pointer text-[var(--text-dim)]"
-          >
-            <input
-              type="checkbox"
-              data-slot="c3-auto-manifest-toggle"
-              checked={bundleManifest}
-              onChange={(e) => setBundleManifest(e.target.checked)}
-            />
-            Auto-bundle with WAV
-          </label>
-          <Tooltip
-            tip={
-              <>
-                <strong>Auto-Bundle Provenance with Master WAV</strong>
-                <br />
-                Simultaneously downloads a matching _Manifest.md sidecar file with every WAV export. Provides ready-to-paste astrophysical liner notes, track origins, and patch recall for your YouTube video descriptions, Spotify release credits, SoundCloud notes, and sample pack documentation.
-              </>
-            }
-          />
-        </div>
-      </div>
+    <div className="col-right flex-shrink-0 flex flex-col h-full min-h-0 overflow-hidden">
+      <MasterBusConsole
+        value={masterBus}
+        onChange={updateMasterBus}
+        meters={liveMeters}
+        bottomSlot={exportDock}
+      />
     </div>
   );
 }

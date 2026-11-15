@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StagingAudio } from './stagingAudio.js';
 import { FACTORY_ASSETS, makeCustomAssets } from './stagingData.js';
 import { BPM, DEFAULT_PARAMS, analyzeColumn, parseCsv, prepare, rawTrace } from './sanitizerDsp.js';
-import { CYAN, btn, btnActive } from './benchUi.jsx';
+import { CYAN, btnClass } from './benchUi.jsx';
 import { VaultTable } from './VaultTable.jsx';
 import { InspectorDeck } from './InspectorDeck.jsx';
 import { SanitizerDrawer } from './SanitizerDrawer.jsx';
@@ -53,15 +53,6 @@ function genericClone(asset) {
 }
 
 const isLoadableAsset = (a) => !!a && (a.isFactory === true || isCustomAsset(a.id));
-
-const pillStyle = (on) => ({
-  ...btn,
-  padding: '2px 8px',
-  fontSize: 10,
-  borderRadius: 10,
-  letterSpacing: 0.5,
-  ...(on ? { borderColor: CYAN, color: CYAN, background: 'rgba(0, 229, 255, 0.08)' } : {})
-});
 
 export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) {
   // (vault = useLiveVault() result from the host; null keeps the synthetic Showroom sandbox)
@@ -476,10 +467,10 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
         data-slot="vault-header"
         style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, borderBottom: '1px solid var(--border, #374151)', flexWrap: 'wrap' }}
       >
-        <button type="button" data-slot="vault-tab-factory" aria-selected={tab === 'factory'} style={tab === 'factory' ? btnActive : btn} onClick={() => setTab('factory')}>
+        <button type="button" data-slot="vault-tab-factory" aria-selected={tab === 'factory'} className={btnClass(tab === 'factory')} onClick={() => setTab('factory')}>
           FACTORY STOCK
         </button>
-        <button type="button" data-slot="vault-tab-custom" aria-selected={tab === 'custom'} style={tab === 'custom' ? btnActive : btn} onClick={() => setTab('custom')}>
+        <button type="button" data-slot="vault-tab-custom" aria-selected={tab === 'custom'} className={btnClass(tab === 'custom')} onClick={() => setTab('custom')}>
           USER VAULT
         </button>
         {!editable && factoryCategories.length > 1 && (
@@ -491,7 +482,7 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
                 data-slot="vault-category-pill"
                 data-category={cat}
                 aria-pressed={category === cat}
-                style={pillStyle(category === cat)}
+                className={btnClass(category === cat)}
                 onClick={() => setCategory(cat)}
               >
                 {cat}
@@ -511,7 +502,7 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
           <button 
             type="button" 
             data-slot="btn-upload-csv" 
-            style={btnActive} 
+            className={btnClass(true)} 
             onClick={() => fileInputRef.current?.click()}
             onMouseEnter={() => {
               // Add hover effect to indicate drop receptiveness

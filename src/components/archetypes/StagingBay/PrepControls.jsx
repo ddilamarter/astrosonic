@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { OCTAVES, PLAY_LENGTHS } from './sanitizerDsp.js';
-import { Tip, btn, btnActive } from './benchUi.jsx';
+import { Tip, btnClass } from './benchUi.jsx';
 import { LatchingButton } from '../../Primitives/LatchingButton.jsx';
 import { L2RotaryKnob } from '../../Primitives/L2RotaryKnob.jsx';
 import { L2Fader } from '../../Primitives/L2Fader.jsx';
@@ -53,7 +53,7 @@ export function PitchDeck({ params, onParams }) {
             data-slot="prep-octave"
             data-value={o}
             aria-pressed={params.octave === o}
-            style={{ ...(params.octave === o ? btnActive : btn), flex: 1, borderRadius: 10 }}
+            className={btnClass(params.octave === o)} style={{ flex: 1 }}
             onClick={() => onParams({ octave: o, floorHz: PRESETS[o].minHz, ceilHz: PRESETS[o].maxHz })}
           >
             {o}
@@ -109,22 +109,14 @@ export function InfoDeck({ asset, info, assetIdentity, onAssetIdentityChange, on
         />
       </label>
       <div style={{ display: 'flex', gap: 8 }}>
-        <button type="button" data-slot="btn-replace-csv" style={btn} onClick={() => fileRef.current && fileRef.current.click()}>
+        <button type="button" data-slot="btn-replace-csv" className={btnClass()} onClick={() => fileRef.current && fileRef.current.click()}>
           [ REPLACE CSV ]
         </button>
         <button
           type="button"
           data-slot="btn-save-vault"
           onClick={onSave}
-          style={{
-            ...btn,
-            flex: 1,
-            fontWeight: 700,
-            background: 'rgba(0,229,255,0.16)',
-            borderColor: '#00e5ff',
-            color: '#e1ebf7',
-            boxShadow: '0 0 8px rgba(0,229,255,0.35)'
-          }}
+          className="btn-hw btn-hw-lg is-active" style={{ flex: 1 }}
         >
           [ SAVE PREPARED SOUND TO VAULT ]
         </button>

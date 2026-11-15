@@ -822,13 +822,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
               type="button"
               disabled={!rawPoints}
               data-slot="ingest-raw-audition-btn"
-              className="text-sm font-mono font-bold px-3 py-2 rounded transition-colors"
-              style={{
-                border: '1px solid var(--accent)',
-                color: rawAuditioning ? 'var(--panel-bg)' : 'var(--accent)',
-                background: rawAuditioning ? 'var(--accent)' : 'transparent',
-                opacity: rawPoints ? 1 : 0.4
-              }}
+              className={`btn-hw btn-hw-lg${rawAuditioning ? ' is-active' : ''}`}
               onClick={toggleRawAudition}
             >
               {rawAuditioning ? '[ \u25a0 Stop Audition ]' : '[ \u25b7 Raw Sound Audition ]'}
@@ -837,13 +831,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
               type="button"
               disabled={!rawPoints || inducting}
               data-slot="ingest-induct-raw-btn"
-              className="text-sm font-mono font-bold px-3 py-2 rounded"
-              style={{
-                border: '1px solid var(--accent)',
-                color: 'var(--accent)',
-                background: 'var(--accent-soft)',
-                opacity: rawPoints && !inducting ? 1 : 0.4
-              }}
+              className="btn-hw btn-hw-lg"
               onClick={inductRaw}
             >
               {inducting ? '[ INDUCTING... ]' : '[ Induct to Observatory Raw ]'}
@@ -1029,12 +1017,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
                 <button
                   key={o.value}
                   type="button"
-                  className="px-2 py-1 rounded text-xs"
-                  style={{
-                    border: `1px solid ${smoothing === o.value ? 'var(--accent)' : 'var(--border)'}`,
-                    color: smoothing === o.value ? 'var(--accent)' : 'var(--text-main)',
-                    background: smoothing === o.value ? 'var(--accent-soft)' : 'transparent'
-                  }}
+                  className={`btn-hw btn-hw-sm${smoothing === o.value ? ' is-active' : ''}`}
                   onClick={() => setSmoothing(o.value)}
                 >
                   {o.label}
@@ -1111,13 +1094,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
           <button
             type="button"
             disabled={!points}
-            className="text-sm font-mono font-bold px-3 h-9 rounded"
-            style={{
-              border: '1px solid var(--accent)',
-              color: 'var(--accent)',
-              background: auditioning ? 'var(--accent-soft)' : 'transparent',
-              opacity: points ? 1 : 0.4
-            }}
+            className={`btn-hw btn-hw-lg${auditioning ? ' is-active' : ''}`}
             data-slot="ingest-audition-toggle"
             onClick={toggleAudition}
           >
@@ -1147,12 +1124,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
               key={m.id}
               type="button"
               data-slot={m.id === 'A' ? 'ingest-audition-a' : 'ingest-audition-b'}
-              className="px-2 py-1 rounded"
-              style={{
-                border: `1px solid ${auditionMode === m.id ? 'var(--accent)' : 'var(--border)'}`,
-                color: auditionMode === m.id ? 'var(--accent)' : 'var(--text-main)',
-                background: auditionMode === m.id ? 'var(--accent-soft)' : 'transparent'
-              }}
+              className={`btn-hw btn-hw-sm${auditionMode === m.id ? ' is-active' : ''}`}
               onClick={() => setAuditionMode(m.id)}
             >
               {m.label}
@@ -1166,13 +1138,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
             type="button"
             disabled={!rawPoints}
             data-slot="ingest-ab-raw-btn"
-            className="text-sm font-mono font-bold px-3 h-9 rounded transition-colors"
-            style={{
-              border: `1px solid ${auditioning && auditionMode === 'A' ? 'var(--accent)' : 'var(--border)'}`,
-              color: auditioning && auditionMode === 'A' ? 'var(--accent)' : 'var(--text-main)',
-              background: auditioning && auditionMode === 'A' ? 'var(--accent-soft)' : 'transparent',
-              opacity: rawPoints ? 1 : 0.4
-            }}
+            className={`btn-hw btn-hw-lg${auditioning && auditionMode === 'A' ? ' is-active' : ''}`}
             onClick={() => {
               if (auditioning && auditionMode === 'A') {
                 ScratchpadSynth.stopPreview();
@@ -1190,13 +1156,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
             type="button"
             disabled={!conditionedPoints}
             data-slot="ingest-ab-mastered-btn"
-            className="text-sm font-mono font-bold px-3 h-9 rounded transition-colors"
-            style={{
-              border: `1px solid ${auditioning && auditionMode === 'B' ? 'var(--accent)' : 'var(--border)'}`,
-              color: auditioning && auditionMode === 'B' ? 'var(--accent)' : 'var(--text-main)',
-              background: auditioning && auditionMode === 'B' ? 'var(--accent-soft)' : 'transparent',
-              opacity: conditionedPoints ? 1 : 0.4
-            }}
+            className={`btn-hw btn-hw-lg${auditioning && auditionMode === 'B' ? ' is-active' : ''}`}
             onClick={() => {
               if (auditioning && auditionMode === 'B') {
                 ScratchpadSynth.stopPreview();
@@ -1324,13 +1284,7 @@ export function IngestLabView({ onInducted, payload = {} }) {
             type="button"
             disabled={!conditionedPoints || inducting}
             data-slot="ingest-induct-mastered-btn"
-            className="text-sm font-mono font-bold px-3 py-2 rounded"
-            style={{
-              border: '1px solid var(--accent)',
-              color: 'var(--accent)',
-              background: 'var(--accent-soft)',
-              opacity: conditionedPoints && !inducting ? 1 : 0.4
-            }}
+            className="btn-hw btn-hw-lg"
             onClick={induct}
           >
             {inducting ? '[ INDUCTING... ]' : '[ Induct Tuned Version ]'}

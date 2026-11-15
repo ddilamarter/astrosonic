@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useAppStore, computeScrubSnap } from '../../store/useAppStore.js';
 import { nerdBlurbs } from '../../data/telemetryLoader.js';
 import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
+import { SHAPER_PLATE_BASE, SHAPER_PLATE_ON, SHAPER_PLATE_OFF, SHAPER_PLATE_RECESSED, SHAPER_SIZE_LG, SHAPER_SIZE_SM } from '../Common/shaperPlate.js';
 import { SpectralVisualizer } from '../../ui/spectral-visualizer.js';
 
 const SUB_AUDIBLE_DATASETS = {
@@ -230,28 +231,18 @@ export function VisualizerDeck({ synth }) {
           >
             MODE:
           </span>
-          {[
-            { id: 'timeline', label: 'Phrase Waveform' },
-            { id: 'off', label: 'VIZ OFF' }
-          ].map((m) => (
-            <button
-              key={m.id}
-              className={`vis-mode-btn ${visMode === m.id ? 'active' : ''}`}
-              onClick={() => setVisMode(m.id)}
-              style={{
-                background: visMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                color: visMode === m.id ? '#000000' : 'var(--text-muted)',
-                border: 'none',
-                padding: '4px 12px',
-                borderRadius: '4px',
-                fontSize: '0.8rem',
-                fontWeight: visMode === m.id ? 900 : 600,
-                cursor: 'pointer'
-              }}
-            >
-              {m.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            data-slot="c2-vis-toggle"
+            role="switch"
+            aria-checked={visMode !== 'off'}
+            aria-label="Toggle Phrase Waveform"
+            title={visMode === 'off' ? 'Phrase Waveform OFF (click to enable)' : 'Phrase Waveform ON (click to disable)'}
+            onClick={() => setVisMode(visMode === 'off' ? 'timeline' : 'off')}
+            className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${visMode === 'off' ? SHAPER_PLATE_RECESSED : SHAPER_PLATE_ON}`}
+          >
+            Phrase Waveform
+          </button>
         </div>
         <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
           <div
@@ -270,18 +261,7 @@ export function VisualizerDeck({ synth }) {
                 aria-pressed={visualizerSource === o.id}
                 onClick={() => setVisualizerSource(o.id)}
                 title={o.id === 'master' ? 'Master bus analyzer (post Event Horizon)' : 'Isolated per-track telemetry'}
-                style={{
-                  background: visualizerSource === o.id ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                  color: visualizerSource === o.id ? '#000000' : 'var(--text-muted)',
-                  border: '1px solid var(--border)',
-                  padding: '2px 8px',
-                  borderRadius: '4px',
-                  fontSize: '0.75rem',
-                  fontFamily: 'monospace',
-                  fontWeight: visualizerSource === o.id ? 900 : 600,
-                  letterSpacing: '0.08em',
-                  cursor: 'pointer'
-                }}
+                className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${visualizerSource === o.id ? SHAPER_PLATE_ON : SHAPER_PLATE_RECESSED}`}
               >
                 {o.label}
               </button>

@@ -13,7 +13,7 @@ const PEAK_COLS = 760;
 
 const sectionCls = 'rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]/40 p-2.5 flex flex-col gap-2 min-w-0';
 const labelCls = 'text-[10px] font-mono font-bold tracking-wider text-[var(--text-muted,#94a3b8)]';
-const btnCls = 'px-3 h-8 rounded border border-[var(--border)] text-[11px] font-mono font-bold text-[var(--text-main)] hover:bg-white/10 cursor-pointer';
+const btnCls = 'btn-hw btn-hw-sm px-3';
 
 /** Per-column |peak| envelope of a buffer (max across channels). */
 function computePeaks(buf, cols) {
@@ -336,7 +336,7 @@ export function ReverbLabView() {
     { key: 'mix', label: 'MIX', min: 0, max: 100, step: 1, value: mix, fmt: (v) => `${Math.round(v)}%` },
   ];
 
-  const tabCls = (active) => `px-4 h-7 rounded border text-[11px] font-mono font-bold tracking-wider cursor-pointer ${active ? '' : 'hover:bg-white/10'}`;
+  const tabCls = (active) => `btn-hw btn-hw-sm${active ? ' is-active' : ''}`;
 
   return (
     <div className="h-full flex flex-col min-h-0 text-[var(--text-main)]">
@@ -356,7 +356,6 @@ export function ReverbLabView() {
             aria-selected={tab === id}
             onClick={() => switchTab(id)}
             className={tabCls(tab === id)}
-            style={tab === id ? { borderColor: color, color, backgroundColor: `${color}1a` } : { borderColor: 'var(--border)', color: 'var(--text-main)' }}
           >
             [ {label} ]
           </button>
@@ -375,8 +374,7 @@ export function ReverbLabView() {
                   type="button"
                   aria-pressed={irId === s.id}
                   onClick={() => pickFactory(s)}
-                  className="flex items-center justify-between px-2.5 h-8 rounded border text-[11px] font-mono cursor-pointer hover:bg-white/10"
-                  style={{ borderColor: irId === s.id ? color : 'var(--border)', color: irId === s.id ? color : 'var(--text-main)' }}
+                  className={`btn-hw btn-hw-sm justify-between px-2.5 w-full${irId === s.id ? ' is-active' : ''}`}
                 >
                   <span>{s.icon} {s.name}</span>
                   <span className="opacity-70">({s.duration}s)</span>
@@ -388,8 +386,7 @@ export function ReverbLabView() {
                   type="button"
                   aria-pressed={irId === c.id}
                   onClick={() => pickCustom(c)}
-                  className="flex items-center px-2.5 h-8 rounded border text-[11px] font-mono cursor-pointer hover:bg-white/10 truncate"
-                  style={{ borderColor: irId === c.id ? color : 'var(--border)', color: irId === c.id ? color : 'var(--text-main)' }}
+                  className={`btn-hw btn-hw-sm px-2.5 w-full truncate${irId === c.id ? ' is-active' : ''}`}
                 >
                   {'\u{1F4C1}'} {c.name}
                 </button>
@@ -426,8 +423,7 @@ export function ReverbLabView() {
                   type="button"
                   aria-pressed={algPreset.id === p.id}
                   onClick={() => pickAlg(p)}
-                  className="flex items-center justify-between px-2.5 h-8 rounded border text-[11px] font-mono cursor-pointer hover:bg-white/10"
-                  style={{ borderColor: algPreset.id === p.id ? color : 'var(--border)', color: algPreset.id === p.id ? color : 'var(--text-main)' }}
+                  className={`btn-hw btn-hw-sm justify-between px-2.5 w-full${algPreset.id === p.id ? ' is-active' : ''}`}
                 >
                   <span>{p.name}</span>
                   <span className="opacity-70">({p.preDelayMs}ms)</span>
@@ -490,8 +486,7 @@ export function ReverbLabView() {
             </div>
             {tab === 'conv' && (
               <div className="flex items-center gap-2 flex-wrap">
-                <button type="button" role="switch" aria-checked={reverse} onClick={toggleReverse} className={btnCls}
-                  style={reverse ? { borderColor: color, color } : undefined}>
+                <button type="button" role="switch" aria-checked={reverse} onClick={toggleReverse} className={`${btnCls}${reverse ? ' is-active' : ''}`}>
                   [ REVERSE IR: {reverse ? 'ON' : 'OFF'} ]
                 </button>
               </div>

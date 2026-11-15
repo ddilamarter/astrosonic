@@ -30,6 +30,40 @@ const pickArchetypeFields = (m) => {
 
 // RFC-010: the 5 Sound Shaper modules open as wider 2-bay split-panel windows.
 const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'DELAY'];
+
+// Master Bus snapshot hydration: whitelists known keys, falls back to the calibrated defaults.
+// Accepts the full masterBus shape (session / user presets) or a legacy { masterLimiterMode } stub.
+const MASTER_BUS_DEFAULTS = Object.freeze({
+  eqEnabled: true, compEnabled: true, sub: 20, low: 0, mid: 0, air: 0, thresh: -18, ratio: 2,
+  attack: 10, release: 150, makeup: 0, scFilter: 20, spatialEnabled: true, limiterEnabled: true,
+  width: 1, mono: 0, push: 0, ceil: -0.3, limiterMode: 'clean',
+});
+const normalizeMasterBusState = (incoming, fallback) => {
+  const src = incoming && typeof incoming === 'object' ? incoming : {};
+  const base = { ...MASTER_BUS_DEFAULTS, ...(fallback && typeof fallback === 'object' ? fallback : {}) };
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  return {
+    eqEnabled: typeof src.eqEnabled === 'boolean' ? src.eqEnabled : base.eqEnabled,
+    compEnabled: typeof src.compEnabled === 'boolean' ? src.compEnabled : base.compEnabled,
+    sub: num(src.sub, base.sub),
+    low: num(src.low, base.low),
+    mid: num(src.mid, base.mid),
+    air: num(src.air, base.air),
+    thresh: num(src.thresh, base.thresh),
+    ratio: num(src.ratio, base.ratio),
+    attack: num(src.attack, base.attack),
+    release: num(src.release, base.release),
+    makeup: num(src.makeup, base.makeup),
+    scFilter: num(src.scFilter, base.scFilter),
+    spatialEnabled: typeof src.spatialEnabled === 'boolean' ? src.spatialEnabled : base.spatialEnabled,
+    limiterEnabled: typeof src.limiterEnabled === 'boolean' ? src.limiterEnabled : base.limiterEnabled,
+    width: num(src.width, base.width),
+    mono: num(src.mono, base.mono),
+    push: num(src.push, base.push),
+    ceil: num(src.ceil, base.ceil),
+    limiterMode: normalizeLimiterMode(src.limiterMode ?? src.masterLimiterMode ?? base.limiterMode),
+  };
+};
 const DEFAULT_LAB_RECTS = {
   REVERB: { x: 140, y: 70, w: 740, h: 680 },
   INGEST: { x: 220, y: 100, w: 840, h: 580 },
@@ -40,7 +74,7 @@ const DEFAULT_LAB_RECTS = {
   ...Object.fromEntries(
     ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
-      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 330 } : { w: 460, h: 320 }) },
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 362 } : { w: 460, h: 352 }) },
     ])
   ),
 };
@@ -181,7 +215,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   dataType,
   ...stockTrackFields(dataType),
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
-  mixer: { volume: 80, pan: 0, mute: false, solo: false },
+  mixer: { volume: 80, pan: 0, tilt: 0, mute: false, solo: false },
   mappingModules: {
     pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
@@ -286,7 +320,9 @@ export const useAppStore = create(persist((set, get) => ({
       totalBars: Number(gt.totalBars) || s0.totalBars,
       scale: gt.scale || s0.scale,
       masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s0.masterVolume)),
-      masterLimiterMode: normalizeLimiterMode(mb.masterLimiterMode ?? s0.masterLimiterMode),
+      masterBus: normalizeMasterBusState(mb, s0.masterBus),
+      masterLimiterMode: normalizeLimiterMode(mb.limiterMode ?? mb.masterLimiterMode ?? s0.masterLimiterMode),
+      spatial: { ...s0.spatial, stereoWidth: Math.round(Number(mb.width ?? 1) * 100), monoBass: Number(mb.mono ?? 0) },
       globalPresetKey: presetKey,
       userGlobalPresets: user,
     });
@@ -300,7 +336,7 @@ export const useAppStore = create(persist((set, get) => ({
     const snapshot = {
       name,
       globalTransport: { bpm: s.bpm, totalBars: s.totalBars, scale: s.scale, masterVolume: s.masterVolume },
-      masterBus: { masterLimiterMode: s.masterLimiterMode },
+      masterBus: deepClone(s.masterBus),
       tracks: deepClone(s.tracks),
     };
     const updated = { ...readUserGlobalPresets(), [key]: snapshot };
@@ -431,6 +467,29 @@ export const useAppStore = create(persist((set, get) => ({
   spatial: {
     stereoWidth: 100,
     monoBass: 140
+  },
+  // Zone C3 Master Bus Console state (single source of truth for EQ / COMP / Spatial / Limiter).
+  // Mirrors MasterBusEngine param keys for the UI; sanitized to contract ranges at DSP time.
+  masterBus: {
+    eqEnabled: true,
+    compEnabled: true,
+    sub: 20,
+    low: 0,
+    mid: 0,
+    air: 0,
+    thresh: -18,
+    ratio: 2,
+    attack: 10,
+    release: 150,
+    makeup: 0,
+    scFilter: 20,
+    spatialEnabled: true,
+    limiterEnabled: true,
+    width: 1,
+    mono: 0,
+    push: 0,
+    ceil: -0.3,
+    limiterMode: 'clean',
   },
   reverb: {
     enabled: true,
@@ -683,7 +742,8 @@ export const useAppStore = create(persist((set, get) => ({
       totalBars: Number(gt.totalBars) || s.totalBars,
       scale: gt.scale || s.scale,
       masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s.masterVolume)),
-      masterLimiterMode: normalizeLimiterMode(mb.masterLimiterMode ?? s.masterLimiterMode),
+      masterBus: normalizeMasterBusState(mb, s.masterBus),
+      masterLimiterMode: normalizeLimiterMode(mb.limiterMode ?? mb.masterLimiterMode ?? s.masterLimiterMode),
       spatial: merge(s.spatial, mb.spatial),
       eq: merge(s.eq, mb.eq),
       sessionMetadata: d.sessionMetadata && typeof d.sessionMetadata === 'object' ? { ...d.sessionMetadata } : {},
@@ -693,9 +753,11 @@ export const useAppStore = create(persist((set, get) => ({
   // Export Desk: when true, WAV / MIDI exports also download the provenance manifest (.md)
   bundleManifest: false,
   setBundleManifest: (bundleManifest) => set({ bundleManifest: Boolean(bundleManifest) }),
-  updateTrackMixer: (id, key, val) => set((s) => ({
-    tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: val } } : t)
-  })),
+  updateTrackMixer: (id, key, val) => set((s) => {
+    // Track TILT is an integer percentage hard-clamped to -100..+100 (+/-6 dB shelves in the DSP).
+    const v = key === 'tilt' ? Math.max(-100, Math.min(100, Math.round(Number(val) || 0))) : val;
+    return { tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: v } } : t) };
+  }),
   updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
     // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
     const val = (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
@@ -765,7 +827,10 @@ export const useAppStore = create(persist((set, get) => ({
   setTotalBars: (totalBars) => set({ totalBars: Number(totalBars) || 1 }),
   setScale: (scale) => set({ scale }),
   setMasterVolume: (masterVolume) => set({ masterVolume: Math.max(0, Math.min(100, Number(masterVolume) || 0)) }),
-  setMasterLimiterMode: (mode) => set({ masterLimiterMode: normalizeLimiterMode(mode) }),
+  setMasterLimiterMode: (mode) => set((s) => {
+    const limiterMode = normalizeLimiterMode(mode);
+    return { masterLimiterMode: limiterMode, masterBus: { ...s.masterBus, limiterMode } };
+  }),
   setDataType: (rawDataType) => set((s) => {
     const currentDataType = resolveDatasetId(rawDataType);
     const customDataset = (s.customDatasets || []).find((d) => d.id === currentDataType);
@@ -918,7 +983,28 @@ export const useAppStore = create(persist((set, get) => ({
   setEqTopology: (topology) => set((s) => ({ eq: { ...s.eq, topology } })),
   setEqEnabled: (enabled) => set((s) => ({ eq: { ...s.eq, enabled } })),
 
-  updateSpatial: (updates) => set((s) => ({ spatial: { ...s.spatial, ...updates } })),
+  updateSpatial: (updates) => set((s) => {
+    const spatial = { ...s.spatial, ...updates };
+    return {
+      spatial,
+      masterBus: {
+        ...s.masterBus,
+        width: Number.isFinite(Number(spatial.stereoWidth)) ? Number(spatial.stereoWidth) / 100 : s.masterBus.width,
+        mono: Number.isFinite(Number(spatial.monoBass)) ? Number(spatial.monoBass) : s.masterBus.mono,
+      },
+    };
+  }),
+  // Master Bus Console patch. Keeps legacy spatial / masterLimiterMode in lockstep so
+  // every existing consumer (engine, export, session) reads the same values.
+  updateMasterBus: (patch) => set((s) => {
+    const next = { ...s.masterBus, ...(patch && typeof patch === 'object' ? patch : {}) };
+    const limiterMode = normalizeLimiterMode(next.limiterMode);
+    return {
+      masterBus: { ...next, limiterMode },
+      spatial: { ...s.spatial, stereoWidth: Math.round(Number(next.width) * 100), monoBass: Number(next.mono) },
+      masterLimiterMode: limiterMode,
+    };
+  }),
   updateReverb: (updates) => set((s) => ({ reverb: { ...s.reverb, ...updates } })),
 
   setTheme: (theme) => {

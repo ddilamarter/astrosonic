@@ -81,6 +81,8 @@ function contourValue(contour, dt, envSec) {
  */
 const PAN_ORBIT_LIMIT = 0.95;
 const RATCHET_GATE_FLOOR = 0.30;
+const RATCHET_GATE_SLIDER_MIN = 0.10; // 09 RHYTHM Gate Length slider 10%-95% (linear); ghost normalization only
+const RATCHET_GATE_SLIDER_SPAN = 0.85;
 const RATCHET_MAKEUP_MAX = 1.45;
 
 /** Ping-pong polarity for lit step m: +1 on odd lit triggers (1-based), -1 on even, counted across loops. */
@@ -177,20 +179,24 @@ export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, 
 const DELAY_FB_CEILING = 0.88;
 const OD_TONE_MIN_HZ = 200;
 const OD_TONE_MAX_HZ = 8000;
+const OD_TONE_SLIDER_MIN_HZ = 300; // 06 OVERDRIVE Mid Focus slider range (linear); ghost normalization only
+const OD_TONE_SLIDER_MAX_HZ = 2500;
 const PITCH_STEP_CENTS = Object.freeze([-2400, -1200, -700, 0, 700, 1200, 2400]);
 const PITCH_EXCURSION_CENTS = 2400;
 const PITCH_GLIDE_MAX_MS = 500;
+const PITCH_GLIDE_SLIDER_MAX_MS = 200; // 02 PITCH Glide slider range (linear 0-200 ms); ghost normalization only
 
 /** 06 OVERDRIVE GRIT PULSE: drive and mid-focus tone swept by the shared modulator. */
 export function computeOverdriveGritPulse(baseDrive, baseTone, shaper, timeSec, bpm) {
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
   const targetDrive = clamp(Number(baseDrive) + mod * 0.55, 0, 1);
-  const targetTone = clamp(Number(baseTone) * Math.pow(2, mod * 2.0), OD_TONE_MIN_HZ, OD_TONE_MAX_HZ);
+  const rawTone = Number(baseTone) * Math.pow(2, mod * 2.0);
+  const targetTone = clamp(rawTone, OD_TONE_MIN_HZ, OD_TONE_MAX_HZ);
   return {
     targetDrive,
     targetTone,
     needle1Norm: targetDrive,
-    needle2Norm: Math.log(targetTone / OD_TONE_MIN_HZ) / Math.log(OD_TONE_MAX_HZ / OD_TONE_MIN_HZ),
+    needle2Norm: clamp((rawTone - OD_TONE_SLIDER_MIN_HZ) / (OD_TONE_SLIDER_MAX_HZ - OD_TONE_SLIDER_MIN_HZ), 0, 1),
   };
 }
 
@@ -240,7 +246,7 @@ export function computeDensityRatchetPulse(baseDepth, baseGate, shaper, timeSec,
     targetGate,
     makeupGain,
     needle1Norm: targetDepth,
-    needle2Norm: targetGate,
+    needle2Norm: clamp((Number(baseGate) + mod * 0.5 - RATCHET_GATE_SLIDER_MIN) / RATCHET_GATE_SLIDER_SPAN, 0, 1),
   };
 }
 
@@ -259,7 +265,7 @@ export function computePitchVocalGlide(baseDepth, baseGlide, shaper, timeSec, bp
     detuneCents,
     targetDepth,
     targetGlide,
-    needle1Norm: clamp(targetGlide / PITCH_GLIDE_MAX_MS, 0, 1),
+    needle1Norm: clamp((Number(baseGlide) + excursion * 180) / PITCH_GLIDE_SLIDER_MAX_MS, 0, 1),
     needle2Norm: targetDepth,
   };
 }

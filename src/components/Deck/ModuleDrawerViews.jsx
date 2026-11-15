@@ -37,7 +37,7 @@ export function SculptDrawerView() {
       <SliderRow label="Decay Smoothing" value={sculpt.slewDecay} min={0} max={4000} step={10} defaultValue={500} unit=" ms" onChange={(slewDecay) => updateSculpt({ slewDecay })} />
       <div className="mode-dropdown-bar" style={{ marginTop: '12px' }}>
         <span className="mode-dropdown-label">Invert Curve</span>
-        <button type="button" className="cyber-badge" role="switch" data-slot="c2-drawer-fader" data-param-key="invert" aria-checked={sculpt.invert} onClick={() => updateSculpt({ invert: !sculpt.invert })} style={{ cursor: 'pointer', color: sculpt.invert ? activeColor : 'var(--text-muted)' }}>
+        <button type="button" className={`btn-hw btn-hw-sm${sculpt.invert ? ' is-active' : ''}`} role="switch" data-slot="c2-drawer-fader" data-param-key="invert" aria-checked={sculpt.invert} onClick={() => updateSculpt({ invert: !sculpt.invert })}>
           {sculpt.invert ? 'INVERTED' : 'NORMAL'}
         </button>
       </div>
@@ -66,8 +66,7 @@ function PitchControls() {
               role="radio"
               aria-checked={p.glideMode === id}
               onClick={() => s('glideMode', id)}
-              className="px-2 h-6 rounded text-[10px] font-mono font-bold cursor-pointer whitespace-nowrap"
-              style={{ border: `1px solid ${p.glideMode === id ? 'var(--accent)' : 'var(--border)'}`, color: p.glideMode === id ? 'var(--accent)' : 'var(--text-muted)' }}
+              className={`btn-hw btn-hw-sm whitespace-nowrap${p.glideMode === id ? ' is-active' : ''}`}
             >
               {label}
             </button>
@@ -83,32 +82,8 @@ export function PitchDrawerView() {
 }
 
 
-export function VelocityDrawerView() {
-  const { mm, set } = useModuleDrawerState();
-  const p = { enabled: true, sensitivity: 80, mode: 'expander', depth: 100, floor: 0, curve: 0, smooth: 0, ...(mm.velocity || {}) };
-  const s = (k, v) => set('velocity', k, v);
-  return (
-    <>
-      <div className="mode-dropdown-bar">
-        <span className="mode-dropdown-label">Mode</span>
-        <select value={p.mode} onChange={(e) => s('mode', e.target.value)}>
-          <option value="saturation">Harmonic Saturation (Timbre Drive)</option>
-          <option value="transient">Transient Punch (Attack Edge)</option>
-          <option value="expander">VCA Expander (Dynamic Contrast)</option>
-        </select>
-      </div>
-      <DrawerFader paramKey="depth" label="Modulation Depth" value={p.depth} min={0} max={100} defaultValue={100} unit="%" onChange={(v) => s('depth', v)} />
-      <DrawerFader paramKey="floor" label="Base Floor" value={p.floor} min={0} max={100} defaultValue={0} unit="%" onChange={(v) => s('floor', v)} />
-      <DrawerFader paramKey="curve" label="Drive / Ratio" value={p.curve} displayValue={`${p.curve}% (${p.curve === 0 ? 'Linear' : p.curve > 0 ? 'Punch' : 'Compressed'})`} min={-100} max={100} defaultValue={0} onChange={(v) => s('curve', v)} />
-      <DrawerFader paramKey="smooth" label="Envelope Smoothing" value={p.smooth} min={0} max={500} step={5} defaultValue={0} unit=" ms" onChange={(v) => s('smooth', v)} />
-    </>
-  );
-}
-
-export { ReverbDrawerView } from './drawers/ReverbDrawerView';
 export { FilterDrawerView } from './drawers/FilterDrawerView';
 export { OverdriveDrawerView } from './drawers/OverdriveDrawerView';
-export { EqDrawerView } from './drawers/EqDrawerView';
 export { PanDrawerView } from './drawers/PanDrawerView';
 export { DensityDrawerView } from './drawers/DensityDrawerView';
 export { DelayDrawerView } from './drawers/DelayDrawerView';

@@ -11,8 +11,10 @@ import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
 import { conditionedValueToHz, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
-import { makeLimiterCurve, normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
+import { normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
+import { MasterBusEngine, mapConsoleToMasterParams } from './MasterBusEngine.js';
 import { renderRawLoopBuffer, renderRawEnvelopeProfile, resolveRawRenderParams } from './raw-renderer.js';
+import { computeTiltShelfParams, applyTiltPCM } from './trackTilt.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -344,7 +346,7 @@ export class SynthEngine {
         this.masterVolVal = 0.8;
         this.masterGainNode = null;
         this._analyser = null;
-        this.limiterNode = null;
+        this.masterBus = null;
         this.limiterMode = DEFAULT_LIMITER_MODE;
         this.activeAudioBuffer = null;
 
@@ -388,6 +390,21 @@ export class SynthEngine {
             this.eqNodes = createEQNodes(this.audioCtx);
 
             this.masterGainNode = this.audioCtx.createGain();
+
+            /* === [MODULE: MASTER BUS CONSOLE] START === */
+            // Master EQ -> Master VCA Comp -> Master Spatial [WIDTH + MONO] -> Master Limiter [PUSH + CEIL + CLN/WRM/BRK].
+            // Built BEFORE the summing bus so its input exists when the mix is routed in.
+            // [ RAW ] relays around it (dry = 1 / wet = 0); FX = dry 0 / wet 1.
+            this.masterBus = new MasterBusEngine(this.audioCtx);
+            this.masterBusDryNode = this.audioCtx.createGain();
+            this.masterBusDryNode.gain.value = 1;
+            this.masterBusWetNode = this.audioCtx.createGain();
+            this.masterBusWetNode.gain.value = 0;
+            this.masterBus.connect(this.masterBusWetNode);
+            this.masterBusWetNode.connect(this.masterGainNode);
+            this.masterBusDryNode.connect(this.masterGainNode);
+            /* === [MODULE: MASTER BUS CONSOLE] END === */
+
             if (this.eqNodes.length > 0) {
                 this.eqNodes[this.eqNodes.length - 1].connect(this.masterGainNode);
             }
@@ -425,11 +442,10 @@ export class SynthEngine {
             // so the summing bus intentionally bypasses the legacy global reverb insert.
             this.masterSumNode = this.audioCtx.createGain();
             this.masterSumNode.gain.value = 1.0;
-            if (this.enableEQ && this.eqNodes.length > 0) {
-                this.masterSumNode.connect(this.eqNodes[0]);
-            } else {
-                this.masterSumNode.connect(this.masterGainNode);
-            }
+            // Summed mix feeds BOTH the Master Bus (FX path) and the dry relay (RAW path).
+            // The legacy eqNodes chain is retired from the live master path: EQ lives in MasterBusEngine.
+            this.masterSumNode.connect(this.masterBus.input);
+            this.masterSumNode.connect(this.masterBusDryNode);
             /* === [MODULE: TRACK SUMMING BUS] END === */
 
             /* === [MODULE: ANALYSER ROUTING] START === */
@@ -437,12 +453,8 @@ export class SynthEngine {
             this._analyser.fftSize = 2048;
             this._analyser.smoothingTimeConstant = 0.5;
 
-            // Route Signal Chain: Master Gain -> Event Horizon Ceiling -> Analyser -> Speakers
-            this.limiterNode = this.audioCtx.createWaveShaper();
-            this.limiterNode.curve = makeLimiterCurve(this.limiterMode);
-            this.limiterNode.oversample = '2x';
-            this.masterGainNode.connect(this.limiterNode);
-            this.limiterNode.connect(this._analyser);
+            // Route Signal Chain: Master Gain -> Analyser -> Monitor Pad -> Speakers (limiting lives in MasterBusEngine)
+            this.masterGainNode.connect(this._analyser);
             // Monitor pad: fixed 0.2 attenuation AFTER limiter + analyser (headphone/speaker safety only)
             this.monitorPadNode = this.audioCtx.createGain();
             this.monitorPadNode.gain.value = 0.2;
@@ -726,6 +738,19 @@ export class SynthEngine {
     }
 
     /**
+     * Live C1 TILT shelves. Gains come from computeTiltShelfParams via buildTiltCoeffs' source of truth:
+     * low shelf = -tiltDb @ 400 Hz, high shelf = +tiltDb @ 1600 Hz. RAW (rackBypassed) forces 0 dB.
+     */
+    _applyVoiceTilt(voice, track, flags) {
+        if (!voice || !voice.tiltLow || !voice.tiltHigh || !this.audioCtx) return;
+        const pct = flags && flags.isBypassed ? 0 : Number(track?.mixer?.tilt ?? 0);
+        const { tiltDb } = computeTiltShelfParams(pct);
+        const now = this.audioCtx.currentTime;
+        voice.tiltLow.gain.setTargetAtTime(-tiltDb, now, 0.02);
+        voice.tiltHigh.gain.setTargetAtTime(tiltDb, now, 0.02);
+    }
+
+    /**
      * Static tanh soft-clip curve for the per-track drive stage (same transfer function and
      * makeup-gain compensation as overdrive-engine.js). driveNorm: 0..1. Returns null = transparent.
      */
@@ -863,6 +888,8 @@ export class SynthEngine {
             }
             this._applyVoiceEq(voice);
         }
+        // C1 TILT EQ: live shelf gains from mixer.tilt (no buffer regen). RAW (rackBypassed) bypasses to 0 dB.
+        this._applyVoiceTilt(voice, track, flags);
         // Module 05 Drawer filter: base cutoff / Q that the CV detune modulates around.
         // When disabled or bypassed (RAW), hard-bypass the filter node (allpass or 20 kHz lowpass with Q=0).
         if (voice.filterNode && this.audioCtx) {
@@ -1103,7 +1130,19 @@ export class SynthEngine {
         eqHigh.connect(sculptBite);
         sculptBite.connect(sculptVca);
         sculptVca.connect(dynComp);
-        dynComp.connect(delayIn);
+        // C1 TILT EQ (Option A): two complementary shelves pivoted at 800 Hz, inserted post-dynamics.
+        // tiltLow (400 Hz, -tiltDb) -> tiltHigh (1600 Hz, +tiltDb). Flat (0 dB) at rest; live-updated via mixer.tilt.
+        const tiltLow = ctx.createBiquadFilter();
+        tiltLow.type = 'lowshelf';
+        tiltLow.frequency.setValueAtTime(400, now);
+        tiltLow.gain.setValueAtTime(0, now);
+        const tiltHigh = ctx.createBiquadFilter();
+        tiltHigh.type = 'highshelf';
+        tiltHigh.frequency.setValueAtTime(1600, now);
+        tiltHigh.gain.setValueAtTime(0, now);
+        dynComp.connect(tiltLow);
+        tiltLow.connect(tiltHigh);
+        tiltHigh.connect(delayIn);
         delayIn.connect(delayDry);
         delayDry.connect(delayOut);
         delayIn.connect(delayNode);
@@ -1139,6 +1178,7 @@ export class SynthEngine {
             sculptBite,
             sculptVca,
             dynComp,
+            tiltLow, tiltHigh,
             delayIn, delayDry, delayNode, delayFeedback, delayWet, delayOut,
             baseDelayFb: delayFeedback.gain.value,
             eqNodes: {
@@ -1913,7 +1953,7 @@ export class SynthEngine {
         this._stopVoiceSource(voice);
         [
             voice.filterNode, voice.preDriveGain, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
-            voice.sculptBite, voice.sculptVca, voice.dynComp,
+            voice.sculptBite, voice.sculptVca, voice.dynComp, voice.tiltLow, voice.tiltHigh,
             voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
             voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
@@ -2372,6 +2412,8 @@ export class SynthEngine {
         cfg.panShaper = shaperOn(mm.pan);
         cfg.dynComp = !flags.isBypassed && Boolean(mm.velocity?.enabled);
         cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
+        // C1 TILT (-100..+100 %). RAW bypass is applied in _renderTrackPCM via isBypassed.
+        cfg.tilt = Math.max(-100, Math.min(100, Number(track?.mixer?.tilt) || 0));
         
         // C2 Dynamics full parameter wiring (expander vs compressor topology, floor, depth, drive, smooth)
         if (cfg.dynComp && mm.velocity) {
@@ -3709,6 +3751,9 @@ export class SynthEngine {
             }
         }
 
+        // C1 TILT (offline mirror of the live shelves): same coefficients, RAW bypasses. Pre-pan mono PCM.
+        applyTiltPCM(audioData, Number(config && config.tilt != null ? config.tilt : 0), { bypass: Boolean(config && config.isBypassed) });
+
         this.applyStereoPan(st, config);
 
         // Render Reverb Engine (Dual Mode: Freeverb or OpenAIR IR Convolution), wrapped in the stereo RMS anchor
@@ -3816,10 +3861,6 @@ export class SynthEngine {
         const targetPanOffset = isPanMapped ? ((config ? config.panOffset : 0) / 100) : 0;
         const mode = config ? config.panMode : 'data';
 
-        const rawStereoWidth = Number(config ? config.stereoWidth : NaN);
-        const targetWidthRatio = (Number.isFinite(rawStereoWidth) ? rawStereoWidth : 100) / 100;
-        const rawMonoBass = Number(config ? config.monoBass : NaN);
-        const targetCrossoverHz = Number.isFinite(rawMonoBass) ? Math.max(0, rawMonoBass) : 140;
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
         const panShaper = config && config.panShaper && isPanMapped ? config.panShaper : null;
@@ -3856,31 +3897,8 @@ export class SynthEngine {
             st.audioDataR[i] = monoSample * Math.sin(angle);
         }
 
-        let lowL = 0, lowR = 0;
-        for (let i = 0; i < st.audioDataSize; i++) {
-            st.dspState.stereoWidth += (targetWidthRatio - st.dspState.stereoWidth) * paramSlewAlpha;
-            st.dspState.monoBass += (targetCrossoverHz - st.dspState.monoBass) * paramSlewAlpha;
-
-            let l = st.audioDataL[i];
-            let r = st.audioDataR[i];
-
-            if (st.dspState.monoBass > 0) {
-                const alpha = (1 - Math.exp(-2 * Math.PI * st.dspState.monoBass / 44100));
-                lowL += alpha * (l - lowL);
-                lowR += alpha * (r - lowR);
-
-                const monoLow = 0.5 * (lowL + lowR);
-                l = monoLow + (l - lowL);
-                r = monoLow + (r - lowR);
-            }
-
-            const mid = 0.5 * (l + r);
-            const side = 0.5 * (l - r);
-            const expandedSide = side * st.dspState.stereoWidth;
-
-            st.audioDataL[i] = mid + expandedSide;
-            st.audioDataR[i] = mid - expandedSide;
-        }
+        // Spatial width + mono-maker are NOT applied per track: they run once on the true master bus
+        // (MasterBusEngine live / processMasterBusOffline offline) for 1:1 live-vs-offline parity.
 
         // Global Anti-Alias & Highpass Filtering
         let hpfS1L = 0, hpfS2L = 0, hpfS1R = 0, hpfS2R = 0;
@@ -3937,9 +3955,40 @@ export class SynthEngine {
 
     setMasterLimiterMode(mode) {
         this.limiterMode = normalizeLimiterMode(mode);
-        if (this.limiterNode) {
-            this.limiterNode.curve = makeLimiterCurve(this.limiterMode);
-        }
+        if (this.masterBus) this.masterBus.setParams({ limiterMode: this.limiterMode });
+    }
+
+    /** Live Master Bus Console parameters (EQ / COMP / Spatial / Limiter). Smoothed inside MasterBusEngine. */
+    setMasterBusParams(params) {
+        if (!this.masterBus || !params) return;
+        const mapped = mapConsoleToMasterParams({ ...params, limiterMode: normalizeLimiterMode(params.limiterMode) });
+        this.limiterMode = mapped.limiterMode;
+        this.masterBus.setParams(mapped);
+    }
+
+    /** RAW (rackBypassed) relays around the Master Bus. Dry/wet invariant: RAW = dry 1 / wet 0; FX = dry 0 / wet 1. */
+    setMasterBusRawBypass(rackBypassed) {
+        if (!this.audioCtx || !this.masterBusDryNode || !this.masterBusWetNode) return;
+        const now = this.audioCtx.currentTime;
+        const dry = rackBypassed ? 1 : 0;
+        const wet = rackBypassed ? 0 : 1;
+        this.masterBusDryNode.gain.setTargetAtTime(dry, now, 0.01);
+        this.masterBusWetNode.gain.setTargetAtTime(wet, now, 0.01);
+    }
+
+    /** Real-time master meters for the C3 [ GR | OUT ] LED bar. Null before the audio context exists. */
+    getMasterMeters() {
+        if (!this.masterBus) return null;
+        const levels = this.masterBus.getOutputLevels();
+        const l = levels.left;
+        const r = levels.right;
+        return {
+            grDb: this.masterBus.getGainReductionDb(),
+            outPeakDb: Math.max(l.peakDb, r.peakDb),
+            outRmsDb: Math.max(l.rmsDb, r.rmsDb),
+            outLeftDb: l.peakDb,
+            outRightDb: r.peakDb,
+        };
     }
 
     setMasterVolume(valPercent) {

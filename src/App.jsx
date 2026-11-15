@@ -92,7 +92,7 @@ export function App() {
         <MasterRack
           onExportMidi={exportMidi}
           onExportWav={exportWav}
-          irEngine={irEngine}
+          synth={synth}
         />
       </div>
 

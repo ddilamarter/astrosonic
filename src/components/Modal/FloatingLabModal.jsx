@@ -10,10 +10,8 @@ import { useLiveVault } from '../archetypes/StagingBay/useLiveVault.js';
 import {
   SculptDrawerView,
   PitchDrawerView,
-  VelocityDrawerView,
   FilterDrawerView,
   OverdriveDrawerView,
-  EqDrawerView,
   PanDrawerView,
   DensityDrawerView,
   DelayDrawerView
@@ -41,12 +39,7 @@ function IngestLabFloatingView() {
             data-slot={`ingest-view-${t.id}`}
             aria-pressed={view === t.id}
             onClick={() => setView(t.id)}
-            className="px-2 py-0.5 rounded text-[11px] font-mono font-bold cursor-pointer"
-            style={{
-              border: `1px solid ${view === t.id ? 'var(--accent)' : 'var(--border)'}`,
-              color: view === t.id ? 'var(--accent)' : 'var(--text-main)',
-              background: view === t.id ? 'var(--accent-soft)' : 'transparent'
-            }}
+            className={`btn-hw btn-hw-sm${view === t.id ? ' is-active' : ''}`}
           >
             {t.label}
           </button>
@@ -78,10 +71,8 @@ const LAB_REGISTRY = {
   // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
   MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 360, minH: 220 },
   MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 560, minH: 260 },
-  MOD_VELOCITY: { title: '03 VELOCITY', icon: '∿', View: VelocityDrawerView, minW: 360, minH: 220 },
   MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 560, minH: 260 },
   MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
-  MOD_EQ: { title: '07 EQ', icon: '∿', View: EqDrawerView, minW: 360, minH: 220 },
   MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 560, minH: 260 },
   MOD_DENSITY: { title: '09 RHYTHM', icon: '∿', View: DensityDrawerView, minW: 560, minH: 260 },
   MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 560, minH: 260 }
@@ -171,7 +162,7 @@ function LabWindow({ type, entry }) {
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
-  const chromeBtn = 'px-2 h-6 rounded border border-[var(--border)] text-[13px] font-mono text-[var(--text-main)] hover:bg-[var(--accent-soft)] cursor-pointer';
+  const chromeBtn = 'btn-hw btn-hw-icon';
 
   const panelStyle = isMaximized
     ? { left: 8, top: 8, width: 'calc(100vw - 16px)', height: 'calc(100vh - 16px)' }
@@ -212,9 +203,9 @@ function LabWindow({ type, entry }) {
         >
           <span className="text-sm font-mono font-bold tracking-wider">{lab.icon} {lab.title.toUpperCase()}</span>
           <div className="ml-auto flex items-center gap-1.5">
-            <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>[ ⛶ ]</button>
+            <button type="button" className={chromeBtn} title={isMaximized ? 'Restore' : 'Maximize'} aria-label="Maximize or restore lab" onClick={toggleMaximize}>⛶</button>
             <C2WindowPowerJewel labType={type} />
-            <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>[ ✕ ]</button>
+            <button type="button" className={chromeBtn} title="Close" aria-label="Close lab" onClick={closeFloatingLab}>✕</button>
           </div>
         </div>
 

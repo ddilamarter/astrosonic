@@ -4,6 +4,7 @@ import { useAppStore, TRACK_PALETTE, TRACK_PALETTE_NAMES, MAX_TRACKS } from '../
 import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
 import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
 import { DatasetPickerPopover } from './Common/DatasetPickerPopover.jsx';
+import { wheelSteppedValue } from './Common/SliderRow.jsx';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
 const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
@@ -110,6 +111,11 @@ export default function TrackManager() {
   const formatPan = (val) => {
     if (val === 0) return 'C';
     return val < 0 ? `L${Math.abs(val)}` : `R${val}`;
+  };
+
+  const formatTilt = (val) => {
+    if (val === 0) return '0%';
+    return val > 0 ? `+${val}%` : `${val}%`;
   };
 
   return (
@@ -401,6 +407,52 @@ export default function TrackManager() {
                     />
                     <span className="text-[9px] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
                       {formatPan(mixer.pan)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-0.5">
+                    <span className="text-[9px] font-medium text-[var(--text-muted,#94a3b8)] w-7 shrink-0">
+                      TILT
+                    </span>
+                    <input
+                      type="range"
+                      min="-100"
+                      max="100"
+                      step="1"
+                      data-slot="c1-tilt-fader"
+                      value={mixer.tilt ?? 0}
+                      style={{ accentColor: trackColor, '--fader-accent': trackColor }}
+                      onDoubleClick={() => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'tilt', 0);
+                      }}
+                      onChange={(e) => {
+                        setSelectedTrackId(track.id);
+                        updateTrackMixer(track.id, 'tilt', Number(e.target.value));
+                      }}
+                      ref={(el) => {
+                        if (!el || el.dataset.wheelBound) return;
+                        el.dataset.wheelBound = '1';
+                        el.addEventListener('wheel', (e) => {
+                          e.preventDefault();
+                          setSelectedTrackId(track.id);
+                          const cur = useAppStore.getState().tracks.find((t) => t.id === track.id);
+                          const curTilt = cur?.mixer?.tilt ?? 0;
+                          const next = wheelSteppedValue({
+                            value: curTilt,
+                            min: -100,
+                            max: 100,
+                            step: 1,
+                            deltaY: e.deltaY,
+                            shiftKey: e.shiftKey,
+                          });
+                          if (next !== curTilt) updateTrackMixer(track.id, 'tilt', next);
+                        }, { passive: false });
+                      }}
+                      className="mixer-fader w-full"
+                    />
+                    <span className="text-[9px] font-semibold text-[var(--text-muted,#94a3b8)] font-mono w-9 text-right shrink-0">
+                      {formatTilt(mixer.tilt ?? 0)}
                     </span>
                   </div>
                 </div>
