@@ -58,7 +58,7 @@ test.describe('Track C Phase 2B: TILT, 8-module declutter, Master Bus Console', 
     await expect(page.locator(C3_LIMITER_MODE)).toHaveCount(1);
     await expect(page.locator(C3_DOCK)).toHaveCount(1);
     await expect(page.locator(EXPORT_WAV)).toBeVisible();
-    await expect(page.locator('[data-slot="master-comp-thresh"]').first()).toHaveAttribute('data-value', '-18');
+    await expect(page.locator('[data-slot="master-comp-thresh"]').first()).toHaveAttribute('data-value', '-20');
     await expect(page.locator(EXPORT_MIDI)).toBeVisible();
     await expect(page.locator(EXPORT_WAV)).toHaveText('Export Audio [.wav]');
     await expect(page.locator(EXPORT_MIDI)).toHaveText('Export MIDI [.mid]');

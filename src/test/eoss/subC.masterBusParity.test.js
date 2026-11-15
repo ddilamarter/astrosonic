@@ -102,17 +102,17 @@ describe('Sub-C EOSS: Master Bus Console live/offline parity', () => {
     for (let i = 0; i < N; i++) expect(raw.left[i]).toBeCloseTo(src[i], 6);
   });
 
-  it('6-knob COMP contract: 4-step ratio and sidechain FILTER detents, threshold -36..0, makeup 0..18', () => {
+  it('6-knob COMP contract: 4-step ratio and sidechain FILTER detents, threshold -50..0, makeup 0..18', () => {
     expect(COMP_RATIOS).toEqual([2, 4, 6, 10]);
     expect(SC_FILTER_HZ).toEqual([20, 60, 100, 160]);
     expect(sanitizeMasterParams({ ratio: 4 }).ratio).toBe(4);
     expect(sanitizeMasterParams({ ratio: 8 }).ratio).toBe(DEFAULT_MASTER_PARAMS.ratio);
     expect(sanitizeMasterParams({ scFilterHz: 100 }).scFilterHz).toBe(100);
     expect(sanitizeMasterParams({ scFilterHz: 75 }).scFilterHz).toBe(DEFAULT_MASTER_PARAMS.scFilterHz);
-    expect(sanitizeMasterParams({ thresholdDb: -50 }).thresholdDb).toBe(-40);
+    expect(sanitizeMasterParams({ thresholdDb: -60 }).thresholdDb).toBe(-50);
     expect(sanitizeMasterParams({ thresholdDb: -40 }).thresholdDb).toBe(-40);
-    expect(DEFAULT_MASTER_PARAMS.thresholdDb).toBe(-18);
-    expect(DEFAULT_MASTER_PARAMS.kneeDb).toBe(3);
+    expect(DEFAULT_MASTER_PARAMS.thresholdDb).toBe(-20);
+    expect(DEFAULT_MASTER_PARAMS.kneeDb).toBe(6);
     expect(sanitizeMasterParams({ kneeDb: 99 }).kneeDb).toBe(40);
     expect(sanitizeMasterParams({ makeupDb: 30 }).makeupDb).toBe(18);
   });

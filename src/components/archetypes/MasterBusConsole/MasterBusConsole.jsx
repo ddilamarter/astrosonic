@@ -119,7 +119,7 @@ const EqCurve = React.memo(function EqCurve({ params }) {
 });
 
 const DEFAULT_STATE = {
-  compBypass: false, eqBypass: false, thresh: -18, attack: 10, release: 150, ratio: 2, makeup: 0,
+  compBypass: false, eqBypass: false, thresh: -20, attack: 10, release: 150, ratio: 2, makeup: 0,
   sub: 20, low: 0, mid: 0, air: 0, width: 1, mono: 0, push: 0, ceil: -0.1, limiterMode: 'clean',
 };
 
@@ -232,7 +232,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
               <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-comp-attack" label="Attack" min={0.1} max={100} step={0.1} unit="ms" value={p.attack} onChange={(v) => set('attack', v)} />
               <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-comp-release" label="Release" min={10} max={1000} step={1} unit="ms" value={p.release} onChange={(v) => set('release', v)} />
               <L2RotaryKnob size="micro" detents={FILTER_DETENTS} dataSlot="master-comp-filter" label="Filter" value={p.scFilter} onChange={(v) => set('scFilter', v)} />
-              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-comp-thresh" label="Threshold" min={-40} max={0} step={0.5} unit="dB" value={p.thresh} onChange={(v) => set('thresh', v)} />
+              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-comp-thresh" label="Threshold" min={-50} max={0} step={0.5} unit="dB" value={p.thresh} onChange={(v) => set('thresh', v)} />
               <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-comp-makeup" label="Makeup" min={0} max={18} step={0.5} unit="dB" value={p.makeup} onChange={(v) => set('makeup', v)} />
               <L2RotaryKnob size="micro" detents={RATIO_DETENTS} dataSlot="master-comp-ratio" label="Ratio" value={p.ratio} onChange={(v) => set('ratio', v)} />
             </div>

@@ -34,7 +34,7 @@ const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'D
 // Master Bus snapshot hydration: whitelists known keys, falls back to the calibrated defaults.
 // Accepts the full masterBus shape (session / user presets) or a legacy { masterLimiterMode } stub.
 const MASTER_BUS_DEFAULTS = Object.freeze({
-  eqEnabled: true, compEnabled: true, sub: 20, low: 0, mid: 0, air: 0, thresh: -18, ratio: 2,
+  eqEnabled: true, compEnabled: true, sub: 20, low: 0, mid: 0, air: 0, thresh: -20, ratio: 2,
   attack: 10, release: 150, makeup: 0, scFilter: 20, spatialEnabled: true, limiterEnabled: true,
   width: 1, mono: 0, push: 0, ceil: -0.3, limiterMode: 'clean',
 });
@@ -89,7 +89,19 @@ const resolveLabKey = (labs, type) => {
   return best;
 };
 
-export const MAX_TRACKS = 3;
+export const MAX_TRACKS = 4;
+
+// Developer Mode (Show Preset JSON Harvester). Persisted to localStorage (not the session slice),
+// defaults ON for now so the harvester is available; flip OFF before v1.0 release.
+export const DEV_MODE_STORAGE_KEY = 'astrosonic-dev-mode';
+const readDevMode = () => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DEV_MODE_STORAGE_KEY) : null;
+    return raw === null ? true : raw === 'true';
+  } catch (e) {
+    return true;
+  }
+};
 
 export const TRACK_PALETTE = [
   '#d48b94', // 1. Dusty Rose
@@ -295,6 +307,14 @@ const FLAGSHIP_PRESET = FACTORY_GLOBAL_PRESETS[DEFAULT_GLOBAL_PRESET_KEY];
 const FLAGSHIP_TRANSPORT = (FLAGSHIP_PRESET && FLAGSHIP_PRESET.globalTransport) || {};
 
 export const useAppStore = create(persist((set, get) => ({
+  // --- DEVELOPER MODE (localStorage-persisted, excluded from the session slice) ---
+  devMode: readDevMode(),
+  setDevMode: (bool) => {
+    const next = Boolean(bool);
+    try { localStorage.setItem(DEV_MODE_STORAGE_KEY, String(next)); } catch (e) { /* storage unavailable */ }
+    set({ devMode: next });
+  },
+
   // --- GLOBAL CONSOLE PRESETS (C0.6b) ---
   globalPresetKey: DEFAULT_GLOBAL_PRESET_KEY,
   userGlobalPresets: readUserGlobalPresets(),
@@ -477,7 +497,7 @@ export const useAppStore = create(persist((set, get) => ({
     low: 0,
     mid: 0,
     air: 0,
-    thresh: -18,
+    thresh: -20,
     ratio: 2,
     attack: 10,
     release: 150,
@@ -754,7 +774,7 @@ export const useAppStore = create(persist((set, get) => ({
   bundleManifest: false,
   setBundleManifest: (bundleManifest) => set({ bundleManifest: Boolean(bundleManifest) }),
   updateTrackMixer: (id, key, val) => set((s) => {
-    // Track TILT is an integer percentage hard-clamped to -100..+100 (+/-6 dB shelves in the DSP).
+    // Track TILT is an integer percentage hard-clamped to -100..+100 (+/-11 dB shelves in the DSP).
     const v = key === 'tilt' ? Math.max(-100, Math.min(100, Math.round(Number(val) || 0))) : val;
     return { tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: v } } : t) };
   }),
@@ -1102,7 +1122,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, ingestDraft, userGlobalPresets, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, ingestDraft, userGlobalPresets, devMode, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration
@@ -1156,7 +1176,7 @@ export const useAppStore = create(persist((set, get) => ({
         mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod ? withSoundShaper(k, { ...mod, cutoffHigh: mod.cutoffHigh ?? 3400, pipSnap: Boolean(mod.pipSnap) }) : withSoundShaper(k, mod)]))
       }));
     }
-    if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 3-track ceiling
+    if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 4-track ceiling
     merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
     const knownCustom = new Set(merged.customDatasets.map((d) => d?.id));
     const guardType = (dt) => (isCustomId(dt) && !knownCustom.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);

@@ -118,6 +118,15 @@ export function computeCompressorGainReductionDb(inputDb, { thresholdDb, ratio, 
   return clamp(-reduction, -12, 0) || 0; // `|| 0` normalises -0 to +0
 }
 
+// Chromium's DynamicsCompressorNode injects hidden automatic makeup gain as a function of threshold and
+// ratio. This cancel stage removes that boost (dB <= 0) so MAKEUP is the sole manual makeup and lowering
+// THRESHOLD reduces output level, matching masterBusOffline.js. Unity (0 dB) when compression is bypassed.
+export function computeAutoMakeupCancelDb({ thresholdDb, ratio, compBypass = false }) {
+  if (compBypass) return 0;
+  const cancelDb = thresholdDb * (1 - 1 / ratio) * 0.75;
+  return Math.min(0, cancelDb) || 0; // `|| 0` normalises -0 to +0
+}
+
 // Limiter transfer shaping on the normalized domain [-1, 1]. Output is always within
 // [-ceilingLin, ceilingLin] and therefore strictly bounded inside [-1, 1].
 export function limiterShapeOnly(x, mode) {
@@ -158,8 +167,8 @@ export const DEFAULT_MASTER_PARAMS = Object.freeze({
   midTiltDb: 0,
   airShelfDb: 0,
   airHz: EQ_FREQ.airDefaultHz,
-  thresholdDb: -18,
-  kneeDb: 3,
+  thresholdDb: -20,
+  kneeDb: 6,
   ratio: 2,
   attackMs: 10,
   releaseMs: 150,
@@ -214,7 +223,7 @@ export function sanitizeMasterParams(p) {
     midTiltDb: clamp(n(p.midTiltDb, d.midTiltDb), -6, 6),
     airShelfDb: clamp(n(p.airShelfDb, d.airShelfDb), -6, 6),
     airHz: clamp(n(p.airHz, d.airHz), 10000, 16000),
-    thresholdDb: clamp(n(p.thresholdDb, d.thresholdDb), -40, 0),
+    thresholdDb: clamp(n(p.thresholdDb, d.thresholdDb), -50, 0),
     kneeDb: clamp(n(p.kneeDb, d.kneeDb), 0, 40),
     ratio: COMP_RATIOS.includes(Number(p.ratio)) ? Number(p.ratio) : d.ratio,
     attackMs: clamp(n(p.attackMs, d.attackMs), 0.1, 100),
@@ -355,6 +364,7 @@ export class MasterBusEngine {
     this.comp = ctx.createDynamicsCompressor();
     this.compWet = ctx.createGain();
     this.compDry = ctx.createGain();
+    this.autoMakeupCancel = ctx.createGain();
     this.makeup = ctx.createGain();
     this.compOut = ctx.createGain();
     this.compOut.channelCountMode = 'explicit';
@@ -445,6 +455,7 @@ export class MasterBusEngine {
     set(this.comp.knee, p.kneeDb);
     set(this.comp.attack, p.attackMs / 1000);
     set(this.comp.release, p.releaseMs / 1000);
+    set(this.autoMakeupCancel.gain, dbToLin(computeAutoMakeupCancelDb(p)));
     set(this.makeup.gain, p.compBypass ? 1 : dbToLin(p.makeupDb));
     set(this.compWet.gain, p.compBypass ? 0 : 1);
     set(this.compDry.gain, p.compBypass ? 1 : 0);
@@ -518,7 +529,7 @@ export class MasterBusEngine {
   dispose() {
     [this.input, this.eqHpf, this.eqLow, this.eqMid, this.eqAir, this.eqWet, this.eqDry, this.eqOut,
       this.scLpfA, this.scLpfB, this.scHpfA, this.scHpfB, this.scBassBand, this.scTopBand,
-      this.comp, this.compWet, this.compDry, this.makeup, this.compOut, this.splitter, this.gMidL,
+      this.comp, this.compWet, this.compDry, this.autoMakeupCancel, this.makeup, this.compOut, this.splitter, this.gMidL,
       this.gMidR, this.gSideL, this.gSideR, this.midBus, this.sideBus, this.width, this.monoLpf,
       this.monoRemove, this.sideOut, this.sideInv, this.outL, this.outR, this.stereo, this.pushGain,
       this.shaper, this.safety, this.spatialWet, this.spatialDry, this.spatialOut,
@@ -547,7 +558,8 @@ export class MasterBusEngine {
     this.scLpfB.connect(this.scBassBand);
     this.scTopBand.connect(this.comp);
     this.comp.connect(this.compWet);
-    this.compWet.connect(this.makeup);
+    this.compWet.connect(this.autoMakeupCancel);
+    this.autoMakeupCancel.connect(this.makeup);
     this.makeup.connect(this.compOut);
     this.scBassBand.connect(this.compOut);
     this.eqOut.connect(this.compDry);

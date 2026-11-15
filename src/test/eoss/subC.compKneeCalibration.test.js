@@ -1,5 +1,5 @@
 /**
- * Sub-C EOSS: Master COMP calibration. Threshold -40..0 (default -18), 3 dB soft knee.
+ * Sub-C EOSS: Master COMP calibration. Threshold -50..0 (default -20), 6 dB soft knee.
  * Verifies the shared static curve used by offline export and live engine, and that
  * pulling THRESHOLD down produces real gain reduction on typical -24..-12 dBFS material.
  */
@@ -13,11 +13,11 @@ const N = 8192;
 const sine = (f, amp) => Float32Array.from({ length: N }, (_, i) => Math.sin(2 * Math.PI * f * i / SR) * amp);
 
 describe('Sub-C EOSS: Master COMP threshold / knee calibration', () => {
-  it('defaults to THRESHOLD -18 dB with a 3 dB knee, range -40..0', () => {
-    expect(DEFAULT_MASTER_PARAMS.thresholdDb).toBe(-18);
-    expect(DEFAULT_MASTER_PARAMS.kneeDb).toBe(3);
+  it('defaults to THRESHOLD -20 dB with a 6 dB knee, range -50..0', () => {
+    expect(DEFAULT_MASTER_PARAMS.thresholdDb).toBe(-20);
+    expect(DEFAULT_MASTER_PARAMS.kneeDb).toBe(6);
     expect(sanitizeMasterParams({ thresholdDb: 5 }).thresholdDb).toBe(0);
-    expect(sanitizeMasterParams({ thresholdDb: -99 }).thresholdDb).toBe(-40);
+    expect(sanitizeMasterParams({ thresholdDb: -99 }).thresholdDb).toBe(-50);
     expect(mapConsoleToMasterParams({ thresh: -40 }).thresholdDb).toBe(-40);
   });
 

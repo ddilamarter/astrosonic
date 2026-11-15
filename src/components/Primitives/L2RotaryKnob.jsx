@@ -362,7 +362,7 @@ export function L2RotaryKnob({
             borderRadius: '50%',
             cursor: 'ns-resize',
             touchAction: 'none',
-            background: 'radial-gradient(circle closest-side, transparent calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 5px), transparent calc(100% - 5px)), radial-gradient(circle at 50% 42%, #1e2633 0%, #10151d 100%)',
+            background: 'radial-gradient(circle closest-side, transparent calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 6px), rgba(255,255,255,0.04) calc(100% - 5px), transparent calc(100% - 5px)), radial-gradient(circle at 50% 50%, rgba(34, 211, 238, 0.14) 0%, rgba(34, 211, 238, 0.06) 28%, rgba(20, 26, 36, 0) 48%), radial-gradient(circle at 50% 42%, #1e2633 0%, #141a24 60%, #0e131b 100%)',
             border: '1px solid #2c3645',
             boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.75), inset 0 0 0 1px rgba(0,0,0,0.5), 0 2px 6px rgba(0,0,0,0.6)',
             transform: `rotate(${angle}deg)`,
