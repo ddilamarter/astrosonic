@@ -376,8 +376,7 @@ export function MappingDeck() {
             readouts={[
               ['DRIVE', `${driveState.drive}%`, 'drive'],
               ['TONE', `${driveState.tone}Hz`, 'tone'],
-              ['WARM', `${driveState.warmth}%`, 'warmth'],
-              ['MIX', `${driveState.mix}%`, 'mix']
+              ['WARM', `${driveState.warmth}%`, 'warmth']
             ]}
             activeColor={activeColor}
           />
@@ -393,8 +392,7 @@ export function MappingDeck() {
             onToggle={() => updateTrackModule(activeTrack?.id, 'delay', 'enabled', !delayState.enabled)}
             badge={delayState.time}
             readouts={[
-              ['FEEDBACK', `${delayState.feedback}%`, 'feedback'],
-              ['MIX', `${delayState.mix}%`, 'mix']
+              ['FEEDBACK', `${delayState.feedback}%`, 'feedback']
             ]}
             activeColor={activeColor}
           />

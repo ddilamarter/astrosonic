@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 // L2-FDR canonical console fader. Brushed aluminum cap in a milled well,
 // matching L2RotaryKnob hardware tokens.
@@ -22,6 +22,7 @@ export function L2Fader({
   size = 'standard',
   steps,
   dataSlot = 'L2-FDR',
+  hideReadout = false,
 }) {
   const tier = SIZE_TIERS[size] || SIZE_TIERS.standard;
   const CAP_LONG = tier.capLong;
@@ -55,13 +56,79 @@ export function L2Fader({
     if (v !== value && onChange) onChange(v);
   };
 
-  const fromPointer = (e) => {
+  const valueFromPointer = (clientX, clientY) => {
     const rect = trackRef.current.getBoundingClientRect();
-    const raw = vertical ? e.clientY - rect.top : e.clientX - rect.left;
-    const p = Math.max(0, Math.min(travel, raw - CAP_LONG / 2));
-    const frac = vertical ? 1 - p / travel : p / travel;
-    emit(snap(min + frac * range));
+    const raw = vertical ? clientY - rect.top : clientX - rect.left;
+    const rel = raw - CAP_LONG / 2;
+    // Within 2px of either track end snaps to the exact end value (prevents 1%-2% / 98%-99% sticking).
+    let frac;
+    if (rel <= 2) frac = vertical ? 1 : 0;
+    else if (rel >= travel - 2) frac = vertical ? 0 : 1;
+    else frac = vertical ? 1 - rel / travel : rel / travel;
+    return snap(min + frac * range);
   };
+
+  // Latest render values for native listeners and rAF callbacks (avoids stale closures).
+  const latestRef = useRef(null);
+  latestRef.current = { clamped, emit, snap, steps, hasSteps, step, min, max, onChange, valueFromPointer };
+  const rafRef = useRef(null);
+  const pendingPointerRef = useRef(null);
+
+  const fromPointer = (clientX, clientY) => {
+    emit(valueFromPointer(clientX, clientY));
+  };
+
+  // 60fps coalescing: pointer moves store the latest position; one rAF per frame resolves and emits.
+  // emit() already skips when the snapped value equals the current prop value.
+  const commitPointer = (x, y) => {
+    const cur = latestRef.current;
+    cur.emit(cur.valueFromPointer(x, y));
+  };
+
+  const flushPointer = () => {
+    rafRef.current = null;
+    const p = pendingPointerRef.current;
+    pendingPointerRef.current = null;
+    if (!p || !dragRef.current) return;
+    commitPointer(p.x, p.y);
+  };
+
+  const cancelPendingPointer = () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    pendingPointerRef.current = null;
+  };
+
+  // Native non-passive wheel (React onWheel is passive, so preventDefault would be ignored).
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      const cur = latestRef.current;
+      if (!cur || !cur.onChange || e.deltaY === 0) return;
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const span = cur.max - cur.min;
+      const stepSize = e.shiftKey ? cur.step : Math.max(cur.step, Math.round(span * 0.02));
+      let next;
+      if (cur.hasSteps) {
+        const sorted = [...cur.steps].sort((a, b) => a.value - b.value);
+        const idx = sorted.findIndex((s) => s.value === cur.snap(cur.clamped));
+        const nextIdx = Math.max(0, Math.min(sorted.length - 1, idx + dir));
+        next = sorted[nextIdx].value;
+      } else {
+        next = cur.snap(Math.max(cur.min, Math.min(cur.max, cur.clamped + dir * stepSize)));
+      }
+      if (next !== cur.clamped) cur.emit(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      pendingPointerRef.current = null;
+    };
+  }, []);
 
   const onPointerDown = (e) => {
     if (e.currentTarget.setPointerCapture) {
@@ -69,14 +136,23 @@ export function L2Fader({
     }
     dragRef.current = true;
     setDragging(true);
-    fromPointer(e);
+    cancelPendingPointer();
+    fromPointer(e.clientX, e.clientY);
   };
   const onPointerMove = (e) => {
-    if (dragRef.current) fromPointer(e);
+    if (!dragRef.current) return;
+    pendingPointerRef.current = { x: e.clientX, y: e.clientY };
+    if (rafRef.current === null) rafRef.current = requestAnimationFrame(flushPointer);
   };
   const onPointerUp = () => {
+    // Commit the final pending coordinate before the frame is canceled so fast edge drags land on 0% / 100%.
+    const pending = pendingPointerRef.current;
+    if (rafRef.current !== null && pending && dragRef.current) {
+      commitPointer(pending.x, pending.y);
+    }
     dragRef.current = null;
     setDragging(false);
+    cancelPendingPointer();
   };
 
   const onKeyDown = (e) => {
@@ -246,6 +322,7 @@ export function L2Fader({
           <div style={notch} />
         </div>
       </div>
+      {hideReadout ? null : (
       <div
         data-slot={`${dataSlot}-readout`}
         style={{
@@ -263,6 +340,7 @@ export function L2Fader({
       >
         {readout}
       </div>
+      )}
     </div>
   );
 }

@@ -43,7 +43,9 @@ export function ReverbLabView() {
   const engine = useMemo(() => getSharedIREngine(), []);
   // Always target the active/selected track
   const target = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
+  const rackBypassed = useAppStore((s) => s.rackBypassed);
   const rev = target?.mappingModules?.reverb || {};
+  const isReverbEnabled = !rackBypassed && Boolean(target?.mappingModules?.reverb?.enabled);
   const color = target?.color || '#00e5ff';
 
   const [tab, setTab] = useState(rev.mode === 'alg' ? 'alg' : 'conv'); // 'conv' | 'alg'
@@ -133,13 +135,13 @@ export function ReverbLabView() {
     peaksRef.current = { peaks: computePeaks(buffer, PEAK_COLS), duration: buffer?.duration || 1 };
   }, [buffer]);
   const dampEff = tab === 'alg' ? algDamp : damp;
-  liveRef.current = { preDelay, color, damp: dampEff, mix, lowCut };
+  liveRef.current = { preDelay, color, damp: dampEff, mix, lowCut, enabled: isReverbEnabled };
 
   // Push fader changes into a running audition graph immediately
   useEffect(() => {
     const a = auditionRef.current;
-    if (a?.handle) a.handle.update({ preDelay, damp: dampEff, mix, lowCut });
-  }, [preDelay, dampEff, mix, lowCut]);
+    if (a?.handle) a.handle.update({ preDelay, damp: dampEff, mix, lowCut, enabled: isReverbEnabled });
+  }, [preDelay, dampEff, mix, lowCut, isReverbEnabled]);
 
   // Swap the convolver impulse instantly when the space/preset changes (no commit required)
   useEffect(() => {

@@ -42,6 +42,62 @@ const WAH_DRIVE_GAIN = (h) => 1 + 1.4 * h;
 
 
 /**
+ * DRY/WET module mix (compact header fader): clamp(mix ?? 100, 0, 100) / 100 -> wet fraction w (d = 1 - w).
+ * Pure helper; callers skip the blend entirely when the result is 100 (zero-regression fast path).
+ */
+// Modules whose DRY/WET mix is live-wired (taps for filter/overdrive/density/pan, harmonizer for pitch).
+const DSP_MIX_LIVE_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
+
+export function dspMixWet(mix) {
+  if (mix == null) return 100;
+  const n = Number(mix);
+  return Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100, n))) : 100;
+}
+
+// Perceptual DRY/WET taper exponent: w = x^1.35 with x = mix / 100 (0 and 1 map exactly).
+const DSP_MIX_TAPER_EXP = 1.35;
+
+/** Tapered wet weight w in [0, 1] for a 0..100 DRY/WET fader (exact 0 at 0%, exact 1 at 100%). d = 1 - w. */
+export function dspMixTaper(mix) {
+  const x = dspMixWet(mix) / 100;
+  if (x === 0) return 0;
+  if (x === 1) return 1;
+  return Math.pow(x, DSP_MIX_TAPER_EXP);
+}
+
+/**
+ * Click-free live gain glide: anchors the current value (cancelAndHoldAtTime when supported, otherwise
+ * cancelScheduledValues + value anchor) and eases toward target with a 15 ms time constant.
+ */
+function glideTapGain(param, target, t, tau = 0.015) {
+  if (!param) return;
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    param.cancelAndHoldAtTime(t);
+  } else {
+    if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(t);
+    if (typeof param.setValueAtTime === 'function') param.setValueAtTime(param.value, t);
+  }
+  param.setTargetAtTime(target, t, tau);
+}
+
+/** 09 RHYTHM DRY/WET subtractive-gate taper: w = 1 - (1 - x)^1.65 (0 -> 0, 1% -> ~0.016, 50% -> ~0.681, 100% -> 1). */
+export function dspDensityTaper(mix) {
+  const x = Math.max(0, Math.min(100, Number(dspMixWet(mix)))) / 100;
+  if (x === 0) return 0;
+  if (x === 1) return 1;
+  return 1 - Math.pow(1 - x, 1.65);
+}
+
+/** In-place parallel crossfade: buf[i] = dry[i] * (1 - w) + buf[i] * w, where w = dspMixTaper(mix). */
+export function dspMixBlend(buf, dry, size, mix) {
+  const w = dspMixTaper(mix);
+  const d = 1 - w;
+  for (let i = 0; i < size; i++) buf[i] = dry[i] * d + buf[i] * w;
+  return buf;
+}
+
+
+/**
  * 05 FILTER VOCAL WAH (offline): per-64-sample-block RBJ biquad retune driven by computeFilterVocalWah.
  * Mirrors the live Web Audio BiquadFilterNode: lowpass/highpass Q in dB, bandpass Q linear.
  */
@@ -534,13 +590,82 @@ export class SynthEngine {
     }
 
     /**
+     * DEV-only passive speaker tap. Connects an AnalyserNode (fftSize 2048) to the final master output node
+     * (masterGainNode, before the monitor pad and ctx.destination) and samples it for durationMs.
+     * The analyser has no outgoing connection, so the audible path is unchanged.
+     * Returns { rms, peak, crestDb, dominantFreqHz, spectralCentroidHz, frames }.
+     */
+    async captureLiveOutput(durationMs = 300) {
+        if (!import.meta.env.DEV) return null;
+        this.initAudioContext();
+        if (!this.masterGainNode || !this.audioCtx) return null;
+        const ctx = this.audioCtx;
+        if (ctx.state === 'suspended') await ctx.resume();
+        const tap = ctx.createAnalyser();
+        tap.fftSize = 2048;
+        const tdBuf = new Float32Array(tap.fftSize);
+        const fdBuf = new Float32Array(tap.frequencyBinCount);
+        const powerAcc = new Float64Array(tap.frequencyBinCount);
+        this.masterGainNode.connect(tap);
+        let sumSq = 0;
+        let sampleCount = 0;
+        let peak = 0;
+        let frames = 0;
+        const start = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const sampleOnce = () => {
+            tap.getFloatTimeDomainData(tdBuf);
+            for (let i = 0; i < tdBuf.length; i++) {
+                const v = tdBuf[i];
+                sumSq += v * v;
+                const a = Math.abs(v);
+                if (a > peak) peak = a;
+            }
+            sampleCount += tdBuf.length;
+            tap.getFloatFrequencyData(fdBuf);
+            for (let k = 0; k < fdBuf.length; k++) powerAcc[k] += Math.pow(10, fdBuf[k] / 10);
+            frames++;
+        };
+        // setInterval (not rAF) so headless Chromium keeps sampling while the page is unfocused.
+        await new Promise((resolve) => {
+            const timer = setInterval(() => {
+                sampleOnce();
+                if (now() - start >= durationMs) {
+                    clearInterval(timer);
+                    resolve();
+                }
+            }, 16);
+        });
+        try { this.masterGainNode.disconnect(tap); } catch (e) { /* noop */ }
+        const rms = sampleCount ? Math.sqrt(sumSq / sampleCount) : 0;
+        let bestBin = 0;
+        let powerSum = 0;
+        let weightedFreq = 0;
+        const binHz = ctx.sampleRate / tap.fftSize;
+        for (let k = 1; k < powerAcc.length; k++) {
+            const p = powerAcc[k];
+            powerSum += p;
+            weightedFreq += p * k * binHz;
+            if (p > powerAcc[bestBin]) bestBin = k;
+        }
+        return {
+            rms,
+            peak,
+            crestDb: 20 * Math.log10((peak + 1e-9) / (rms + 1e-9)),
+            dominantFreqHz: bestBin * binHz,
+            spectralCentroidHz: powerSum > 0 ? weightedFreq / powerSum : 0,
+            frames
+        };
+    }
+
+    /**
      * Reverb Lab in-situ audition. Builds an isolated send/return on the synth AudioContext:
      *   masterSumNode (tap) -> send -> predelay -> convolver -> lowpass -> highpass -> wet -> masterGain
      * Always live: only the wet tail is added (the dry signal already plays through the normal chain).
      * `buffer` may be any AudioBuffer-like object (getChannelData / numberOfChannels / length / sampleRate).
      * Returns { ctx, startedAt, duration, update(params), setBuffer(buf), stop() }.
      */
-    createLabAudition({ buffer, preDelay = 0, damp = 20000, lowCut = 20, mix = 30 } = {}) {
+    createLabAudition({ buffer, preDelay = 0, damp = 20000, lowCut = 20, mix = 30, enabled = true } = {}) {
         this.initAudioContext();
         const ctx = this.audioCtx;
         if (!buffer || !this.masterGainNode) return null;
@@ -576,7 +701,7 @@ export class SynthEngine {
         lp.type = 'lowpass';
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
-        const wet = ctx.createGain();
+        const wet = ctx.createGain(); wet.gain.value = 0;
         const out = ctx.createGain();
         out.gain.value = 1.0;
 
@@ -590,7 +715,13 @@ export class SynthEngine {
         this.masterSumNode.connect(send);
         out.connect(this.masterGainNode);
 
+        // Live-audition registry (read-only probe surface): wet gain + module-enabled state per open Reverb Lab handle.
+        let labEnabled = enabled;
+        const labEntry = { wetGain: wet, enabled: () => labEnabled };
+        this._labAuditions = this._labAuditions || new Set();
+        this._labAuditions.add(labEntry);
         const update = (p = {}) => {
+            if (p.enabled !== undefined) labEnabled = p.enabled !== false;
             const t = ctx.currentTime;
             const mixN = Math.max(0, Math.min(100, Number(p.mix ?? mix))) / 100;
             const theta = mixN * (Math.PI / 2);
@@ -600,7 +731,7 @@ export class SynthEngine {
             delay.delayTime.setTargetAtTime(pd, t, 0.01);
             lp.frequency.setTargetAtTime(hz, t, 0.01);
             hp.frequency.setTargetAtTime(lc, t, 0.01);
-            wet.gain.setTargetAtTime(Math.sin(theta) * 0.8, t, 0.01);
+            wet.gain.setTargetAtTime(labEnabled ? Math.sin(theta) * 0.8 : 0, t, labEnabled ? 0.01 : 0.015);
         };
         update({});
 
@@ -627,6 +758,7 @@ export class SynthEngine {
                 }
             },
             stop: () => {
+                this._labAuditions?.delete(labEntry);
                 try { this.masterSumNode.disconnect(send); } catch (e) { /* noop */ }
                 [send, delay, convolver, lp, hp, wet, out].forEach((n) => {
                     try { n && n.disconnect(); } catch (e) { /* noop */ }
@@ -849,7 +981,7 @@ export class SynthEngine {
             if (sourceNode.playbackRate) sourceNode.playbackRate.value = 1.0;
             if (sourceNode.detune) sourceNode.detune.value = 0;
         }
-        sourceNode.connect(this._sourceTarget(voice));
+        sourceNode.connect(this._ensurePitchWetGain(voice) || this._sourceTarget(voice));
         try {
             sourceNode.start(startTime, safeOffset);
         } catch (err) {
@@ -859,6 +991,10 @@ export class SynthEngine {
             return;
         }
         voice.sourceNode = sourceNode;
+        // Re-arm the parallel unshifted dry voice on the exact same clock so both voices stay sample-locked.
+        voice.pitchSyncStartTime = startTime;
+        voice.pitchSyncOffset = safeOffset;
+        this._applyPitchHarmonizer(voice, voice.pitchWet ?? 1);
         if (voice._route === 'live' && track) this._startVoiceMod(voice, track, startTime, safeOffset);
     }
 
@@ -918,9 +1054,36 @@ export class SynthEngine {
             }
             this._resetFilterWahNodes(voice, now);
         }
+        // 04 REVERB: the per-voice wet send is hard-closed while reverb.enabled is false (incl. RAW); flushed on toggle-off.
+        voice.reverbEnabled = Boolean(flags.reverb);
+        if (!voice.reverbEnabled && this.audioCtx && voice.reverbGain) {
+            const tRvb = this.audioCtx.currentTime;
+            voice.reverbGain.gain.cancelScheduledValues(tRvb);
+            voice.reverbGain.gain.setValueAtTime(0, tRvb);
+        }
         this._applyDelayGate(voice, track, globalConfig);
         if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
         this._syncModuleShaperState(voice, track, flags);
+        // 06 OVERDRIVE DRY/WET: seed the live taps from the track (disabled / RAW => 0% wet, clean dry path)
+        if (this.audioCtx && voice.driveDryGain) {
+            const odW = flags.overdrive ? dspMixTaper(track.mappingModules?.overdrive?.mix ?? 50) : 0;
+            this._applyMixTaps(voice, 'overdrive', odW);
+        }
+        // 05 FILTER DRY/WET: disabled / bypassed (RAW) => 0% wet (pre-filter dry path), otherwise the track's header mix
+        if (this.audioCtx && voice.filterModuleDryGain) {
+            const fltW = flags.filter ? dspMixTaper(track?.mappingModules?.filter?.mix) : 0;
+            this._applyMixTaps(voice, 'filter', fltW);
+        }
+        // 09 RHYTHM DRY/WET: disabled / bypassed (RAW) => 0% wet (ungated dry path), otherwise the track's header mix
+        if (this.audioCtx && voice.densityDryGain) {
+            const dnW = flags.density ? dspDensityTaper(track?.mappingModules?.density?.mix) : 0;
+            this._applyMixTaps(voice, 'density', dnW);
+        }
+        // 02 PITCH DRY/WET: pitch disabled or RAW => unshifted buffer at unity (no dry voice); otherwise the header mix
+        if (this.audioCtx) {
+            const ptW = flags.pitch ? dspMixTaper(track?.mappingModules?.pitch?.mix) : 1;
+            this._applyMixTaps(voice, 'pitch', ptW);
+        }
         if (this.isPlaying) this._applyModuleShaperLive(voice, this.getShaperClockSec().timeSec);
         this._enforcePitchMute(voice);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
@@ -955,6 +1118,7 @@ export class SynthEngine {
         const now = this.audioCtx.currentTime;
         if (!voice.delayEnabled) {
             if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(now); voice.delayWet.gain.setValueAtTime(0, now); }
+            if (voice.delayDry) { voice.delayDry.gain.cancelScheduledValues(now); voice.delayDry.gain.setValueAtTime(1, now); }
             if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(now); voice.delayFeedback.gain.setValueAtTime(0, now); }
             voice.baseDelayFb = 0;
             return;
@@ -962,11 +1126,12 @@ export class SynthEngine {
         const dlm = track?.mappingModules?.delay || {};
         const rawFb = Number(dlm.feedback ?? 30);
         const baseFb = Math.max(0, Math.min(0.88, rawFb > 1 ? rawFb / 100 : rawFb)); // hard ceiling 0.88
-        const rawMix = Number(dlm.mix ?? 0);
-        const baseWet = Math.max(0, Math.min(1, rawMix > 1 ? rawMix / 100 : rawMix));
+        // 10 DELAY DRY/WET: percent-only taper (1% is 1% wet, never the fraction 1.0 = 100% wet).
+        const baseWet = dspMixTaper(dlm.mix ?? 0);
         voice.baseDelayFb = baseFb;
         if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(now); voice.delayFeedback.gain.setValueAtTime(baseFb, now); }
         if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(now); voice.delayWet.gain.setValueAtTime(baseWet, now); }
+        if (voice.delayDry) { voice.delayDry.gain.cancelScheduledValues(now); voice.delayDry.gain.setValueAtTime(1 - baseWet, now); }
     }
 
     /** Strip position = mixer pan + pan-module offset, clamped to the StereoPannerNode range. */
@@ -978,7 +1143,7 @@ export class SynthEngine {
     /**
      * Builds an isolated insert chain for one track and registers it in this.trackVoices:
      *   Source -> Filter -> Drive -> EQ(low/mid/high) -> Reverb(dry | convolver wet) -> Panner -> Gain -> masterSumNode
-     * The AudioBufferSourceNode is created per start() and connects to strip.inputNode (= filterNode).
+     * The AudioBufferSourceNode is created per start() and connects to strip.inputNode (= filterInputNode, pre-filter).
      * All inserts are transparent at creation: filter/drive/EQ/reverb are already rendered into the
      * track PCM by generateTrackBuffer(), so the live nodes only act once updateLiveParam() moves them.
      */
@@ -989,6 +1154,9 @@ export class SynthEngine {
 
         const ctx = this.audioCtx;
 
+        // Pre-filter entry tap: the source feeds this unity gain, which fans out to filterNode and the 05 FILTER dry tap.
+        const filterInputNode = ctx.createGain();
+        filterInputNode.gain.setValueAtTime(1, ctx.currentTime);
         const filterNode = ctx.createBiquadFilter();
         filterNode.type = track?.mappingModules?.filter?.mode || 'lowpass';
         // Anchored to the Module 05 Drawer cutoff (never parked at 20 kHz) so CV sweeps are audible
@@ -1080,8 +1248,9 @@ export class SynthEngine {
         delayFeedback.gain.setValueAtTime(baseFb, now);
         const delayWet = ctx.createGain();
         const rawMix = Number(track?.mappingModules?.delay?.mix);
-        const baseWet = Number.isFinite(rawMix) ? Math.max(0, Math.min(1, rawMix > 1 ? rawMix / 100 : rawMix)) : 0.25;
+        const baseWet = Number.isFinite(rawMix) ? dspMixTaper(rawMix) : 0.25;
         delayWet.gain.setValueAtTime(baseWet, now);
+        delayDry.gain.setValueAtTime(1 - baseWet, now);
         const delayOut = ctx.createGain();
 
         // Reverb stage: dry path + convolver wet send (wet = 0 until a live send is dialed in)
@@ -1114,16 +1283,35 @@ export class SynthEngine {
         dryGainNode.connect(gainNode);
         
         // Wet FX chain: filterNode → preFilterDriveNode → formantFilterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
+        filterInputNode.connect(filterNode);
         filterNode.connect(preFilterDryGain);
         preFilterDryGain.connect(formantFilterNode);
+        // 05 FILTER DRY/WET (live): dry tap off filterInputNode (pre static filter + VOCAL WAH) and wet tap off
+        // formantFilterNode, both into preDriveGain. Disabled => 0% wet (clean pre-filter dry path).
+        const filterMixWet = filterEnabled ? dspMixTaper(track?.mappingModules?.filter?.mix) : 0;
+        const filterModuleDryGain = ctx.createGain();
+        filterModuleDryGain.gain.setValueAtTime(1 - filterMixWet, ctx.currentTime);
+        const filterModuleWetGain = ctx.createGain();
+        filterModuleWetGain.gain.setValueAtTime(filterMixWet, ctx.currentTime);
+        filterInputNode.connect(filterModuleDryGain);
         filterNode.connect(preFilterDriveGain);
         preFilterDriveGain.connect(preFilterDriveNode);
         preFilterDriveNode.connect(preFilterCompGain);
         preFilterCompGain.connect(preFilterWetGain);
         preFilterWetGain.connect(formantFilterNode);
-        formantFilterNode.connect(preDriveGain);
+        formantFilterNode.connect(filterModuleWetGain);
+        filterModuleWetGain.connect(preDriveGain);
+        filterModuleDryGain.connect(preDriveGain);
+        // 06 OVERDRIVE DRY/WET (live): parallel dry tap around driveNode (d) and wet tap off driveNode (w), into eqLow.
+        const driveDryGain = ctx.createGain();
+        driveDryGain.gain.setValueAtTime(1, ctx.currentTime);
+        const driveWetGain = ctx.createGain();
+        driveWetGain.gain.setValueAtTime(0, ctx.currentTime);
+        preDriveGain.connect(driveDryGain);
+        driveDryGain.connect(eqLow);
         preDriveGain.connect(driveNode);
-        driveNode.connect(eqLow);
+        driveNode.connect(driveWetGain);
+        driveWetGain.connect(eqLow);
         eqLow.connect(eqLowMid);
         eqLowMid.connect(eqMid);
         eqMid.connect(eqHighMid);
@@ -1157,9 +1345,26 @@ export class SynthEngine {
         reverbIn.connect(reverbConvolver);
         reverbConvolver.connect(reverbGain);
         reverbGain.connect(reverbOut);
+        // 09 RHYTHM DRY/WET (live): dry tap pre-gate (d) + wet = gated signal (w), summed into the pan stage.
+        const densityDryGain = ctx.createGain();
+        densityDryGain.gain.setValueAtTime(0, ctx.currentTime);
+        const densityWetGain = ctx.createGain();
+        densityWetGain.gain.setValueAtTime(1, ctx.currentTime);
+        reverbOut.connect(densityDryGain);
+        densityDryGain.connect(pannerNode);
         reverbOut.connect(gateNode);
-        gateNode.connect(pannerNode);
-        pannerNode.connect(wetGainNode);
+        gateNode.connect(densityWetGain);
+        densityWetGain.connect(pannerNode);
+        // 08 PAN DRY/WET (live): centred dry tap (d) pre-pan + wet = panned signal (w), summed into wetGainNode.
+        const panDryGain = ctx.createGain();
+        panDryGain.gain.setValueAtTime(0, ctx.currentTime);
+        const panWetGain = ctx.createGain();
+        panWetGain.gain.setValueAtTime(1, ctx.currentTime);
+        densityDryGain.connect(panDryGain);
+        densityWetGain.connect(panDryGain);
+        pannerNode.connect(panWetGain);
+        panWetGain.connect(wetGainNode);
+        panDryGain.connect(wetGainNode);
         wetGainNode.connect(gainNode);
         
         // Final output: gainNode → masterSumNode
@@ -1173,8 +1378,8 @@ export class SynthEngine {
 
         const channelStrip = {
             trackId,
-            inputNode: filterNode,
-            filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
+            inputNode: filterInputNode,
+            filterInputNode, filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
             formantFilterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
             sculptBite,
             sculptVca,
@@ -1192,6 +1397,7 @@ export class SynthEngine {
             eqTopology: 'api',
             reverbIn, reverbDry, reverbConvolver, reverbGain, reverbOut,
             pannerNode, gainNode, gateNode, analyser,
+            filterModuleDryGain, filterModuleWetGain, densityDryGain, densityWetGain, panDryGain, panWetGain, driveDryGain, driveWetGain, // DRY/WET taps
             dryGainNode, wetGainNode, // Hard bypass nodes
             buffer: null,
             sourceNode: null,
@@ -1220,8 +1426,151 @@ export class SynthEngine {
         return channelStrip;
     }
 
+    /**
+     * Glides one module's live dry/wet tap pair. d = 1 - w on the dry tap, w on the wet tap.
+     * filter / density / pan are wired in createTrackChannelStrip; RAW hard-bypass relay is untouched.
+     */
+    _applyMixTaps(voice, moduleName, w) {
+        const t = this.audioCtx.currentTime;
+        const d = 1 - w;
+        const pairs = {
+            filter: [voice.filterModuleDryGain, voice.filterModuleWetGain],
+            density: [voice.densityDryGain, voice.densityWetGain],
+            delay: [voice.delayDry, voice.delayWet],
+            pan: [voice.panDryGain, voice.panWetGain],
+            overdrive: [voice.driveDryGain, voice.driveWetGain],
+        };
+        if (moduleName === 'pitch') { this._applyPitchHarmonizer(voice, w); return; }
+        const pair = pairs[moduleName];
+        if (!pair) return;
+        const [dryTap, wetTap] = pair;
+        // 06 OVERDRIVE: equal-power crossfade (matches overdrive-engine.js offline); other modules stay linear.
+        let dryGain = d;
+        let wetGain = w;
+        if (moduleName === 'overdrive') {
+            voice.overdriveWet = w;
+            const theta = w * (Math.PI / 2);
+            dryGain = Math.cos(theta);
+            wetGain = Math.sin(theta);
+        }
+        glideTapGain(dryTap?.gain, dryGain, t);
+        glideTapGain(wetTap?.gain, wetGain, t);
+    }
+
+    /**
+     * 02 PITCH live 2-voice harmonizer. Mix 100 or pitch disabled: the parallel dry voice is torn down (no extra
+     * node). Otherwise a second BufferSource on the same track PCM runs at detune 0 (unshifted, base frequency and
+     * 01 SCULPT envelope come from the shared buffer), feeding a dry tap that is summed with the shifted sourceNode.
+     */
+    _applyPitchHarmonizer(voice, w) {
+        const ctx = this.audioCtx;
+        if (!ctx) return;
+        const pitchOn = voice.pitchEnabled !== false;
+        const haveDry = Boolean(voice.dryBuffer && voice.dryBuffer.duration > 0);
+        // pitch disabled (buffer already unshifted) or no unshifted PCM yet => shifted path plays at unity, no dry voice.
+        const wet = (pitchOn && haveDry) ? Math.max(0, Math.min(1, Number(w) || 0)) : 1;
+        voice.pitchWet = wet;
+        const wetGain = this._ensurePitchWetGain(voice);
+        if (wetGain) wetGain.gain.setTargetAtTime(wet, ctx.currentTime, 0.015);
+        // Fast path: fully wet or no live source => no dry voice, no extra source or buffer.
+        if (wet >= 1 || !voice.sourceNode) { this._teardownPitchDry(voice); return; }
+        if (voice.pitchDrySource && voice.pitchDrySource.buffer !== voice.dryBuffer) this._teardownPitchDry(voice);
+        if (!voice.pitchDryGain) {
+            voice.pitchDryGain = ctx.createGain();
+            voice.pitchDryGain.connect(this._sourceTarget(voice));
+        }
+        voice.pitchDryGain.gain.setTargetAtTime(1 - wet, ctx.currentTime, 0.015);
+        if (voice.pitchDrySource) return;
+        const ref = voice.sourceNode;
+        const src = ctx.createBufferSource();
+        src.buffer = voice.dryBuffer;
+        src.loop = true;
+        if (src.detune) src.detune.value = 0;
+        src.loopStart = ref.loopStart;
+        src.loopEnd = ref.loopEnd;
+        src.connect(voice.pitchDryGain);
+        // Sample-locked with the shifted sourceNode: same startTime and safeOffset (advanced if already live).
+        const now = ctx.currentTime;
+        const syncStart = Number.isFinite(voice.pitchSyncStartTime) ? voice.pitchSyncStartTime : now;
+        const syncOffset = Number.isFinite(voice.pitchSyncOffset) ? voice.pitchSyncOffset : 0;
+        const dur = voice.dryBuffer.duration;
+        const when = Math.max(now, syncStart);
+        const off = syncStart < now ? (syncOffset + (now - syncStart)) % dur : syncOffset;
+        try {
+            src.start(when, off);
+            voice.pitchDrySource = src;
+        } catch (err) {
+            try { src.disconnect(); } catch (e) {}
+            console.warn('[SynthEngine] pitch dry source start rejected:', err);
+        }
+    }
+
+    /** Lazily creates the 02 PITCH wet gate between the shifted sourceNode and the strip's live insert chain. */
+    _ensurePitchWetGain(voice) {
+        if (!voice || !this.audioCtx) return null;
+        if (!voice.pitchWetGain) {
+            voice.pitchWetGain = this.audioCtx.createGain();
+            voice.pitchWetGain.gain.setValueAtTime(voice.pitchWet ?? 1, this.audioCtx.currentTime);
+            voice.pitchWetGain.connect(this._sourceTarget(voice));
+        }
+        return voice.pitchWetGain;
+    }
+
+    /** Commits the unshifted dry PCM from a fresh render into the strip (same length => in-place hot-swap). */
+    _commitPitchDryBuffer(voice, fresh) {
+        const dry = fresh && fresh.pitchDryBuffer ? fresh.pitchDryBuffer : null;
+        if (!dry) { voice.dryBuffer = null; return; }
+        if (voice.dryBuffer && voice.dryBuffer.length === dry.length) {
+            voice.dryBuffer.copyToChannel(dry.getChannelData(0), 0);
+            voice.dryBuffer.copyToChannel(dry.getChannelData(1), 1);
+        } else {
+            voice.dryBuffer = dry;
+        }
+    }
+
+    /**
+     * 02 PITCH DRY/WET (offline): renders the unshifted PCM (mapPitch off, fresh DSP state) and blends it into the
+     * shifted PCM in place: out = dry * (1 - w) + wet * w, w = mix / 100. Returns the dry L/R channels.
+     */
+    async _renderPitchDryPCM(st, cfg, pitchMix) {
+        const size = st.audioDataSize;
+        const wetM = st.audioData.slice(0, size);
+        const wetL = st.audioDataL.slice(0, size);
+        const wetR = st.audioDataR.slice(0, size);
+        const telWet = st.telemetryData.slice(0, size);
+        st.dspState = JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE));
+        await this._renderTrackPCM(st, { ...cfg, mapPitch: false });
+        const dryM = st.audioData.slice(0, size);
+        const dryL = st.audioDataL.slice(0, size);
+        const dryR = st.audioDataR.slice(0, size);
+        st.telemetryData.set(telWet);
+        st.audioData.set(wetM);
+        st.audioDataL.set(wetL);
+        st.audioDataR.set(wetR);
+        dspMixBlend(st.audioData, dryM, size, pitchMix);
+        dspMixBlend(st.audioDataL, dryL, size, pitchMix);
+        dspMixBlend(st.audioDataR, dryR, size, pitchMix);
+        return { l: dryL, r: dryR };
+    }
+
+    /** Halts, disconnects and nulls the 02 PITCH parallel dry voice and its gain (idempotent). */
+    _teardownPitchDry(voice) {
+        if (!voice) return;
+        if (voice.pitchDrySource) {
+            try { voice.pitchDrySource.stop(); } catch (e) {}
+            try { voice.pitchDrySource.disconnect(); } catch (e) {}
+            voice.pitchDrySource = null;
+        }
+        if (voice.pitchDryGain) {
+            try { voice.pitchDryGain.disconnect(); } catch (e) {}
+            voice.pitchDryGain = null;
+        }
+    }
+
     _stopVoiceSource(voice) {
         this._teardownModNodes(voice);
+        // Parallel harmonizer dry voice: always halted with the primary loop so Stop leaves zero live sources.
+        this._teardownPitchDry(voice);
         if (!voice.sourceNode) return;
         try { voice.sourceNode.stop(); } catch (e) {}
         try { voice.sourceNode.disconnect(); } catch (e) {}
@@ -1354,6 +1703,8 @@ export class SynthEngine {
             return { param: voice.sourceNode.detune, scale: 400, type: 'pitch-cents' };
         }
         if (/RVB|REVERB/i.test(d)) {
+            // 04 REVERB muted (reverb.enabled false): no CV path to the wet send at all (zero bleed).
+            if (voice.reverbEnabled === false) return null;
             // Wet reverb send gain (swelling bloom)
             const reverbParam = voice.reverbGain?.gain || voice.wetGain?.gain;
             if (reverbParam) return { param: reverbParam, type: 'reverb-wet', scale: 1.0 };
@@ -1521,7 +1872,7 @@ export class SynthEngine {
         voice.shaperBase = {
             drive: Math.max(0, Math.min(1, Number(mm.overdrive?.drive ?? 15) / 100)),
             tone: Math.max(200, Math.min(8000, Number(mm.overdrive?.tone ?? 800))),
-            delayMix: Math.max(0, Math.min(1, Number(mm.delay?.mix ?? 0) / 100)),
+            delayMix: dspMixTaper(mm.delay?.mix ?? 0),
             delayFb: Math.max(0, Math.min(DELAY_FB_CEILING, Number(mm.delay?.feedback ?? 30) / 100)),
             panOffset: Math.max(-1, Math.min(1, Number(mm.pan?.offset ?? 0) / 100)),
             panDepth: Math.max(0, Math.min(1, Number(mm.pan?.depth ?? 100) / 100)),
@@ -1551,8 +1902,10 @@ export class SynthEngine {
         const t = Number.isFinite(timeSec) ? timeSec : 0;
         const base = voice.shaperBase || {};
 
+        // GRIT PULSE is gated by the 06 OVERDRIVE wet ratio: at 0% mix the dry path stays clean (no drive/tone sweep).
         const od = voice.overdriveShaper;
-        if (od && voice.overdriveEnabled) {
+        const odActive = Boolean(od && voice.overdriveEnabled && (voice.overdriveWet ?? 1) > 0.001);
+        if (odActive) {
             const r = computeOverdriveGritPulse(base.drive ?? 0.5, base.tone ?? 800, od, t, bpm);
             glide(voice.preDriveGain?.gain, 1 + r.targetDrive * 0.5);
             glide(voice.eqMid?.frequency, r.targetTone);
@@ -1560,15 +1913,17 @@ export class SynthEngine {
             glide(voice.preDriveGain?.gain, 1.0);
             glide(voice.eqMid?.frequency, 1000);
         }
-        voice.overdriveShaperEngaged = Boolean(od && voice.overdriveEnabled);
+        voice.overdriveShaperEngaged = odActive;
 
         const dl = voice.delayShaper;
         if (dl && voice.delayEnabled) {
             const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, t, bpm);
             glide(voice.delayWet?.gain, r.targetMix);
+            glide(voice.delayDry?.gain, 1 - r.targetMix);
             glide(voice.delayFeedback?.gain, Math.min(DELAY_FB_CEILING, r.targetFeedback));
         } else if (voice.delayShaperEngaged) {
             glide(voice.delayWet?.gain, base.delayMix ?? 0);
+            glide(voice.delayDry?.gain, 1 - (base.delayMix ?? 0));
             glide(voice.delayFeedback?.gain, base.delayFb ?? 0);
         }
         voice.delayShaperEngaged = Boolean(dl && voice.delayEnabled);
@@ -1952,6 +2307,8 @@ export class SynthEngine {
 
     _disposeVoice(voice) {
         this._stopVoiceSource(voice);
+        this._teardownPitchDry(voice);
+        if (voice.pitchWetGain) { try { voice.pitchWetGain.disconnect(); } catch (e) {} voice.pitchWetGain = null; }
         [
             voice.filterNode, voice.preDriveGain, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
             voice.sculptBite, voice.sculptVca, voice.dynComp, voice.tiltLow, voice.tiltHigh,
@@ -1992,6 +2349,16 @@ export class SynthEngine {
      * Returns true when a node was updated.
      */
     updateLiveParam(trackId, moduleName, paramKey, val) {
+        // DRY/WET header mix (02 PITCH / 05 FILTER / 08 PAN / 09 RHYTHM): glide the live dry/wet tap pair.
+        if (paramKey === 'mix' && DSP_MIX_LIVE_MODULES.includes(moduleName)) {
+            const voice = this.trackVoices.get(trackId);
+            if (!voice || !this.audioCtx) return false;
+            // 10 DELAY: a disabled delay keeps its wet tap at 0 (dry 1) regardless of the fader position.
+            const gated = moduleName === 'delay' && voice.delayEnabled === false;
+            const w = gated ? 0 : dspMixTaper(val);
+            this._applyMixTaps(voice, moduleName, w);
+            return true;
+        }
         // 05 FILTER cutoffHigh: corridor ceiling is consumed by the live modulator on its next tick.
         if (moduleName === 'filter' && paramKey === 'cutoffHigh') {
             const voice = this.trackVoices.get(trackId);
@@ -2004,6 +2371,17 @@ export class SynthEngine {
         if (!voice) return false;
         const num = Number(val);
 
+        // 04 REVERB enable toggle: flush the per-voice wet send to 0 immediately when disabled (no baked tail bleed).
+        if (moduleName === 'reverb' && paramKey === 'enabled') {
+            const on = val !== false && val !== 'false' && val !== 0;
+            voice.reverbEnabled = on;
+            if (!on && voice.reverbGain) {
+                const tRv = this.audioCtx.currentTime;
+                voice.reverbGain.gain.cancelScheduledValues(tRv);
+                voice.reverbGain.gain.setValueAtTime(0, tRv);
+            }
+            return true;
+        }
         if (moduleName === 'pitch') {
             // 02 PITCH hard mute: enabled=false clears live detune; while disabled, values are stored only (never applied to detune).
             if (paramKey === 'enabled') {
@@ -2355,7 +2733,7 @@ export class SynthEngine {
         const delayBeatMap = { '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 };
         cfg.delayBeats = delayBeatMap[dlm?.time] ?? 0.5;
         cfg.delayFeedback = Math.min(0.88, Math.max(0, Number(dlm?.feedback ?? 30) / 100));
-        cfg.delayMix = Math.max(0, Math.min(1, Number(dlm?.mix ?? 0) / 100));
+        cfg.delayMix = dspMixTaper(dlm?.mix ?? 0);
 
         // Stereo field: trajectory mode + depth are rendered into the PCM. The static offset is applied
         // live on the channel strip (and by the export mixer), so it is excluded here to avoid doubling.
@@ -2388,13 +2766,20 @@ export class SynthEngine {
         const flags = resolveTrackFlags(track, globalConfig);
         cfg.mapPitch = flags.pitch;
         cfg.mapVelocity = flags.mapVelocity;
-        cfg.mapFilter = flags.filter;
-        cfg.mapDensity = flags.density;
+        // 05 FILTER mix 0% === module disabled (offline parity with enabled=false: no isFiltMapped side effects)
+        cfg.mapFilter = flags.filter && dspMixWet(mm.filter?.mix) > 0;
+        // 09 RHYTHM mix 0% === module disabled (offline parity with enabled=false: static kinetic gate + RATCHET skipped)
+        cfg.mapDensity = flags.density && dspMixWet(mm.density?.mix) > 0;
         cfg.enableOverdrive = flags.overdrive;
         cfg.enableEQ = flags.eq;
         cfg.enableDelay = flags.delay;
         cfg.enableReverb = flags.reverb;
         cfg.mapPan = flags.pan;
+        // DRY/WET header mix per module (0..100, default 100 = fully wet; mix 100 keeps the v1.0 path)
+        cfg.pitchMix = dspMixWet(mm.pitch?.mix);
+        cfg.filterMix = dspMixWet(mm.filter?.mix);
+        cfg.densityMix = dspMixWet(mm.density?.mix);
+        cfg.panMix = dspMixWet(mm.pan?.mix);
         cfg.sculptSlew = flags.sculptSlew;
         cfg.sculptInvert = flags.sculptInvert;
 
@@ -2492,10 +2877,18 @@ export class SynthEngine {
         }
 
         await this._renderTrackPCM(st, cfg);
+        const pitchMix = cfg.mapPitch ? dspMixWet(cfg.pitchMix) : 100;
+        const pitchDry = (cfg.mapPitch && pitchMix < 100) ? await this._renderPitchDryPCM(st, cfg, pitchMix) : null;
 
         const buffer = this.audioCtx.createBuffer(2, st.audioDataSize, 44100);
         buffer.getChannelData(0).set(st.audioDataL);
         buffer.getChannelData(1).set(st.audioDataR);
+        if (pitchDry) {
+            const dryBuffer = this.audioCtx.createBuffer(2, st.audioDataSize, 44100);
+            dryBuffer.getChannelData(0).set(pitchDry.l);
+            dryBuffer.getChannelData(1).set(pitchDry.r);
+            buffer.pitchDryBuffer = dryBuffer;
+        }
         
         return buffer;
     }
@@ -2562,6 +2955,7 @@ export class SynthEngine {
             } else {
                 voice.buffer = fresh;
             }
+            this._commitPitchDryBuffer(voice, fresh);
             const live = liveById.get(track.id) || track;
             this._syncVoiceFromTrack(voice, { ...track, mixer: live.mixer ?? track.mixer }, globalConfig);
         });
@@ -2624,6 +3018,7 @@ export class SynthEngine {
             } else {
                 voice.buffer = fresh;
             }
+            this._commitPitchDryBuffer(voice, fresh);
             // PCM is committed for this track: leave the analytical preview so the visualizer paints the real waveform.
             this._presetPreviewActive = false;
             this.waveformVersion++;
@@ -2709,7 +3104,7 @@ export class SynthEngine {
         let customLevelCal = false; // set by the custom_ branch: calibrated output peak applies whether or not Filter is ON
 
         if (config) {
-            st.reverbState.enable = config.enableReverb;
+            st.reverbState.enable = Boolean(config.enableReverb);
             st.reverbState.mode = config.reverbMode || 'freeverb';
             st.reverbState.preset = config.reverbPreset || 'station';
             st.reverbState.decaySec = config.reverbDecay;
@@ -2766,6 +3161,8 @@ export class SynthEngine {
         const fMode = (config ? config.filtType : 'lowpass');
 
         const isDensityMapped = (config ? config.mapDensity : false);
+        // 09 RHYTHM DRY/WET: tapered wet weight. 100 => exactly 1 (v1.0 gate), low mix => near-ungated dry.
+        const densityWet = isDensityMapped ? dspDensityTaper(config ? config.densityMix : undefined) : 1;
         const finiteOr = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
         const dDepth = isDensityMapped ? finiteOr(config ? config.denseDepth : undefined, 75) / 100 : 0;
         const dGridBase = finiteOr(config ? config.denseGrid : undefined, 8);
@@ -2826,8 +3223,7 @@ export class SynthEngine {
             return env;
         }
 
-        function processDensity(sampleIndex, rawEnv) {
-            if (!isDensityMapped) return 1.0;
+        function densityGateValue(sampleIndex, rawEnv) {
             if (rawEnv < dThresh) return 0.0; 
             
             const ratchetMult = 1 + Math.floor(rawEnv * dDepth * 3);
@@ -2843,6 +3239,12 @@ export class SynthEngine {
                 return Math.max(0, Math.min(1, g));
             }
             return 0.0;
+        }
+
+        function processDensity(sampleIndex, rawEnv) {
+            if (!isDensityMapped) return 1.0;
+            // Parallel DRY/WET: out = dry * (1 - w) + gated * w (dry = ungated unity)
+            return (1 - densityWet) + densityWet * densityGateValue(sampleIndex, rawEnv);
         }
 
         function getCutoffHz(rawEnv) {
@@ -3689,10 +4091,14 @@ export class SynthEngine {
             }
         }
 
-        // 05 FILTER VOCAL WAH: time-varying biquad, active only when the Sound Shaper is on (static path otherwise)
+        // 05 FILTER DRY/WET: dry copy captured before VOCAL WAH (offline static filter is bypassed, so this is pre-filter).
+        // Blend runs whenever the module is mapped and mix < 100 (with or without the Sound Shaper).
+        const filterMix = (config && config.mapFilter) ? dspMixWet(config.filterMix) : 100;
+        const filterDryBuf = (config && config.mapFilter && filterMix < 100) ? audioData.slice(0, audioDataSize) : null;
         if (config && config.mapFilter && config.filtSoundShaper) {
             applyVocalWahPCM(audioData, audioDataSize, config.filtDrawerCutoff || 2500, config.filtCutoffHigh || 3400, config.filtDrawerQ || 1.5, config.filtSoundShaper, config.filtType || 'lowpass', Number(config.tempo) || this.currentBpm || 120, 44100, Boolean(config.filtPipSnap));
         }
+        if (filterDryBuf) dspMixBlend(audioData, filterDryBuf, audioDataSize, filterMix);
 
         let max = 0.001;
         for (let i = 0; i < audioDataSize; i++) {
@@ -3713,6 +4119,8 @@ export class SynthEngine {
         }
 
         // 02 PITCH VOCAL GLIDE (shaper ON only): post-render variable-rate resampler, matching live sourceNode.detune
+        // DRY/WET harmonizer: when mix < 100 the unshifted dry copy is captured here and blended back after the shift.
+        // The DRY/WET blend against the unshifted render is applied by generateTrackBuffer (_renderPitchDryPCM).
         if (config && config.mapPitch && config.pitchShaper) {
             applyShapedPitchPCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120,
                 config.pitchShaper, (config.pitchDepth ?? 50) / 100, Number(config.pitchGlide) || 0, config.pitchGlideMode);
@@ -3724,7 +4132,8 @@ export class SynthEngine {
         }
 
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness
-        if (config && config.enableOverdrive) {
+        // mix <= 0.1% is a true bypass: skip the RMS-anchor wrapper so the PCM stays bit-identical to enabled = false
+        if (config && config.enableOverdrive && Number(config.overdriveMix ?? 50) > 0.1) {
             // GRIT PULSE (shaper ON): offline uses ONE phase-0 drive/tone for the full loop (known limitation: the live
             // path sweeps per block; a per-block offline sweep needs stateful IIR changes in overdrive-engine.js).
             let odConfig = config;
@@ -3788,7 +4197,12 @@ export class SynthEngine {
         }
 
         // Kinetic gate VCA (live gateNode sits post-reverb / pre-pan): rhythmic 8th-note chop, pre-pan on mono PCM
-        if (config && config.kineticGate) {
+        // 0% === module off: mix 0 or enabled=false skips the gate and the blend (dry = ungated signal, delta < 1e-6)
+        const densityOn = Boolean(config && config.mapDensity);
+        const densityMix = densityOn ? dspMixWet(config.densityMix) : 0;
+        const densityGateActive = Boolean(config && config.kineticGate && densityOn && densityMix > 0);
+        const densityDryBuf = (densityGateActive && densityMix < 100) ? audioData.slice(0, audioDataSize) : null;
+        if (densityGateActive) {
             const bpmGate = Number(config.tempo) || this.currentBpm || 120;
             if (config.densityShaper) {
                 const dm = config.densityShaper;
@@ -3796,6 +4210,10 @@ export class SynthEngine {
             } else {
                 applyKineticGatePCM(audioData, audioDataSize, bpmGate);
             }
+        }
+        if (densityDryBuf) {
+          const wLin = densityMix / 100;
+          for (let i = 0; i < audioDataSize; i++) audioData[i] = densityDryBuf[i] * (1 - wLin) + audioData[i] * wLin;
         }
 
         // C1 TILT (offline mirror of the live shelves): same coefficients, RAW bypasses. Pre-pan mono PCM.
@@ -3904,6 +4322,10 @@ export class SynthEngine {
         }
 
         const isPanMapped = config ? config.mapPan : true;
+        // 08 PAN DRY/WET: dry = the centred stereo image (mono x cos/sin(pi/4)), i.e. mix 0 == centred L = R.
+        const panMix = isPanMapped ? dspMixWet(config ? config.panMix : 100) : 100;
+        const panDryL = panMix < 100 ? new Float32Array(st.audioDataSize) : null;
+        const panDryR = panMix < 100 ? new Float32Array(st.audioDataSize) : null;
         const targetPanDepth = isPanMapped ? ((config ? config.panDepth : 100) / 100) : 0;
         const targetPanOffset = isPanMapped ? ((config ? config.panOffset : 0) / 100) : 0;
         const mode = config ? config.panMode : 'data';
@@ -3942,6 +4364,15 @@ export class SynthEngine {
             const angle = (panPos + 1.0) * (Math.PI / 4);
             st.audioDataL[i] = monoSample * Math.cos(angle);
             st.audioDataR[i] = monoSample * Math.sin(angle);
+            if (panDryL) {
+                panDryL[i] = monoSample * Math.SQRT1_2;
+                panDryR[i] = monoSample * Math.SQRT1_2;
+            }
+        }
+        // 08 PAN DRY/WET: out = dry * d + wet * w per channel (mix 100 skips this entirely).
+        if (panDryL) {
+            dspMixBlend(st.audioDataL, panDryL, st.audioDataSize, panMix);
+            dspMixBlend(st.audioDataR, panDryR, st.audioDataSize, panMix);
         }
 
         // Spatial width + mono-maker are NOT applied per track: they run once on the true master bus
@@ -4173,6 +4604,11 @@ export class SynthEngine {
                 const old = voice.sourceNode;
                 if (!old) continue;
                 try { old.stop(t0); } catch (e) {}
+                if (voice.pitchDrySource) {
+                    try { voice.pitchDrySource.stop(t0); } catch (e) {}
+                    try { voice.pitchDrySource.disconnect(); } catch (e) {}
+                    voice.pitchDrySource = null;
+                }
                 if (!voice.buffer) { voice.sourceNode = null; continue; }
                 const src = this.audioCtx.createBufferSource();
                 src.buffer = voice.buffer;
@@ -4181,10 +4617,14 @@ export class SynthEngine {
                     if (src.playbackRate) src.playbackRate.value = 1.0;
                     if (src.detune) src.detune.value = 0;
                 }
-                src.connect(this._sourceTarget(voice));
+                src.connect(this._ensurePitchWetGain(voice) || this._sourceTarget(voice));
                 const bufDur = voice.buffer.duration || phrase;
-                src.start(t0, offset % bufDur);
+                const safeOff = offset % bufDur;
+                src.start(t0, safeOff);
                 voice.sourceNode = src;
+                voice.pitchSyncStartTime = t0;
+                voice.pitchSyncOffset = safeOff;
+                this._applyPitchHarmonizer(voice, voice.pitchWet ?? 1);
                 const trk = (this.activeTracks || []).find((t) => t.id === voice.trackId);
                 if (trk && voice._route === 'live') this._startVoiceMod(voice, trk, t0, offset);
             }

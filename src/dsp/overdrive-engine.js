@@ -6,7 +6,9 @@ export function applyOverdrive(audioData, audioDataSize, config) {
     const driveNorm = (config.overdriveDrive !== undefined ? config.overdriveDrive : 50) / 100;
     const midFocusHz = config.overdriveTone !== undefined ? config.overdriveTone : 800; // 300 Hz - 2500 Hz
     const warmthBias = config.overdriveWarmth !== undefined ? config.overdriveWarmth : 0.05;
-    const wetRatio = (config.overdriveMix !== undefined ? config.overdriveMix : 50) / 100;
+    // Perceptual DRY/WET taper (w = x^1.35, exact 0 / 1 at the ends); identical to synth-engine dspMixTaper.
+    const mixX = Math.max(0, Math.min(100, Number(config.overdriveMix !== undefined ? config.overdriveMix : 50))) / 100;
+    const wetRatio = mixX === 0 ? 0 : mixX === 1 ? 1 : Math.pow(mixX, 1.35);
 
     if (wetRatio <= 0.001) return;
 

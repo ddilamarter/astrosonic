@@ -247,9 +247,9 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null, initial
     }
     const audio = getAudio();
     audio.setVolume(volume);
-    // Vault host: Factory audition is the Main Deck [ RAW ] buffer (same resolver + renderer, sample-for-sample).
-    // USER VAULT audition always plays the PREPARED (sanitized) signal; RAW stays inside Edit Prep's DSP MONITOR.
-    if (vault && vault.resolveRawAudition && !isCustomAsset(asset.id)) {
+    // Vault host: every audition (Factory + USER VAULT) is the Main Deck [ RAW ] buffer (same resolver + renderer).
+    // USER VAULT resolves its PREPARED (Edit Prep) samples, so it matches Track 1 with C2 bypassed (TD-001).
+    if (vault && vault.resolveRawAudition) {
       audio.startRaw(vault.resolveRawAudition(asset));
       setPlaying(false);
       setAuditionId(asset.id);

@@ -657,7 +657,7 @@ describe('Engine contract: Lab vs Track parity (pitch, delay bypass, gain)', () 
   it('DSP mute / rack bypass forces the delay wet and feedback gains to 0', () => {
     const synth = new SynthEngine();
     const gainStub = () => ({ value: 0, cancelScheduledValues() {}, setValueAtTime(v) { this.value = v; } });
-    const voice = { delayWet: { gain: gainStub() }, delayFeedback: { gain: gainStub() }, baseDelayFb: 0.4 };
+    const voice = { delayWet: { gain: gainStub() }, delayDry: { gain: gainStub() }, delayFeedback: { gain: gainStub() }, baseDelayFb: 0.4 };
     synth.audioCtx = { currentTime: 0 };
     const track = { id: 'mute-test', mappingModules: { delay: { enabled: false, feedback: 60, mix: 50 } } };
 
@@ -673,9 +673,10 @@ describe('Engine contract: Lab vs Track parity (pitch, delay bypass, gain)', () 
     expect(voice.delayWet.gain.value).toBe(0);
     expect(voice.delayFeedback.gain.value).toBe(0);
 
-    // Module on and rack active: wet restored from mix (50% -> 0.5)
+    // Module on and rack active: wet restored from the perceptual DRY/WET taper (50% -> 0.5^1.35)
     synth._applyDelayGate(voice, on, { rackBypassed: false });
-    expect(voice.delayWet.gain.value).toBeCloseTo(0.5, 5);
+    expect(voice.delayWet.gain.value).toBeCloseTo(Math.pow(0.5, 1.35), 5);
+    expect(voice.delayDry.gain.value).toBeCloseTo(1 - Math.pow(0.5, 1.35), 5);
     expect(voice.delayEnabled).toBe(true);
   });
 });

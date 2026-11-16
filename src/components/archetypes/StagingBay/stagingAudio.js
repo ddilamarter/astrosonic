@@ -12,6 +12,12 @@ export function renderStagingRawAudition(renderParams) {
   return renderRawLoopBuffer(renderParams);
 }
 
+// Last Vault RAW audition PCM (DEV probe source for TD-001 parity). Set only by playRawSource.
+let lastVaultProbe = null;
+export function getVaultProbeBuffer() {
+  return lastVaultProbe;
+}
+
 export class StagingAudio {
   constructor() {
     this.ctx = null;
@@ -163,6 +169,7 @@ export class StagingAudio {
   // Loops the RAW buffer into the RAW bus without stopping other voices (used by startRaw and startMonitor).
   playRawSource(renderParams) {
     const pcm = renderStagingRawAudition(renderParams);
+    lastVaultProbe = { samples: pcm, sampleRate: renderParams.sampleRate };
     const buf = this.ctx.createBuffer(1, pcm.length, renderParams.sampleRate);
     buf.copyToChannel(pcm, 0);
     const src = this.ctx.createBufferSource();

@@ -13,7 +13,7 @@ import {
   loadStockDataset,
   defaultPeriodMsForId
 } from '../../../data/telemetryLoader.js';
-import { DEFAULT_PARAMS, fillNulls, prepare, rawTrace } from './sanitizerDsp.js';
+import { DEFAULT_PARAMS, fillNulls, prepare } from './sanitizerDsp.js';
 import { REGISTER_BASE_HZ } from '../../../dsp/conditioning.js';
 
 const isCustomId = (id) => typeof id === 'string' && id.startsWith('custom_');
@@ -59,6 +59,16 @@ function toStockAsset(target) {
 export const FACTORY_STOCK_ASSETS = STOCK_TARGETS.map(toStockAsset);
 
 /**
+ * Prepared (sanitized) signal for a custom asset: the same chain buildRecord() stores as `samples`,
+ * which Track 1 plays. Shared so Vault [ PLAY ] and Track 1 RAW render the identical source.
+ */
+function preparedSamplesFor(asset, column) {
+  const params = { ...DEFAULT_PARAMS, ...(asset.params || {}), column };
+  const raw = fillNulls(asset.columns?.[column] || []);
+  return prepare(raw, params);
+}
+
+/**
  * Pure RAW audition resolver (no React). Returns the exact renderRawLoopBuffer params used by Main Deck [ RAW ].
  * Stock-linked assets resolve canonical registry samples + archetype/period via datasetId (single source of truth).
  * Custom assets use their un-inverted bench trace (rawTrace) with their own archetype/period.
@@ -70,7 +80,7 @@ export function resolveRawAuditionParams(asset, { bpm, totalBars, scale } = {}) 
   const column = asset.params?.column || Object.keys(asset.columns || {})[0] || FACTORY_RAW_COLUMN;
   return resolveRawRenderParams({
     datasetId: isStock ? stockId : null,
-    customSamples: isStock ? null : rawTrace(asset.columns?.[column] || []),
+    customSamples: isStock ? null : preparedSamplesFor(asset, column),
     customArchetype: isStock ? null : asset.archetype || ARCHETYPES.SWEEP,
     customPeriodMs: isStock ? null : asset.periodMs || DEFAULT_PULSE_PERIOD_MS,
     recipe: isStock ? null : asset.recipe || null,

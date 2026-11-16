@@ -1,16 +1,17 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 5173;
+const HOST = '127.0.0.1';
 
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
-  workers: 1,
+  workers: process.env.CI ? 1 : 2,
   retries: 0,
   timeout: 60_000,
   reporter: [['list']],
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://${HOST}:${PORT}`,
     headless: true,
     trace: 'off'
   },
@@ -27,9 +28,9 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: `npm run dev -- --port ${PORT}`,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: true,
+    command: `npm run dev -- --host ${HOST} --port ${PORT}`,
+    url: `http://${HOST}:${PORT}`,
+    reuseExistingServer: !process.env.CI,
     timeout: 120_000
   }
 });

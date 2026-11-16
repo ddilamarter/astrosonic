@@ -17,6 +17,8 @@
 - **No Dangerous Deletions:** NEVER run recursive deletion commands (`rm -rf`, `rmdir /s`) on any directory other than `node_modules/.vite` or `dist/`.
 - **No Unapproved Packages:** NEVER install new npm packages (`npm i`, `npm install`, `npx`) without first stating the exact package name, reason, and waiting for explicit user confirmation.
 - **Bug Loop Hard-Stop:** If a terminal command errors out twice in a row, do not attempt a third permutation. Stop immediately, summarize the exact failure in one sentence, and wait for operator guidance.
+- **No Log Redirection:** Never redirect terminal test output to log files in the repo root (e.g., `> test.log`).
+
 
 ## 4. EOSS LAYER 3 SIGNAL FLOW & AUDIO CDV
 - **Signal Topology Lockdown:** All changes to `src/dsp/synth-engine.js`, channel strip routing, bypass relays, or gain nodes MUST preserve the canonical topology documented in `docs/SIGNAL_FLOW.md` and pass `npx vitest run src/test/signalFlowContract.test.js`.
@@ -27,8 +29,14 @@
 ## 5. DATASET ACCESS RULES
 - **Query dataset schemas via `src/data/telemetryLoader.js` rather than attempting to read `telemetryRegistry.json` directly to avoid token bloat from large numeric payloads.**
 
+## 7. ON-DEMAND TRIAGE CRAWLER PROTOCOL ("LISTEN + LOOK")
+- **Trigger (`Triage: <symptom>`):** When the operator reports a cross-preset, cross-window, or audio/UI regression, extend `TRIAGE_MATRIX` (or `e2e/triage-crawler.spec.js`, `<150` lines) to crawl the relevant preset × window × fader matrix using `window.__EOSS_PROBE__.captureLiveAudio()`, `inspectLayout()`, and `getReverbDiagnostics()`.
+- **Failure-First Triage Table:** Run `npx playwright test e2e/triage-crawler.spec.js --retries=0 --reporter=line` to isolate exact failing cells and capture failure-only screenshots in `test-results/triage-failures/` before modifying DSP/UI code.
+
+
 ## 6. MANDATORY SUB-C EOSS & TOKEN HYGIENE GATE
 - **Token Hygiene:** Never read files over 300 lines (`src/dsp/synth-engine.js`, `src/test/blueprintContract.test.jsx`) in full. Locate the target with `grep -n`, then read only a `±30` line slice.
-- **Verification Gate:** Before completing ANY task that touches DSP, the store, or UI/CSS, run `npm run test:eoss`. For UI, layout, or audio-flow changes, also run `npm run test:e2e`. Fix every failure before reporting completion.
-- **Test Harness Scope:** New EOSS tests belong in `src/test/eoss/` and must reuse `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`. Keep each file under 150 lines.
-- **Playwright Scope:** E2E specs live in `e2e/`. The Playwright config auto-starts the dev server on port 5173 (`reuseExistingServer: true`). Never start it manually.
+- **Self-Regulating Micro-Loop:** During active debugging or edits, run ONLY targeted tests with compressed output: `npx vitest related <file> --run --reporter=dot` or `npx playwright test e2e/<spec>.spec.js --retries=0 --reporter=line`. Never run full suites mid-loop.
+- **No Assertion Cheating or Sleeps:** Never delete, skip, or weaken existing assertions to force a green exit. Never use `page.waitForTimeout`; use web-first Playwright assertions (`toBeVisible`, `toHaveText`) or deterministic probe polls.
+- **Final Verification Gate:** Once the targeted check passes, run `npm run test:eoss -- --reporter=dot` and `npm run test:e2e -- --reporter=line` once before reporting completion. Fix every failure.
+- **Test Harness Scope:** Keep every new test file under 150 lines. EOSS unit tests belong in `src/test/eoss/` (reusing `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`). Playwright E2E specs live in `e2e/` (auto-starts port 5173; never start servers manually).

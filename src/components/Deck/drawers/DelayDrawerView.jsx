@@ -23,7 +23,6 @@ function DelayControls() {
         </select>
       </div>
       <DrawerFader paramKey="feedback" label="Feedback" value={p.feedback} min={0} max={88} defaultValue={30} unit="%" onChange={(v) => s('feedback', v)} />
-      <DrawerFader paramKey="mix" label="Mix" value={p.mix} min={0} max={100} defaultValue={0} unit="%" onChange={(v) => s('mix', v)} />
     </>
   );
 }

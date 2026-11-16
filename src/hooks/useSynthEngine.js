@@ -1,10 +1,18 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { SynthEngine } from '../dsp/synth-engine.js';
+import { VOLCA_HEADER_MIX_MODULES, VOLCA_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { updateEQTopology } from '../dsp/eq-engine.js';
 import { getSharedIREngine } from '../dsp/ir-engine.js';
 import { useAppStore, selectMetricBar, computeMetricBar } from '../store/useAppStore.js';
 import { generateStandaloneMidiUri } from '../export/midi-export.js';
 import { generateStandaloneWavBlob, mixMasterBus } from '../export/wav-export.js';
+import { installEossProbe, summarizeReverbDiagnostics } from '../utils/eossProbe.js';
+import { getVaultProbeBuffer } from '../components/archetypes/StagingBay/stagingAudio.js';
+
+// Header-mix modules whose enabled=false must force effective wet to 0 on the live taps (0% === module muted).
+const ENABLE_GATED_MIX_MODULES = ['overdrive', 'filter', 'density', 'delay'];
+// Trailing debounce for offline buffer regen while a DRY/WET fader is dragged or wheel-scrolled.
+const MIX_REGEN_DEBOUNCE_MS = 120;
 
 export function useSynthEngine() {
   const synthRef = useRef(null);
@@ -55,6 +63,31 @@ export function useSynthEngine() {
 
   // Expose the engine so the Modulation Lab can dispatch live CV depth (synth.updateLiveModDepth)
   if (typeof window !== 'undefined') window.__astroSonicSynth = synth;
+  // DEV-only read-only probe (TD-001 parity). Stripped from production builds via import.meta.env.DEV.
+  if (import.meta.env.DEV) {
+    installEossProbe({
+      getTrackBuffer: (trackIndex) => {
+        const trackId = synth.activeTracks?.[trackIndex]?.id ?? (tracks || [])[trackIndex]?.id;
+        const st = trackId != null ? synth._renderStates?.get(trackId) : null;
+        return st?.audioData ? { samples: st.audioData, sampleRate: 44100 } : null;
+      },
+      getVaultBuffer: () => getVaultProbeBuffer(),
+      captureLiveOutput: (durationMs) => synth.captureLiveOutput(durationMs),
+      setTrackModuleMix: (moduleId, mix) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        if (t) s.updateTrackModule(t.id, moduleId, 'mix', mix);
+        return Boolean(t);
+      },
+      getStoreEnabled: (moduleId) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        const m = t?.mappingModules?.[moduleId];
+        return m ? Boolean(m.enabled) : null;
+      },
+      getReverbDiagnostics: () => summarizeReverbDiagnostics(synth, useAppStore.getState().tracks, useAppStore.getState().selectedTrackId)
+    });
+  }
 
   // 1. Live Master Volume Update (No buffer regeneration required)
   useEffect(() => {
@@ -186,7 +219,7 @@ export function useSynthEngine() {
       pan: { offset: 0 }
     };
     const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb', 'delay', 'eq'];
-    const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth'];
+    const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
     let frame = null;
@@ -237,6 +270,20 @@ export function useSynthEngine() {
         });
     };
 
+    // Per-track trailing debounce for DRY/WET-only edits: live taps already glide every tick; the offline PCM
+    // regen (voice.buffer / WAV export) fires only once the fader has settled for MIX_REGEN_DEBOUNCE_MS.
+    const mixTimers = new Map();
+    const scheduleMixRegen = (trackId) => {
+      const prev = mixTimers.get(trackId);
+      if (prev !== undefined) clearTimeout(prev);
+      mixTimers.set(trackId, setTimeout(() => {
+        mixTimers.delete(trackId);
+        if (disposed) return;
+        pendingRegen.add(trackId);
+        if (frame === null) frame = requestAnimationFrame(flushRegen);
+      }, MIX_REGEN_DEBOUNCE_MS));
+    };
+
     const unsubscribe = useAppStore.subscribe((state, prevState) => {
       // Stage 3: a (re)registered custom dataset re-renders only the tracks bound to it (rAF-debounced).
       // flushRegen -> regenerateTrackBuffer hot-swaps the PCM behind a 20 ms micro-fade; no synth.start().
@@ -283,6 +330,20 @@ export function useSynthEngine() {
             });
           }
 
+          // DRY/WET header mix: live dry/wet tap gains glide immediately; offline buffer re-renders via regen below.
+          if (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && (changedKeys.includes('mix') || (ENABLE_GATED_MIX_MODULES.includes(moduleName) && changedKeys.includes('enabled')))) {
+            const mixOff = ENABLE_GATED_MIX_MODULES.includes(moduleName) && next.enabled === false;
+            synth.updateLiveParam(track.id, moduleName, 'mix', mixOff ? 0 : (next.mix ?? VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100));
+          }
+          // DRY/WET-only edit: the live taps above already glided; defer the offline re-render (trailing debounce).
+          if (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && changedKeys.length === 1 && changedKeys[0] === 'mix') {
+            scheduleMixRegen(track.id);
+            return;
+          }
+          // 04 REVERB mute: zero the live per-voice wet send immediately; the regen below re-bakes voice.buffer dry.
+          if (moduleName === 'reverb' && changedKeys.includes('enabled') && next.enabled === false) {
+            synth.updateLiveParam(track.id, 'reverb', 'enabled', false);
+          }
           if (REGEN_MODULES.includes(moduleName)) {
             pendingRegen.add(track.id);
             if (frame === null) frame = requestAnimationFrame(flushRegen);
@@ -309,6 +370,8 @@ export function useSynthEngine() {
     return () => {
       disposed = true;
       unsubscribe();
+      mixTimers.forEach((timer) => clearTimeout(timer));
+      mixTimers.clear();
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [synth, irEngine, getConfigSnapshot]);

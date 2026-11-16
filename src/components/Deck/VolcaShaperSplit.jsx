@@ -2,6 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper } from '../../store/useAppStore.js';
 import { SliderRow } from '../Common/SliderRow.jsx';
 import { Tooltip } from '../Common/Tooltip.jsx';
+import { L2Fader } from '../Primitives/L2Fader.jsx';
+import { normalizeModuleMix } from '../../store/useAppStore.js';
+import { VOLCA_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 import {
   computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel,
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
@@ -17,6 +20,9 @@ export const SHAPER_MACROS = Object.freeze({
   delay: { macroName: 'DUB THROW', targets: ['mix', 'feedback'], ceilings: { feedback: 0.88 } },
   density: { macroName: 'RATCHET PULSE', targets: ['depth', 'gate'] },
 });
+
+// Modules whose left-bay header carries the compact inline DRY/WET mix fader (02 / 05 / 06 / 08 / 09 / 10).
+const HEADER_MIX_MODULES = new Set(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
 
 // Macro target -> rendered fader data-param-key (pitch.slew drives Glide; pan.width drives Modulation Depth).
 const TARGET_PARAM_KEYS = Object.freeze({ slew: 'glide', width: 'depth' });
@@ -88,6 +94,14 @@ export function VolcaShaperSplit({ moduleName, children }) {
   const isPlaying = useAppStore((s) => s.isPlaying);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
   const ghostActive = Boolean(isPlaying && enabled && !rackBypassed && Number(depth) !== 0);
+  // DRY/WET header mix (02 PITCH / 05 FILTER / 08 PAN / 09 RHYTHM): dims when the module or the rack is bypassed.
+  const mixDefault = VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100;
+  const mixValue = normalizeModuleMix(track?.mappingModules?.[moduleName]?.mix, mixDefault);
+  const mixModuleOn = track?.mappingModules?.[moduleName]?.enabled !== false;
+  const mixDimmed = !mixModuleOn || rackBypassed;
+  const updateTrackModule = useAppStore((s) => s.updateTrackModule);
+  const handleMixChange = (v) => updateTrackModule(trackId, moduleName, 'mix', normalizeModuleMix(v, mixDefault));
+  const resetMix = () => handleMixChange(mixDefault);
 
   const leftRef = useRef(null);
   const needleRefs = useRef([]);
@@ -208,7 +222,40 @@ export function VolcaShaperSplit({ moduleName, children }) {
   return (
     <div className="grid grid-cols-[1fr_1.15fr] gap-4 h-full" data-slot="c2-shaper-split" data-module={moduleName}>
       <div ref={leftRef} className="relative min-w-0 flex flex-col gap-2" data-slot="c2-shaper-left-bay">
-        <span className="mode-dropdown-label">STATIC DSP // ANCHOR</span>
+        {HEADER_MIX_MODULES.has(moduleName) ? (
+          <div
+            className="flex flex-nowrap items-center gap-2 min-w-0 h-7 overflow-hidden"
+            data-slot="c2-module-mix-row"
+          >
+            <span className="mode-dropdown-label whitespace-nowrap shrink-0">DRY/WET</span>
+            <div
+              className={`min-w-0 shrink-0 transition-opacity ${mixDimmed ? 'opacity-40 transition-opacity' : ''}`}
+              data-slot="c2-module-mix"
+              data-module-id={moduleName}
+              data-param={`${moduleName}.mix`}
+              data-param-key="mix"
+              onDoubleClick={resetMix}
+            >
+              <L2Fader
+                orientation="horizontal"
+                size="compact"
+                length={150}
+                min={0}
+                max={100}
+                step={1}
+                value={mixValue}
+                onChange={handleMixChange}
+                dataSlot="c2-module-mix-fader"
+                hideReadout
+              />
+            </div>
+            <span className="font-mono text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0 text-cyan-300">
+              {`${Math.round(mixValue)}%`}
+            </span>
+          </div>
+        ) : (
+          <span className="mode-dropdown-label">STATIC DSP // ANCHOR</span>
+        )}
         {children}
         {enabled && [0, 1].map((i) => (
           <div

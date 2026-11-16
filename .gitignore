@@ -3,3 +3,5 @@ dist/
 test-results/
 .vite/
 playwright-report/
+*.log
+

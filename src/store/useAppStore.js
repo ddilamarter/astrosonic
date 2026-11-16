@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
 import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
 import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
+import { VOLCA_HEADER_MIX_MODULES, VOLCA_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 
@@ -225,6 +226,13 @@ export const SHAPER_PRESET_MASKS = Object.freeze({
 const withSoundShaper = (moduleName, mod) => (SOUND_SHAPER_MODULES.includes(moduleName) && mod
   ? { ...mod, soundShaper: { ...createSoundShaper(), ...(mod.soundShaper || {}) } }
   : mod);
+// Compact DRY/WET mix (integer 0..100, default 100 = fully wet). Legacy files/presets omitting `mix` resolve to 100.
+export const normalizeModuleMix = (v, fallback = 100) => (v == null || !Number.isFinite(Number(v))
+  ? fallback
+  : Math.round(Math.max(0, Math.min(100, Number(v)))));
+const withModuleMix = (moduleName, mod) => (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && mod
+  ? { ...mod, mix: normalizeModuleMix(mod.mix, VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100) }
+  : mod);
 
 const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = resolveDatasetId(rawDataType)) => ({
   id,
@@ -237,14 +245,14 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, tilt: 0, mute: false, solo: false },
   mappingModules: {
-    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, soundShaper: createSoundShaper() },
+    pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, mix: 100, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
-    filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, pipSnap: false, soundShaper: createSoundShaper() },
+    filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, pipSnap: false, mix: 100, soundShaper: createSoundShaper() },
     overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
-    pan: { enabled: true, spread: 50, soundShaper: createSoundShaper() },
+    pan: { enabled: true, spread: 50, mix: 100, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
-    density: { enabled: true, rate: 4, soundShaper: createSoundShaper() },
+    density: { enabled: true, rate: 4, mix: 100, soundShaper: createSoundShaper() },
     reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
   },
   dataSculpting: {
@@ -297,6 +305,7 @@ const buildTracksFromSnapshot = (snapTracks) => snapTracks.slice(0, MAX_TRACKS).
   const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || i + 1, resolveDatasetId(t?.dataType || CUSTOM_FALLBACK_DATA_TYPE));
   const mm = { ...base.mappingModules };
   Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
+  Object.keys(mm).forEach((k) => { mm[k] = withModuleMix(k, mm[k]); });
   const dataType = resolveDatasetId(t?.dataType || base.dataType);
   return {
     ...base,
@@ -445,7 +454,8 @@ export const useAppStore = create(persist((set, get) => ({
     depth: 50,
     register: 0,
     snap: 0,
-    glide: 0
+    glide: 0,
+    mix: 100
   },
   velocity: {
     enabled: false,
@@ -461,20 +471,23 @@ export const useAppStore = create(persist((set, get) => ({
     mode: 'lowpass',
     depth: 100,
     cutoff: 200,
-    res: 10
+    res: 10,
+    mix: 100
   },
   density: {
     enabled: false,
     depth: 75,
     grid: 8,
     gate: 50,
-    thresh: 20
+    thresh: 20,
+    mix: 100
   },
   pan: {
     enabled: true,
     mode: 'data',
     depth: 100,
-    offset: 0
+    offset: 0,
+    mix: 100
   },
   overdrive: {
     ...INITIAL_BOOT_STATE.overdrive
@@ -751,6 +764,7 @@ export const useAppStore = create(persist((set, get) => ({
       const base = createTrack(Number(t?.id) || i + 1, Number(t?.toneIndex) || 1, guard(t?.dataType) || CUSTOM_FALLBACK_DATA_TYPE);
       const mm = { ...base.mappingModules };
       Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
+      Object.keys(mm).forEach((k) => { mm[k] = withModuleMix(k, mm[k]); });
       if (!mm.delay) mm.delay = { enabled: false, time: '1/8', feedback: 30, mix: 0 };
       return {
         ...base,
@@ -799,7 +813,9 @@ export const useAppStore = create(persist((set, get) => ({
   }),
   updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
     // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
-    const val = (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
+    const val = (paramKey === 'mix' && VOLCA_HEADER_MIX_MODULES.includes(moduleName))
+      ? normalizeModuleMix(rawVal, VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100)
+      : (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
       ? Math.max(0, Math.min(88, Number(rawVal)))
       : rawVal;
     return {
@@ -1077,7 +1093,9 @@ export const useAppStore = create(persist((set, get) => ({
   getConfigSnapshot: () => {
     const s = get();
     const activeTrack = (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0];
-    const trackRev = activeTrack?.mappingModules?.reverb || s.reverb || {};
+    // Per-track reverb is the single canonical source. The global s.reverb slice (enabled: true) is only a fallback when no track exists.
+    const trackRev = activeTrack ? (activeTrack.mappingModules?.reverb || {}) : (s.reverb || {});
+    const mm = activeTrack?.mappingModules || {};
     return {
       rackBypassed: s.rackBypassed,
       scale: s.scale,
@@ -1108,7 +1126,12 @@ export const useAppStore = create(persist((set, get) => ({
       overdriveDrive: s.overdrive.drive,
       overdriveTone: s.overdrive.tone,
       overdriveWarmth: s.overdrive.warmth / 100,
-      overdriveMix: s.overdrive.mix,
+      overdriveMix: normalizeModuleMix(mm.overdrive?.mix, VOLCA_HEADER_MIX_DEFAULTS.overdrive ?? s.overdrive.mix ?? 50),
+      pitchMix: normalizeModuleMix(mm.pitch?.mix, VOLCA_HEADER_MIX_DEFAULTS.pitch ?? 100),
+      filterMix: normalizeModuleMix(mm.filter?.mix, VOLCA_HEADER_MIX_DEFAULTS.filter ?? 100),
+      densityMix: normalizeModuleMix(mm.density?.mix, VOLCA_HEADER_MIX_DEFAULTS.density ?? 100),
+      panMix: normalizeModuleMix(mm.pan?.mix, VOLCA_HEADER_MIX_DEFAULTS.pan ?? 100),
+      delayMix: normalizeModuleMix(mm.delay?.mix, VOLCA_HEADER_MIX_DEFAULTS.delay ?? 100),
 
       enableEQ: s.eq.enabled,
       eqTopology: s.eq.topology,
@@ -1199,7 +1222,7 @@ export const useAppStore = create(persist((set, get) => ({
     if (Array.isArray(merged.tracks)) {
       merged.tracks = merged.tracks.map((t) => ({
         ...t,
-        mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod ? withSoundShaper(k, { ...mod, cutoffHigh: mod.cutoffHigh ?? 3400, pipSnap: Boolean(mod.pipSnap) }) : withSoundShaper(k, mod)]))
+        mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod ? withSoundShaper(k, { ...mod, cutoffHigh: mod.cutoffHigh ?? 3400, pipSnap: Boolean(mod.pipSnap) }) : withModuleMix(k, withSoundShaper(k, mod))]))
       }));
     }
     if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 4-track ceiling
