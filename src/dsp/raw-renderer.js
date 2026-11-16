@@ -7,7 +7,7 @@
  * peak to PREVIEW_BUFFER_PEAK (0.25).
  */
 
-import { conditionedValueToHz, toWavetable, readWavetable, tonicFreqForScale } from './conditioning.js';
+import { recipeValueToHz, GATE_LEVEL, toWavetable, readWavetable, tonicFreqForScale } from './conditioning.js';
 import {
   tileCycleCount, clampPeriodMs, getStockSamples, defaultArchetypeForId, defaultPeriodMsForId
 } from '../data/telemetryLoader.js';
@@ -26,6 +26,14 @@ export const RAW_PREVIEW_RECIPE = Object.freeze({
   sigma: 0,
   deltaMode: false
 });
+
+/**
+ * Maps a normalized value to Hz. A saved floorHz/ceilHz range is log-interpolated exactly like the Vault
+ * [ ▶ PLAY ] audition (valueToHzRange); otherwise the register/quantize recipe maps it (conditionedValueToHz).
+ */
+function rawValueToHz(v, recipe, tonic) {
+  return recipeValueToHz(v, recipe, tonic);
+}
 
 /**
  * Linear read of a normalized curve at fractional position t in [0, 1).
@@ -61,7 +69,8 @@ export function renderRawLoopBuffer({
   tonicFreq,
   octMultiplier = 1,
   loopSeconds,
-  sampleRate = 44100
+  sampleRate = 44100,
+  recipe = null
 }) {
   // Sanitize inputs
   const src = samples ? Float32Array.from(samples) : new Float32Array(0);
@@ -75,6 +84,10 @@ export function renderRawLoopBuffer({
 
   const tonic = typeof tonicFreq === 'number' && tonicFreq > 0 ? tonicFreq : null;
   const octMult = Math.max(0.25, Math.min(4, Number(octMultiplier) || 1));
+  // Stock / unsaved renders keep the neutral RAW recipe; custom assets pass their saved metadata.recipe.
+  const rec = recipe || RAW_PREVIEW_RECIPE;
+  // Saved Edit Prep gate (Silence Below Floor): samples under GATE_LEVEL are muted, matching Vault [ ▶ PLAY ].
+  const gateOn = Boolean(rec.gate);
 
   // --- ARCHETYPE RENDERING ---
 
@@ -89,8 +102,8 @@ export function renderRawLoopBuffer({
       const loopPhase = (i / length) * cycles;
       const profilePhase = (loopPhase % 1);
       const v = sampleCurve(src, profilePhase);
-      const freq = conditionedValueToHz(v, RAW_PREVIEW_RECIPE, tonic ? tonic * octMult : null);
-      out[i] = Math.sin(phase);
+      const freq = rawValueToHz(v, rec, tonic ? tonic * octMult : null);
+      out[i] = gateOn && v < GATE_LEVEL ? 0 : Math.sin(phase);
       phase += TWO_PI * freq / sr;
     }
   }
@@ -113,8 +126,8 @@ export function renderRawLoopBuffer({
     for (let i = 0; i < length; i++) {
       const t = i / length;
       const v = sampleCurve(src, t);
-      const freq = conditionedValueToHz(v, RAW_PREVIEW_RECIPE, tonic ? tonic * octMult : null);
-      out[i] = Math.sin(phase);
+      const freq = rawValueToHz(v, rec, tonic ? tonic * octMult : null);
+      out[i] = gateOn && v < GATE_LEVEL ? 0 : Math.sin(phase);
       phase += TWO_PI * freq / sr;
     }
   }
@@ -185,7 +198,7 @@ export function loopSecondsForBars(totalBars, bpm) {
  * Stock targets resolve to canonical un-inverted telemetry (getStockSamples); customSamples override when present.
  */
 export function resolveRawRenderParams({
-  datasetId, customSamples, customArchetype, customPeriodMs, scale, bpm, totalBars, sampleRate = 44100
+  datasetId, customSamples, customArchetype, customPeriodMs, scale, bpm, totalBars, sampleRate = 44100, recipe = null
 } = {}) {
   return {
     samples: customSamples && customSamples.length > 0 ? customSamples : getStockSamples(datasetId),
@@ -194,6 +207,7 @@ export function resolveRawRenderParams({
     tonicFreq: tonicFreqForScale(scale || 'cMajor'),
     octMultiplier: 1,
     loopSeconds: loopSecondsForBars(totalBars || 4, bpm || 120),
+    recipe,
     sampleRate
   };
 }

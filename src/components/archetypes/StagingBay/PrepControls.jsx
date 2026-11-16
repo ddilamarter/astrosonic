@@ -1,21 +1,19 @@
 import React, { useEffect, useRef } from 'react';
-import { OCTAVES, PLAY_LENGTHS } from './sanitizerDsp.js';
+import { OCTAVES } from './sanitizerDsp.js';
 import { Tip, btnClass } from './benchUi.jsx';
-import { LatchingButton } from '../../Primitives/LatchingButton.jsx';
-import { L2RotaryKnob } from '../../Primitives/L2RotaryKnob.jsx';
-import { L2Fader } from '../../Primitives/L2Fader.jsx';
 import { PRESETS, fmtHz } from '../../../utils/pitchMath.js';
 
 const mono = { fontFamily: 'monospace' };
 const cardStyle = {
-  background: '#0b0f17',
+  background: 'var(--panel-bg)',
   border: '1px solid #161e2e',
   borderRadius: 4,
-  padding: 8,
+  padding: 6,
   display: 'flex',
   flexDirection: 'column',
-  gap: 6,
-  minWidth: 0
+  gap: 4,
+  minWidth: 0,
+  overflow: 'hidden'
 };
 const cardTitle = { ...mono, fontSize: 11, fontWeight: 700, color: '#00e5ff' };
 const monoInput = {
@@ -29,17 +27,6 @@ const monoInput = {
   width: '100%',
   boxSizing: 'border-box'
 };
-
-const LENGTH_STEPS = PLAY_LENGTHS.map((b) => ({ value: b, label: `${b} ${b === 1 ? 'Bar' : 'Bars'}` }));
-const POLARITY_STEPS = [
-  { value: false, label: 'Normal Polarity' },
-  { value: true, label: 'Invert Polarity' }
-];
-const SPIKE_STEPS = [
-  { value: false, label: 'OFF' },
-  { value: true, label: '±3σ CLAMP' }
-];
-const AUTO_HOME = { label: 'AUTO', sublabel: 'NORMALIZED', value: 'AUTO' };
 
 export function PitchDeck({ params, onParams }) {
   return (
@@ -108,7 +95,7 @@ export function InfoDeck({ asset, info, assetIdentity, onAssetIdentityChange, on
           placeholder="Enter display name"
         />
       </label>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" data-slot="btn-replace-csv" className={btnClass()} onClick={() => fileRef.current && fileRef.current.click()}>
           [ REPLACE CSV ]
         </button>
@@ -116,7 +103,7 @@ export function InfoDeck({ asset, info, assetIdentity, onAssetIdentityChange, on
           type="button"
           data-slot="btn-save-vault"
           onClick={onSave}
-          className="btn-hw btn-hw-lg is-active" style={{ flex: 1 }}
+          className="btn-hw btn-hw-sm is-active" style={{ flex: 1, minWidth: 0 }}
         >
           [ SAVE PREPARED SOUND TO VAULT ]
         </button>

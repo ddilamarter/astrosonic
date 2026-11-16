@@ -7,10 +7,12 @@ import { L2Fader } from '../../Primitives/L2Fader.jsx';
 
 const mono = { fontFamily: 'monospace' };
 const rackStyle = {
-  background: '#0b0f17',
+  background: 'var(--panel-bg)',
   border: '1px solid #161e2e',
   borderRadius: 4,
-  padding: 8
+  padding: 6,
+  minWidth: 0,
+  overflow: 'hidden'
 };
 
 const LENGTH_STEPS = PLAY_LENGTHS.map((b) => ({ value: b, label: `${b} ${b === 1 ? 'Bar' : 'Bars'}` }));
@@ -24,9 +26,14 @@ const SPIKE_STEPS = [
 ];
 const AUTO_HOME = { label: 'AUTO', sublabel: 'NORMALIZED', value: 'AUTO' };
 
-function KnobCell({ title, tip, slot, children }) {
+// Double-click resets the knob to its canonical default (wrapper-level, so the shared L2RotaryKnob primitive is untouched).
+function KnobCell({ title, tip, slot, onReset, children }) {
   return (
-    <div data-slot={slot} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}>
+    <div
+      data-slot={slot}
+      onDoubleClick={onReset}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0, overflow: 'visible' }}
+    >
       <div style={{ ...mono, fontSize: 10, fontWeight: 700, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
         {title}
         <Tip text={tip} slot={`${slot}-tip`} />
@@ -40,33 +47,39 @@ export function KnobStrip({ params, onParams }) {
   return (
     <div
       data-slot="prep-knob-strip"
-      style={{ ...rackStyle, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', justifyItems: 'center', alignItems: 'start' }}
+      style={{ ...rackStyle, overflow: 'visible', padding: '8px 8px 12px' }}
     >
-      <KnobCell slot="knob-length" title="PLAY LENGTH" tip="How many bars of music the dataset is stretched across before it loops.">
-        <L2RotaryKnob mode="stepped" value={params.bars} onChange={(v) => onParams({ bars: v })} steps={LENGTH_STEPS} label="Play Length" dataSlot="prep-length" />
-      </KnobCell>
-      <KnobCell slot="knob-slew" title="SMOOTH CLICKS" tip="Slew limiter, 0–40 ms. Rounds off abrupt jumps that would otherwise click.">
-        <L2RotaryKnob mode="continuous" value={params.slewMs} onChange={(v) => onParams({ slewMs: Math.round(v) })} min={0} max={40} step={1} unit="ms" label="SLEW" dataSlot="prep-slew" />
-      </KnobCell>
-      <KnobCell slot="knob-invert" title="INVERT DIPS" tip="Flips the data upside down so valleys become accents (peaks).">
-        <L2RotaryKnob mode="stepped" value={!!params.flipDips} onChange={(v) => onParams({ flipDips: v })} steps={POLARITY_STEPS} label="Polarity" dataSlot="prep-flip" />
-      </KnobCell>
-      <KnobCell slot="knob-spikes" title="REMOVE SPIKES" tip="Clamps outliers beyond ±3 standard deviations so one glitch doesn't flatten the rest.">
-        <L2RotaryKnob mode="stepped" value={!!params.removeSpikes} onChange={(v) => onParams({ removeSpikes: v })} steps={SPIKE_STEPS} label="Spikes" dataSlot="prep-spikes" />
-      </KnobCell>
-      <KnobCell slot="knob-clean" title="CLEAN DATA" tip="AUTO normalizes the level automatically. Turn past the detent for a manual 0.00–1.00 trim.">
-        <L2RotaryKnob
-          mode="switched"
-          value={params.autoLevelOn ? params.autoLevel : 'AUTO'}
-          onChange={(v) => (v === 'AUTO' ? onParams({ autoLevelOn: false }) : onParams({ autoLevelOn: true, autoLevel: v }))}
-          homeDetent={AUTO_HOME}
-          min={0}
-          max={1}
-          step={0.01}
-          label="Clean Data"
-          dataSlot="prep-autolevel"
-        />
-      </KnobCell>
+      <div
+        data-slot="prep-knob-panel"
+        className="tactile-chassis rounded"
+        style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', justifyItems: 'center', alignItems: 'start', minWidth: 0, border: '1px solid var(--border)', padding: '4px 8px 6px' }}
+      >
+        <KnobCell slot="knob-length" title="PLAY LENGTH" tip="How many bars of music the dataset is stretched across before it loops." onReset={() => onParams({ bars: 2 })}>
+          <L2RotaryKnob size="compact" mode="stepped" value={params.bars} onChange={(v) => onParams({ bars: v })} steps={LENGTH_STEPS} dataSlot="prep-length" />
+        </KnobCell>
+        <KnobCell slot="knob-slew" title="SMOOTH CLICKS" tip="Slew limiter, 0–40 ms. Rounds off abrupt jumps that would otherwise click." onReset={() => onParams({ slewMs: 0 })}>
+          <L2RotaryKnob size="compact" mode="continuous" value={params.slewMs} onChange={(v) => onParams({ slewMs: Math.round(v) })} min={0} max={40} step={1} unit="ms" dataSlot="prep-slew" />
+        </KnobCell>
+        <KnobCell slot="knob-invert" title="INVERT DIPS" tip="Flips the data upside down so valleys become accents (peaks)." onReset={() => onParams({ flipDips: false })}>
+          <L2RotaryKnob size="compact" mode="stepped" value={!!params.flipDips} onChange={(v) => onParams({ flipDips: v })} steps={POLARITY_STEPS} dataSlot="prep-flip" />
+        </KnobCell>
+        <KnobCell slot="knob-spikes" title="REMOVE SPIKES" tip="Clamps outliers beyond ±3 standard deviations so one glitch doesn't flatten the rest." onReset={() => onParams({ removeSpikes: false })}>
+          <L2RotaryKnob size="compact" mode="stepped" value={!!params.removeSpikes} onChange={(v) => onParams({ removeSpikes: v })} steps={SPIKE_STEPS} dataSlot="prep-spikes" />
+        </KnobCell>
+        <KnobCell slot="knob-clean" title="CLEAN DATA" tip="AUTO normalizes the level automatically. Turn past the detent for a manual 0.00–1.00 trim." onReset={() => onParams({ autoLevelOn: false })}>
+          <L2RotaryKnob
+            size="compact"
+            mode="switched"
+            value={params.autoLevelOn ? params.autoLevel : 'AUTO'}
+            onChange={(v) => (v === 'AUTO' ? onParams({ autoLevelOn: false }) : onParams({ autoLevelOn: true, autoLevel: v }))}
+            homeDetent={AUTO_HOME}
+            min={0}
+            max={1}
+            step={0.01}
+            dataSlot="prep-autolevel"
+          />
+        </KnobCell>
+      </div>
     </div>
   );
 }

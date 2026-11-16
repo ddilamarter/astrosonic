@@ -5,6 +5,7 @@ import { DATASET_GROUPS } from './Library/DatasetLibrary.jsx';
 import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
 import { DatasetPickerPopover } from './Common/DatasetPickerPopover.jsx';
 import { wheelSteppedValue } from './Common/SliderRow.jsx';
+import { SectionHeader } from './Primitives/SectionHeader.jsx';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
 const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
@@ -123,9 +124,9 @@ export default function TrackManager() {
       {/* Module Header */}
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10 !border-b-white/10">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-[var(--text-main,#e2e8f0)] !border-b-0 !pb-0">
+          <SectionHeader className="!border-b-0 !pb-0">
             Track Manager
-          </h2>
+          </SectionHeader>
           <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-[var(--border,#2d3748)]">
             {tracks.length}
           </span>
@@ -527,10 +528,10 @@ export default function TrackManager() {
         selectedId={pickerState?.dataType || null}
         position={pickerState ? { top: pickerState.rect.bottom + 6, left: pickerState.rect.left } : { top: 0, left: 0 }}
         onNewDataset={() => {
-          openFloatingLab('INGEST', { mode: 'raw_intake', targetTrackId: pickerState?.trackId });
+          openFloatingLab('OBSERVATORY', { view: 'sanitizer', mode: 'raw_intake', targetTrackId: pickerState?.trackId });
         }}
         onModifyDataset={() => {
-          openFloatingLab('INGEST', { mode: 'dsp_tuning', targetTrackId: pickerState?.trackId, sourceDatasetId: pickerState?.dataType });
+          openFloatingLab('OBSERVATORY', { view: 'sanitizer', mode: 'dsp_tuning', targetTrackId: pickerState?.trackId, sourceDatasetId: pickerState?.dataType });
         }}
       />
     </div>

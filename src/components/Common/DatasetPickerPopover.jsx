@@ -101,8 +101,7 @@ export function DatasetPickerPopover({
 
       {(onNewDataset || onModifyDataset) && (
         <div
-          className="sticky top-0 z-10 flex gap-1 px-2 py-1.5 -mx-2 border-b border-[var(--border)]"
-          style={{ background: 'var(--lab-chrome, #262626)' }}
+          className="sticky top-0 z-20 flex gap-1 px-2 py-1.5 -mx-2 border-b border-white/10 bg-[#0d121a]"
         >
           {onNewDataset && (
             <button

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { SectionHeader } from '../Primitives/SectionHeader.jsx';
+import { SectionHeader, SECTION_HEADER_SANS } from '../Primitives/SectionHeader.jsx';
 import { LAB_PLATE_CLASS } from '../Primitives/LabLauncher.jsx';
 import { MasterBusConsole } from '../archetypes/MasterBusConsole/MasterBusConsole.jsx';
 import { downloadManifest } from '../../export/manifest-export.js';
@@ -58,8 +58,8 @@ export function MasterRack({ onExportMidi, onExportWav, synth }) {
   };
 
   const exportDock = (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', height: '100%', padding: '6px', boxSizing: 'border-box', overflow: 'hidden' }}>
-      <SectionHeader>Export & Render</SectionHeader>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%', height: '100%', padding: '4px', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <SectionHeader style={{ fontFamily: SECTION_HEADER_SANS }}>Export & Render</SectionHeader>
       <button
         type="button"
         data-slot="c3-export-wav"

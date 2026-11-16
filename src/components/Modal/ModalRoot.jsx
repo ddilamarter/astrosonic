@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { ObservatoryModal } from './ObservatoryModal.jsx';
+import { HelpManualModal } from './HelpManualModal.jsx';
 
 const MODAL_REGISTRY = {
-  OBSERVATORY: ObservatoryModal
+  OBSERVATORY: ObservatoryModal,
+  HELP: HelpManualModal
 };
 
 export function ModalRoot() {

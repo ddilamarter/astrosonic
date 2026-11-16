@@ -60,29 +60,15 @@ export const ZONE_C0_SLOTS = Object.freeze({
   presetSave: 'c0-preset-save'
 });
 
-// Zone 1 / Ingestion Lab audition + induction controls (IngestLabView.jsx).
+// Track dataset picker controls (DatasetPickerPopover). The legacy Ingest Lab slots were retired with IngestLabView.jsx.
 export const ZONE_INGEST_SLOTS = Object.freeze({
-  auditionToggle: 'ingest-audition-toggle',
-  auditionRaw: 'ingest-audition-a',
-  auditionConditioned: 'ingest-audition-b',
-  induct: 'ingest-induct-btn',
   popoverNewDataset: 'popover-new-dataset-btn',
-  popoverModifyDataset: 'popover-modify-dataset-btn',
-  ingestDeckModeToggle: 'ingest-deck-mode-toggle',
-  ingestRawAudition: 'ingest-raw-audition-btn',
-  ingestInductRaw: 'ingest-induct-raw-btn',
-  ingestAbRaw: 'ingest-ab-raw-btn',
-  ingestAbMastered: 'ingest-ab-mastered-btn',
-  ingestInductMastered: 'ingest-induct-mastered-btn',
-  ingestModeBDatasetPicker: 'ingest-mode-b-dataset-picker'
+  popoverModifyDataset: 'popover-modify-dataset-btn'
 });
 
-// Observatory in-frame view-switcher slots (Option A: nested Ingest Lab inside Observatory).
+// Observatory slots (unified Sanitizer Vault / StagingBay workflow).
 export const ZONE_OBSERVATORY_SLOTS = Object.freeze({
-  launchIngest: 'observatory-launch-ingest',
-  breadcrumbBack: 'observatory-breadcrumb-back',
-  catalogView: 'observatory-catalog-view',
-  ingestView: 'observatory-ingest-view'
+  catalogView: 'observatory-catalog-view'
 });
 
 // Zone C1 track-level clone control (rendered once per track strip).

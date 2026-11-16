@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppStore, TRACK_PALETTE } from '../../store/useAppStore.js';
 import { Tooltip } from '../Common/Tooltip.jsx';
+import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
 import { MODULE_REGISTRY, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
 import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
@@ -191,7 +192,7 @@ export function MappingDeck() {
       <div className="cyber-panel col-inspector section-box">
         <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 items-center pt-1 pb-1.5 mb-1 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[56px]">
           <div className="flex flex-col items-start gap-1.5 pl-3">
-            <h2>Rule The Cosmos</h2>
+            <SectionHeader>Rule The Cosmos</SectionHeader>
             <button
               type="button"
               role="switch"

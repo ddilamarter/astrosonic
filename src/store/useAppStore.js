@@ -22,10 +22,19 @@ const pickProvenanceMeta = (m) => {
 };
 
 // Playback archetype fields ride on the dataset entry (top level) and are passed to the destination track.
+// Saved Edit Prep recipe (register / floorHz / ceilHz / gate / bars) rides on the dataset entry so tracks can carry it.
 const pickArchetypeFields = (m) => {
   const archetype = normalizeArchetype(m?.archetype, null);
-  if (!archetype) return {};
-  return { archetype, periodMs: clampPeriodMs(m?.periodMs) };
+  const recipe = m?.recipe && typeof m.recipe === 'object' ? { recipe: m.recipe } : {};
+  if (!archetype) return recipe;
+  return { archetype, periodMs: clampPeriodMs(m?.periodMs), ...recipe };
+};
+
+// Track-level metadata for a custom_ dataset: provenance + isCustom flag + saved Edit Prep recipe. Stock ids get null.
+const customTrackMetadata = (dataType, customDatasets) => {
+  if (!isCustomId(dataType)) return null;
+  const entry = (customDatasets || []).find((d) => d.id === dataType);
+  return { ...(entry?.metadata || {}), isCustom: true, recipe: entry?.recipe ?? null };
 };
 
 // RFC-010: the 5 Sound Shaper modules open as wider 2-bay split-panel windows.
@@ -66,7 +75,6 @@ const normalizeMasterBusState = (incoming, fallback) => {
 };
 const DEFAULT_LAB_RECTS = {
   REVERB: { x: 140, y: 70, w: 740, h: 680 },
-  INGEST: { x: 220, y: 100, w: 840, h: 580 },
   PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
   OBSERVATORY: { x: 180, y: 80, w: 840, h: 580 },
   MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
@@ -97,9 +105,9 @@ export const DEV_MODE_STORAGE_KEY = 'astrosonic-dev-mode';
 const readDevMode = () => {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DEV_MODE_STORAGE_KEY) : null;
-    return raw === null ? true : raw === 'true';
+    return raw === null ? false : raw === 'true';
   } catch (e) {
-    return true;
+    return false;
   }
 };
 
@@ -527,11 +535,15 @@ export const useAppStore = create(persist((set, get) => ({
   activeModal: null, // e.g. 'OBSERVATORY' | null
   openModal: (modalType) => set({ activeModal: modalType }),
   closeModal: () => set({ activeModal: null }),
+  // 5-step spotlight walkthrough (volatile, non-blocking overlay). 0 = inactive, 1..5 = active step.
+  walkthroughStep: 0,
+  startWalkthrough: () => set({ walkthroughStep: 1 }),
+  setWalkthroughStep: (n) => set({ walkthroughStep: Math.max(0, Math.min(5, Number(n) || 0)) }),
+  stopWalkthrough: () => set({ walkthroughStep: 0 }),
   // Non-blocking floating lab window (volatile: excluded from persistence, resets on reload)
   // Multi-window: each lab type owns an independent entry; labZCounter is monotonic.
   floatingLabs: {
     REVERB: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.REVERB } },
-    INGEST: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.INGEST } },
     PROVENANCE: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.PROVENANCE } },
     OBSERVATORY: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.OBSERVATORY } },
     MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
@@ -545,9 +557,9 @@ export const useAppStore = create(persist((set, get) => ({
   // Observatory -> Sanitizer bridge draft (volatile): { id, name, points, archetype, periodMs, domainUnit } | null
   ingestDraft: null,
   clearIngestDraft: () => set({ ingestDraft: null }),
+  // Observatory -> Sanitizer handoff: the draft stays in the store; the unified Observatory (StagingBay) consumes it.
   sendToSanitizer: (draft) => set((s) => {
     const z = s.labZCounter + 1;
-    const ing = s.floatingLabs.INGEST;
     const obs = s.floatingLabs.OBSERVATORY;
     // Append "(Sanitizer Test)" suffix to the name
     const sanitizedDraft = {
@@ -559,8 +571,7 @@ export const useAppStore = create(persist((set, get) => ({
       labZCounter: z,
       floatingLabs: {
         ...s.floatingLabs,
-        OBSERVATORY: { ...obs, open: false, isMaximized: false },
-        INGEST: { ...ing, open: true, zIndex: z, payload: { mode: 'raw_intake' } },
+        OBSERVATORY: { ...obs, open: true, isMaximized: false, zIndex: z, payload: { view: 'sanitizer' } },
       },
     };
   }),
@@ -604,6 +615,12 @@ export const useAppStore = create(persist((set, get) => ({
     if (!key) return {};
     return { floatingLabs: { ...s.floatingLabs, [key]: { ...s.floatingLabs[key], open: false, isMaximized: false, payload: null } } };
   }),
+  // Closes every open floating lab (used by GuidedWalkthrough step navigation so spotlight windows never block a step).
+  closeAllFloatingLabs: () => set((s) => ({
+    floatingLabs: Object.fromEntries(
+      Object.entries(s.floatingLabs).map(([k, l]) => [k, { ...l, open: false, isMaximized: false, payload: null }])
+    ),
+  })),
   focusFloatingLab: (type) => set((s) => {
     const cur = s.floatingLabs[type];
     if (!cur || !cur.open) return {};
@@ -722,7 +739,8 @@ export const useAppStore = create(persist((set, get) => ({
           category: 'Custom Ingests',
           points: Number(m.points) || 0,
           format: m.format || 'unknown',
-          dateAdded: m.dateAdded || new Date().toISOString()
+          dateAdded: m.dateAdded || new Date().toISOString(),
+          ...pickArchetypeFields(m)
         };
       });
     const embeddedIds = new Set(embedded.map((a) => a.id));
@@ -741,6 +759,7 @@ export const useAppStore = create(persist((set, get) => ({
         ...stockTrackFields(resolveDatasetId(guard(t?.dataType) || base.dataType)),
         mixer: { ...base.mixer, ...(t?.mixer || {}) },
         mappingModules: mm,
+        metadata: customTrackMetadata(resolveDatasetId(guard(t?.dataType) || base.dataType), customDatasets),
         dataSculpting: { ...base.dataSculpting, ...(t?.dataSculpting || {}) }
       };
     });
@@ -859,7 +878,7 @@ export const useAppStore = create(persist((set, get) => ({
       currentDataType,
       tracks: s.tracks.map((t) =>
         t.id === s.selectedTrackId
-          ? { ...t, dataType: currentDataType, ...stockTrackFields(currentDataType), modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix, ...(trackName ? { name: trackName } : {}) }
+          ? { ...t, dataType: currentDataType, ...stockTrackFields(currentDataType), metadata: customTrackMetadata(currentDataType, s.customDatasets), modulationMatrix: getDatasetVectorConfig(currentDataType).defaultMatrix, ...(trackName ? { name: trackName } : {}) }
           : t
       ),
     };
@@ -882,6 +901,8 @@ export const useAppStore = create(persist((set, get) => ({
               dataType,
               ...stockTrackFields(dataType),
               ...archetypeFields,
+              // Custom tracks carry their saved Edit Prep recipe (metadata.recipe) so SynthEngine never misses it.
+              metadata: customTrackMetadata(dataType, s.customDatasets),
               modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
               // Neutral zero-module default: custom datasets start with filter / velocity / density bypassed
               ...(isCustomId(dataType) ? { mappingModules: { ...t.mappingModules, filter: { ...t.mappingModules?.filter, enabled: false }, velocity: { ...t.mappingModules?.velocity, enabled: false }, density: { ...t.mappingModules?.density, enabled: false } } } : {})
@@ -911,7 +932,12 @@ export const useAppStore = create(persist((set, get) => ({
       ...pickArchetypeFields(metadata)
     };
     const rest = (s.customDatasets || []).filter((d) => d.id !== entry.id);
+    // Re-prepared datasets refresh the recipe carried by every track already bound to them.
+    const tracks = (s.tracks || []).map((t) => (t.dataType === entry.id
+      ? { ...t, metadata: customTrackMetadata(entry.id, [entry]) }
+      : t));
     return {
+      tracks,
       customDatasets: [...rest, entry],
       customDatasetRevision: { id: entry.id, seq: ((s.customDatasetRevision && s.customDatasetRevision.seq) || 0) + 1 }
     };

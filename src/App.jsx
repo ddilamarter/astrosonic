@@ -8,6 +8,7 @@ import { useSynthEngine } from './hooks/useSynthEngine.js';
 import TrackManager from './components/TrackManager.jsx';
 import { ModalRoot } from './components/Modal/ModalRoot.jsx';
 import { FloatingLabModal } from './components/Modal/FloatingLabModal.jsx';
+import { GuidedWalkthrough } from './components/Modal/GuidedWalkthrough.jsx';
 import { useAppStore } from './store/useAppStore.js';
 import { loadSessionFromFile, SESSION_EXTENSION } from './export/session-file.js';
 
@@ -25,6 +26,7 @@ const isSpaceIgnoredTarget = (target) => {
 
 export function App() {
   const { synth, irEngine, exportMidi, exportWav, triggerBufferUpdate } = useSynthEngine();
+  const walkthroughActive = useAppStore((s) => s.walkthroughStep > 0);
 
   // Global Spacebar transport toggle (Play/Stop)
   useEffect(() => {
@@ -101,6 +103,9 @@ export function App() {
 
       {/* 4. Non-blocking floating lab window (sibling of ModalRoot; independent of activeModal) */}
       <FloatingLabModal />
+
+      {/* 5. Non-blocking spotlight walkthrough (mounted only while active) */}
+      {walkthroughActive && <GuidedWalkthrough />}
     </div>
   );
 }

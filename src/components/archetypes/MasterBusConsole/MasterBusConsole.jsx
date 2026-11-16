@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { L2RotaryKnob } from '../../Primitives/L2RotaryKnob.jsx';
+import { SectionHeader, SECTION_HEADER_SANS } from '../../Primitives/SectionHeader.jsx';
 import { computeEqResponseCurve, COMP_RATIOS, SC_FILTER_HZ } from '../../../dsp/MasterBusEngine.js';
 import { Tooltip } from '../../Common/Tooltip.jsx';
 
@@ -177,6 +178,10 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
       data-width-mode="fill"
       style={{ fontFamily: 'monospace', color: 'var(--text-main)' }}
     >
+      {/* C3 Area Label: MASTER BUS (shared SectionHeader typography, identical to C1 / C2 area labels). */}
+      <div className="shrink-0 px-2 pt-1.5 pb-1">
+        <SectionHeader as="h2" style={{ fontFamily: SECTION_HEADER_SANS }}>Master Bus</SectionHeader>
+      </div>
       {/* Top meter bridge: 96px. OUT (L/R) and GR render simultaneously; the badge toggles the mode label only. */}
       <div data-slot="c3-master-meter" className={MACHINED} style={{ ...zoneStyle, height: 96, padding: '6px 8px', border: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -251,7 +256,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
       </div>
 
       {/* Output strip: 112px, two equal columns. Each card: title row (top-left) + readouts (bottom). */}
-      <div style={{ ...zoneStyle, height: 128, display: 'flex', gap: 4, padding: '6px 6px 10px', border: '1px solid var(--border)' }}>
+      <div style={{ ...zoneStyle, height: 128, display: 'flex', gap: 4, padding: '4px 6px 6px', border: '1px solid var(--border)' }}>
         <div data-slot="c3-master-spatial" className={MACHINED} style={{ flex: 1, border: '1px solid var(--border)', padding: 4, overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={labelStyle}>Spatial</span>

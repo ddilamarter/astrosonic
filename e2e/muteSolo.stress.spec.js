@@ -140,22 +140,28 @@ test.describe('Mute / Solo stress gate', () => {
     const solo = (i) => page.locator(SOLO_SEL).nth(i);
     let ids = [];
 
-    await test.step('boot with <= 4 tracks', async () => {
+    await test.step('boot, then seed to 3 tracks via + Add Track (01 Celestial Bird boots with 1)', async () => {
       await page.goto('/', { waitUntil: 'networkidle' });
       await expect(page.locator(STRIP_SEL).first()).toBeVisible();
+      const addBtn = page.getByRole('button', { name: /Add Track/ }).first();
+      for (let n = await page.locator(STRIP_SEL).count(); n < 3; n = await page.locator(STRIP_SEL).count()) {
+        await expect(addBtn).toBeEnabled();
+        await addBtn.click();
+        await expect(page.locator(STRIP_SEL)).toHaveCount(n + 1);
+      }
       const stripCount = await page.locator(STRIP_SEL).count();
-      expect(stripCount).toBeGreaterThanOrEqual(1);
+      expect(stripCount).toBeGreaterThanOrEqual(3);
       expect(stripCount).toBeLessThanOrEqual(MAX_TRACKS);
       await page.waitForFunction(
-        () => {
+        (want) => {
           const s = window.__astroSonicSynth;
-          return Boolean(s) && s.trackVoices.size > 0 && [...s.trackVoices.values()].every((v) => v.buffer);
+          return Boolean(s) && s.trackVoices.size >= want && [...s.trackVoices.values()].every((v) => v.buffer);
         },
-        null,
+        3,
         { timeout: 90_000, polling: 'raf' }
       );
       ids = await page.evaluate(() => [...window.__astroSonicSynth.trackVoices.keys()]);
-      expect(ids.length).toBeGreaterThanOrEqual(1);
+      expect(ids.length).toBeGreaterThanOrEqual(3);
       expect(ids.length).toBeLessThanOrEqual(MAX_TRACKS);
     });
 

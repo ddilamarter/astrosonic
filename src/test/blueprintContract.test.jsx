@@ -491,7 +491,7 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
     expect(el.tagName.toLowerCase()).toBe('h2');
     expect(el.className).toContain('text-xs');
     expect(el.className).toContain('font-bold');
-    expect(el.className).toContain('tracking-widest');
+    expect(el.className).toContain('tracking-[0.12em]');
     expect(el.className).toContain('uppercase');
     // CSS uppercase transforms text visually; the source text itself is left intact
     expect(el.textContent).toBe('Hello World');
@@ -515,7 +515,7 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
     headers.forEach((h) => {
       expect(h.className).toContain('text-xs');
       expect(h.className).toContain('font-bold');
-      expect(h.className).toContain('tracking-widest');
+      expect(h.className).toContain('tracking-[0.12em]');
       expect(h.className).toContain('uppercase');
     });
   });
@@ -530,7 +530,7 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
       )
     ];
     expect(headers.length).toBeGreaterThanOrEqual(2);
-    const signature = 'text-xs font-bold tracking-widest uppercase';
+    const signature = 'text-xs font-bold tracking-[0.12em] uppercase';
     headers.forEach((h) => {
       signature.split(' ').forEach((cls) => expect(h.className).toContain(cls));
     });
@@ -881,11 +881,10 @@ describe('Lab render-state contracts', () => {
     expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.launchIngest).length).toBe(0);
   });
 
-  it('ObservatoryModal no longer nests the Ingest Lab (pure read-only Vault)', () => {
-    const { container } = render(<ObservatoryModal onClose={() => {}} initialMode="ingest" />);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.ingestView).length).toBe(0);
-    expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.breadcrumbBack).length).toBe(0);
+  it('ObservatoryModal exposes only the catalog view (legacy Ingest Lab retired)', () => {
+    const { container } = render(<ObservatoryModal onClose={() => {}} />);
     expect(bySlot(container, ZONE_OBSERVATORY_SLOTS.catalogView).length).toBe(1);
+    expect(useAppStore.getState().floatingLabs.INGEST).toBeUndefined();
   });
 
   it('toggleFloatingLab keeps multiple labs open independently with monotonic z-index', () => {
@@ -893,28 +892,37 @@ describe('Lab render-state contracts', () => {
     act(() => toggleFloatingLab('OBSERVATORY'));
     let labs = useAppStore.getState().floatingLabs;
     expect(labs.OBSERVATORY.open).toBe(true);
-    expect(labs.INGEST.open).toBe(false);
+    expect(labs.PROVENANCE.open).toBe(false);
     const obsZ = labs.OBSERVATORY.zIndex;
 
-    act(() => useAppStore.getState().toggleFloatingLab('INGEST'));
+    act(() => useAppStore.getState().toggleFloatingLab('PROVENANCE'));
     labs = useAppStore.getState().floatingLabs;
     expect(labs.OBSERVATORY.open).toBe(true);
-    expect(labs.INGEST.open).toBe(true);
-    expect(labs.INGEST.zIndex).toBeGreaterThan(obsZ);
+    expect(labs.PROVENANCE.open).toBe(true);
+    expect(labs.PROVENANCE.zIndex).toBeGreaterThan(obsZ);
 
-    // Focusing the observatory raises it above the ingest lab
+    // Focusing the observatory raises it above the provenance lab
     act(() => useAppStore.getState().focusFloatingLab('OBSERVATORY'));
     labs = useAppStore.getState().floatingLabs;
-    expect(labs.OBSERVATORY.zIndex).toBeGreaterThan(labs.INGEST.zIndex);
+    expect(labs.OBSERVATORY.zIndex).toBeGreaterThan(labs.PROVENANCE.zIndex);
     expect(useAppStore.getState().labZCounter).toBe(labs.OBSERVATORY.zIndex);
 
     // Closing one lab leaves the other untouched
-    act(() => useAppStore.getState().toggleFloatingLab('INGEST'));
+    act(() => useAppStore.getState().toggleFloatingLab('PROVENANCE'));
     labs = useAppStore.getState().floatingLabs;
-    expect(labs.INGEST.open).toBe(false);
+    expect(labs.PROVENANCE.open).toBe(false);
     expect(labs.OBSERVATORY.open).toBe(true);
     act(() => useAppStore.getState().closeFloatingLab('OBSERVATORY'));
     expect(useAppStore.getState().floatingLabs.OBSERVATORY.open).toBe(false);
+  });
+
+  it('closeAllFloatingLabs closes every open lab (walkthrough step navigation)', () => {
+    act(() => {
+      useAppStore.getState().openFloatingLab('OBSERVATORY');
+      useAppStore.getState().openFloatingLab('MOD_PITCH');
+    });
+    act(() => useAppStore.getState().closeAllFloatingLabs());
+    expect(Object.values(useAppStore.getState().floatingLabs).every((l) => l.open === false)).toBe(true);
   });
 
   it('ProvenanceLabView renders a card for each active track selection', () => {

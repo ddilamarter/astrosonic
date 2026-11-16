@@ -54,9 +54,10 @@ function genericClone(asset) {
 
 const isLoadableAsset = (a) => !!a && (a.isFactory === true || isCustomAsset(a.id));
 
-export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) {
+export function StagingBay({ onSelect, vault = null, stockAssets = null, initialTab = 'factory', activeTrackDataType = null } = {}) {
   // (vault = useLiveVault() result from the host; null keeps the synthetic Showroom sandbox)
-  const [tab, setTab] = useState('factory');
+  // initialTab 'custom' opens the USER VAULT upload / sanitizer workflow directly.
+  const [tab, setTab] = useState(initialTab);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('ALL');
   const [custom, setCustom] = useState(() => (vault ? [] : makeCustomAssets()));
@@ -99,6 +100,14 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
   const info = useMemo(() => analyzeColumn(rawValues), [rawValues]);
   const rawSig = useMemo(() => rawTrace(rawValues), [rawValues]);
   const prepSig = useMemo(() => prepare(rawValues, params), [rawValues, params]);
+
+  // Re-targeting an already-open Observatory (new payload) re-applies the requested tab on change only.
+  const initialTabRef = useRef(initialTab);
+  useEffect(() => {
+    if (initialTabRef.current === initialTab) return;
+    initialTabRef.current = initialTab;
+    setTab(initialTab);
+  }, [initialTab]);
 
   // Live vault: IndexedDB is the source of truth; mirror its assets into the bench list.
   useEffect(() => {
@@ -172,6 +181,11 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
     if (audioRef.current) audioRef.current.setVolume(volume);
   }, [volume]);
 
+  // DSP MONITOR toggle while playing: crossfade the live PREPARED / RAW bus gains (no STOP -> PLAY).
+  useEffect(() => {
+    if (playing && audioRef.current) audioRef.current.setMonitor(listen === 'original' ? 'raw' : 'prepared');
+  }, [listen, playing]);
+
   const stopAudio = useCallback(() => {
     if (audioRef.current) audioRef.current.stopAll();
     setPlaying(false);
@@ -234,7 +248,8 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
     const audio = getAudio();
     audio.setVolume(volume);
     // Vault host: Factory audition is the Main Deck [ RAW ] buffer (same resolver + renderer, sample-for-sample).
-    if (vault && vault.resolveRawAudition) {
+    // USER VAULT audition always plays the PREPARED (sanitized) signal; RAW stays inside Edit Prep's DSP MONITOR.
+    if (vault && vault.resolveRawAudition && !isCustomAsset(asset.id)) {
       audio.startRaw(vault.resolveRawAudition(asset));
       setPlaying(false);
       setAuditionId(asset.id);
@@ -252,12 +267,13 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
     if (!openAsset) return;
     const audio = getAudio();
     audio.setVolume(volume);
-    // RAW monitor on a vault host plays the shared Main Deck [ RAW ] buffer; PREPARED keeps the live sanitizer voice.
-    if (vault && vault.resolveRawAudition && listen === 'original') {
-      audio.startRaw(vault.resolveRawAudition(openAsset));
-    } else {
-      audio.start(() => liveRef.current, { beatSync: false });
-    }
+    // Both paths run together; the DSP MONITOR toggle only switches gains. RAW = shared Main Deck [ RAW ] buffer (vault hosts).
+    const rawParams = vault && vault.resolveRawAudition ? vault.resolveRawAudition(openAsset) : null;
+    audio.startMonitor(() => liveRef.current, {
+      beatSync: false,
+      rawParams,
+      mode: listen === 'original' ? 'raw' : 'prepared',
+    });
     setAuditionId(null);
     setPlaying(true);
   };
@@ -417,7 +433,7 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
         overflow: 'hidden',
         minHeight: vault ? 0 : 720,
         height: vault ? '100%' : undefined,
-        background: 'var(--panel-bg, #0b1220)',
+        background: 'var(--panel-bg)',
         border: '1px solid var(--border, #374151)',
         borderRadius: 6,
         color: 'var(--text-main, #e5e7eb)',
@@ -634,7 +650,7 @@ export function StagingBay({ onSelect, vault = null, stockAssets = null } = {}) 
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, gap: 10 }}>
-        <VaultTable rows={rows} editable={editable} selectedId={selectedAsset ? selectedAsset.id : null} onAssetSelect={(a) => setSelectedId(a.id)} />
+        <VaultTable rows={rows} editable={editable} selectedId={selectedAsset ? selectedAsset.id : null} activeDataType={activeTrackDataType} onAssetSelect={(a) => setSelectedId(a.id)} />
         <InspectorDeck
           asset={selectedAsset}
           editable={selectedAsset ? custom.some((a) => a.id === selectedAsset.id) : false}

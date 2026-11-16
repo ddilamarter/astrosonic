@@ -21,7 +21,7 @@ function telemetry(asset) {
     samples: info.count,
     nulls: info.nulls,
     range: hasValues ? `${fmt(info.min)} → ${fmt(info.max)}` : '—',
-    pitch: p.floorHz && p.ceilHz ? `${p.octave || 'MID'} · ${p.floorHz}–${p.ceilHz} Hz` : '—',
+    pitch: p.floorHz && p.ceilHz ? `${p.octave || 'MID'} · ${Math.round(p.floorHz)} Hz – ${Math.round(p.ceilHz)} Hz` : '—',
     duration: p.bars ? `${p.bars} bars (${fmt(p.bars * BAR_SEC)} s)` : '—'
   };
 }
@@ -30,7 +30,7 @@ function Row({ label, value, slot }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
       <span style={{ color: '#94a3b8' }}>{label}</span>
-      <span data-slot={slot} style={{ color: '#cbd5e1', textAlign: 'right' }}>
+      <span data-slot={slot} style={{ color: '#cbd5e1', textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
         {value}
       </span>
     </div>
