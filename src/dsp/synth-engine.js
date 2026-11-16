@@ -9,7 +9,7 @@ import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
-import { conditionedValueToHz, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
+import { recipeValueToHz, GATE_LEVEL, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
 import { MasterBusEngine, mapConsoleToMasterParams } from './MasterBusEngine.js';
@@ -382,6 +382,10 @@ export class SynthEngine {
         this._compositeDirty = true;
         // Bumped whenever any track PCM is rewritten (buffers may be overwritten in place); lets the visualizer cache peaks
         this.waveformVersion = 0;
+        // Preset transition gate (transitionPreset): true while the master fades out / back in
+        this._presetTransitioning = false;
+        // True while the visualizer should paint the analytical preview instead of stale PCM
+        this._presetPreviewActive = false;
         /* === [MODULE: POLYPHONIC TRACK VOICES] END === */
     }
 
@@ -2458,6 +2462,7 @@ export class SynthEngine {
         st.customSamples = null;
         const rawRecipe = { register: 'mid', quantize: 'continuous' };
         st.customRecipe = rawRecipe;
+        st.rawAssetRecipe = null;
         st.customArchetype = normalizeArchetype(track.archetype, defaultArchetypeForId(st.currentDataType));
         st.customPeriodMs = clampPeriodMs(track.periodMs != null ? track.periodMs : defaultPeriodMsForId(st.currentDataType));
         // Registry stock targets render from their 1,024-point telemetryRegistry datapoints (same path as custom ingests).
@@ -2467,8 +2472,14 @@ export class SynthEngine {
             try {
                 const rec = await getCustomDataset(track.dataType || st.currentDataType);
                 st.customSamples = rec && rec.samples && rec.samples.length ? rec.samples : null;
-                // When rackBypassed is true, force RAW recipe (same as Ingest Lab RAW, ensuring Track 1 RAW sounds identical)
-                st.customRecipe = (cfg && cfg.isBypassed) ? rawRecipe : (rec?.metadata?.recipe || rawRecipe);
+                // Track-attached metadata.recipe (assigned from Vault) is the fallback when the vault record is absent.
+                const trackRecipe = track?.metadata?.recipe || null;
+                // User Vault custom assets keep their saved metadata.recipe (register / floorHz / ceilHz) even when
+                // bypassed, so [ RAW ] plays the Prepared (Sanitized) sound. Factory Stock never reaches this branch.
+                const isCustomAsset = Boolean(track?.metadata?.isCustom || rec?.metadata?.isCustom || String(track?.dataType || '').startsWith('custom_') || st.currentDataType.startsWith('custom_'));
+                const savedRecipe = rec?.metadata?.recipe || trackRecipe;
+                st.customRecipe = savedRecipe || rawRecipe;
+                st.rawAssetRecipe = isCustomAsset && savedRecipe ? savedRecipe : null;
                 // Archetype: track-level override wins, then the dataset's stored value, else single-shot sweep.
                 st.customArchetype = normalizeArchetype(track.archetype, normalizeArchetype(rec?.metadata?.archetype));
                 st.customPeriodMs = clampPeriodMs(track.periodMs != null ? track.periodMs : rec?.metadata?.periodMs);
@@ -2496,6 +2507,15 @@ export class SynthEngine {
      * audioData / audioDataL / audioDataR / telemetryData fields used by the visualizer and exporters.
      */
     async generateCosmicData(tracks, globalConfig) {
+        this._cosmicPending = (this._cosmicPending || 0) + 1;
+        try {
+            return await this._generateCosmicDataInner(tracks, globalConfig);
+        } finally {
+            this._cosmicPending = Math.max(0, (this._cosmicPending || 1) - 1);
+        }
+    }
+
+    async _generateCosmicDataInner(tracks, globalConfig) {
         let list;
         if (Array.isArray(tracks)) {
             list = tracks;
@@ -2518,7 +2538,16 @@ export class SynthEngine {
             if (!liveIds.has(id)) this._renderStates.delete(id);
         }
 
-        const results = await Promise.all(list.map((t) => this.generateTrackBuffer(t, globalConfig)));
+        // Active-track-first: render the selected track alone, publish its PCM so the visualizer paints the
+        // real waveform once, then render the background tracks in the same batch.
+        const primaryId = (globalConfig && globalConfig.selectedTrackId) || (list[0] && list[0].id);
+        const primaryIdx = Math.max(0, list.findIndex((t) => t.id === primaryId));
+        const primaryFresh = list.length > 0 ? await this.generateTrackBuffer(list[primaryIdx], globalConfig) : null;
+        const backgroundFresh = await Promise.all(
+            list.map((t, idx) => (idx === primaryIdx ? null : this.generateTrackBuffer(t, globalConfig)))
+        );
+        const results = backgroundFresh.map((b, idx) => (idx === primaryIdx ? primaryFresh : b));
+
 
         // Mute / solo can change while the render is in flight. The pre-await `list` snapshot is stale,
         // so re-read each strip's mixer from the live store before applying it (the store is the source of truth).
@@ -2538,6 +2567,8 @@ export class SynthEngine {
         });
         this._refreshVoiceGains();
         this.waveformVersion++;
+        // Active track PCM is committed: the visualizer leaves the analytical preview and paints the real waveform once.
+        this._presetPreviewActive = false;
         this.activeTracks = list;
 
         // Mirror the primary track into the legacy single-track fields
@@ -2560,6 +2591,15 @@ export class SynthEngine {
      */
     async regenerateTrackBuffer(track, globalConfig) {
         this.initAudioContext();
+        this._regenPending = (this._regenPending || 0) + 1;
+        try {
+            return await this._regenerateTrackBufferInner(track, globalConfig);
+        } finally {
+            this._regenPending = Math.max(0, (this._regenPending || 1) - 1);
+        }
+    }
+
+    async _regenerateTrackBufferInner(track, globalConfig) {
         const fresh = await this.generateTrackBuffer(track, globalConfig);
 
         const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
@@ -2584,6 +2624,9 @@ export class SynthEngine {
             } else {
                 voice.buffer = fresh;
             }
+            // PCM is committed for this track: leave the analytical preview so the visualizer paints the real waveform.
+            this._presetPreviewActive = false;
+            this.waveformVersion++;
             // Length-changed buffers need a fresh loop source; the old one would keep playing stale PCM
             const shouldSound = this.isPlaying && voice._route === 'live' && voice.audible !== false && Boolean(voice.buffer && voice.buffer.duration > 0);
             if (shouldSound && voice.sourceNode && voice.sourceNode.buffer !== voice.buffer) {
@@ -2863,6 +2906,7 @@ export class SynthEngine {
                 scale: config.conductorScale || config.scale,
                 bpm: config.bpm ?? config.tempo ?? this.currentBpm,
                 totalBars: config.totalBars ?? config.timeStretch ?? this.totalBars,
+                recipe: st.rawAssetRecipe || null,
                 sampleRate: 44100
             });
             const samples = rawParams.samples;
@@ -3572,7 +3616,7 @@ export class SynthEngine {
                 let power = 0;
                 for (let p = 0; p < probes; p++) {
                     const sv = samples[Math.min(last, Math.floor((p / probes) * samples.length))];
-                    const hz = conditionedValueToHz(Math.max(0, Math.min(1, sv)), st.customRecipe, tonicFreq) * octMultiplier;
+                    const hz = recipeValueToHz(Math.max(0, Math.min(1, sv)), st.customRecipe, tonicFreq) * octMultiplier;
                     const mag = biquadMagnitude(fMode, hz, config.filtDrawerCutoff, config.filtDrawerQ, 44100);
                     power += mag * mag;
                 }
@@ -3599,7 +3643,7 @@ export class SynthEngine {
                 // Native baseline = the inducted conditioning recipe (register + quantize), identical to the
                 // Ingest Lab audition path; legacy records default to continuous 'sub' (30-120 Hz); the
                 // 5-tier ladder (sub/bass/mid/treble/shimmer, legacy baritone/high aliased) is resolved in conditioning.js.
-                const baseFreq = conditionedValueToHz(s, st.customRecipe, tonicFreq);
+                const baseFreq = recipeValueToHz(s, st.customRecipe, tonicFreq);
                 // Pitch mapping (register / detune / depth) modulates around that baseline; when pitch is
                 // off or bypassed octMultiplier == 1 and the bend is 0, leaving baseFreq untouched.
                 const bendFactor = isPitchMapped ? dspState.pitchDepth : 0;
@@ -3624,6 +3668,12 @@ export class SynthEngine {
                     const env = processVelocity(s, sVel);
                     const gate = processDensity(i, env);
                     audioData[i] = applySVF(Math.sin(phase), getCutoffHz(env)) * gate;
+                }
+            }
+            // Saved Edit Prep gate (Silence Below Floor): conditioned values under GATE_LEVEL are silent, as in Vault [ ▶ PLAY ].
+            if (st.customRecipe && st.customRecipe.gate) {
+                for (let i = 0; i < audioDataSize; i++) {
+                    if (telemetryData[i] < GATE_LEVEL) audioData[i] = 0;
                 }
             }
         }
@@ -3993,12 +4043,98 @@ export class SynthEngine {
 
     setMasterVolume(valPercent) {
         this.masterVolVal = valPercent / 100;
-        if (this.masterGainNode && this.audioCtx && !this._scrubbing) {
+        if (this.masterGainNode && this.audioCtx && !this._scrubbing && !this._presetTransitioning) {
             this.masterGainNode.gain.setValueAtTime(this.masterVolVal, this.audioCtx.currentTime);
         }
     }
 
     /* === [MODULE: SILENT TRANSPORT SCRUB] START === */
+
+    /**
+     * Leak-free preset swap. While playing: 45 ms master fade-out, stop every voice source and flush
+     * delay / reverb tails, commit the new preset via `apply()`, wait for the new buffers to render,
+     * then 60 ms master fade-in to the preset's masterVolume. When stopped, applies immediately.
+     */
+    async transitionPreset(apply) {
+        const OUT_S = 0.045;
+        const IN_S = 0.06;
+        const gate = this.audioCtx && this.masterGainNode;
+        if (!gate || !this.isPlaying) {
+            this._presetPreviewActive = true;
+            try {
+                apply();
+                this.waveformVersion++;
+                await this._settleRenders();
+            } finally {
+                this._presetPreviewActive = false;
+                this.waveformVersion++;
+            }
+            return;
+        }
+        if (this._presetTransitioning) {
+            apply();
+            return;
+        }
+        this._presetTransitioning = true;
+        this._presetPreviewActive = true;
+        try {
+            const g = this.masterGainNode.gain;
+            const t0 = this.audioCtx.currentTime;
+            g.cancelScheduledValues(t0);
+            g.setValueAtTime(g.value, t0);
+            g.linearRampToValueAtTime(0, t0 + OUT_S);
+            await new Promise((resolve) => setTimeout(resolve, OUT_S * 1000 + 2));
+
+            // Flush: silence every stale source, stop CV timers and zero the delay / reverb wet paths so the
+            // previous preset's echo and reverb tails die with the fade-out (no node teardown: graph stays wired).
+            this._stopShaperModulator();
+            const tNow = this.audioCtx.currentTime;
+            for (const voice of this.trackVoices.values()) {
+                this._stopVoiceSource(voice);
+                if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(tNow); voice.delayFeedback.gain.setValueAtTime(0, tNow); }
+                if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(tNow); voice.delayWet.gain.setValueAtTime(0, tNow); }
+                if (voice.reverbGain) { voice.reverbGain.gain.cancelScheduledValues(tNow); voice.reverbGain.gain.setValueAtTime(0, tNow); }
+            }
+            this.activeAudioBuffer = null;
+            this._pendingSeekSec = 0;
+
+            // Apply the new preset. Bumping waveformVersion now invalidates the visualizer peak cache so it
+            // paints the new track datapoints instantly; the PCM upgrade follows when regeneration completes.
+            apply();
+            this.waveformVersion++;
+            await this._settleRenders();
+
+            // Restart the loop on the regenerated buffers, then fade back in to the preset's master volume.
+            const now = this.audioCtx.currentTime;
+            if (this.isPlaying) this.start(useAppStore.getState().tracks);
+            g.cancelScheduledValues(now);
+            g.setValueAtTime(0, now);
+            g.linearRampToValueAtTime(this.masterVolVal, now + IN_S);
+        } finally {
+            this._presetPreviewActive = false;
+            this._presetTransitioning = false;
+            this.waveformVersion++;
+        }
+    }
+
+    /** Lets the rAF-scheduled store regeneration start, then waits until every track render has finished. */
+    async _settleRenders() {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await this._waitForRegenerations(2000);
+    }
+
+    /** Resolves once every in-flight full or per-track render has completed (or the timeout elapses). */
+    _waitForRegenerations(timeoutMs) {
+        const deadline = performance.now() + timeoutMs;
+        return new Promise((resolve) => {
+            const check = () => {
+                const busy = (this._regenPending || 0) + (this._cosmicPending || 0) > 0;
+                if (!busy || performance.now() >= deadline) resolve();
+                else setTimeout(check, 10);
+            };
+            check();
+        });
+    }
 
     /** Click-free 12ms fade-out of the master gain while the user drags the playhead. */
     beginScrub() {

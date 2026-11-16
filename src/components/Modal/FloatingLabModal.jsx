@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 import { ScratchpadSynth } from '../../dsp/scratchpad-synth.js';
 import { ReverbLabView } from './ReverbLabView.jsx';
-import { IngestLabView } from './IngestLabView.jsx';
 import { ProvenanceLabView } from '../Lab/ProvenanceLabView.jsx';
 import { ModulationLabView } from './ModulationLabView.jsx';
 import { StagingBay } from '../archetypes/StagingBay/StagingBay.jsx';
@@ -18,41 +17,20 @@ import {
 } from '../Deck/ModuleDrawerViews';
 import { C2WindowPowerJewel } from './C2WindowPowerJewel.jsx';
 
-const INGEST_VIEW_TABS = [
-  { id: 'vault', label: '[ SANITIZER VAULT ]' },
-  { id: 'legacy', label: '[ LEGACY INGEST LAB ]' }
-];
-
-function IngestLabFloatingView() {
-  const closeFloatingLab = useAppStore((s) => s.closeFloatingLab);
-  const payload = useAppStore((s) => s.floatingLabs?.INGEST?.payload || null);
-  const [view, setView] = useState('vault');
+// Unified OBSERVATORY window: the Sanitizer Vault (StagingBay) is the single intake / upload workflow.
+function ObservatoryVaultFloatingView() {
+  const payload = useAppStore((s) => s.floatingLabs?.OBSERVATORY?.payload || null);
   const vault = useLiveVault({ targetTrackId: payload?.targetTrackId ?? null });
+  // Selected C1 track's dataset (else first track) drives the ▶ active pointer inside the vault tables.
+  const activeTrackDataType = useAppStore((s) => {
+    const track = (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0];
+    return track?.dataType || s.currentDataType || null;
+  });
   useEffect(() => () => ScratchpadSynth.stopPreview(), []);
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div className="flex items-center gap-2 px-3 py-1.5 shrink-0 border-b border-[var(--border)]">
-        {INGEST_VIEW_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            data-slot={`ingest-view-${t.id}`}
-            aria-pressed={view === t.id}
-            onClick={() => setView(t.id)}
-            className={`btn-hw btn-hw-sm${view === t.id ? ' is-active' : ''}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
       <div className="flex-1 min-h-0 overflow-hidden">
-        {view === 'vault' ? (
-          <StagingBay vault={vault} stockAssets={vault.stockAssets} />
-        ) : (
-          <div className="h-full overflow-y-auto">
-            <IngestLabView onInducted={() => closeFloatingLab("INGEST")} payload={payload || {}} />
-          </div>
-        )}
+        <StagingBay vault={vault} stockAssets={vault.stockAssets} initialTab={payload?.view === 'sanitizer' ? 'custom' : 'factory'} activeTrackDataType={activeTrackDataType} />
       </div>
     </div>
   );
@@ -64,9 +42,8 @@ const TITLE_BAR_H = 36;
 
 const LAB_REGISTRY = {
   REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
-  INGEST: { title: 'Ingest Lab', icon: '🧪', View: IngestLabFloatingView },
   PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
-  OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: IngestLabFloatingView },
+  OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: ObservatoryVaultFloatingView },
   MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView },
   // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
   MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 360, minH: 220 },
@@ -210,7 +187,7 @@ function LabWindow({ type, entry }) {
         </div>
 
         {/* Lab body */}
-        <div className="flex-1 min-h-0 overflow-hidden rounded-b-lg">
+        <div className="flex-1 min-h-0 overflow-hidden overflow-x-hidden rounded-b-lg">
           {type.startsWith('MOD_') ? (
             <div className="p-4 flex flex-col gap-3 overflow-y-auto h-full">
               <View />

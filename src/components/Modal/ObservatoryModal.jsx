@@ -34,7 +34,7 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
       archetype: defaultArchetypeForId(ds.id),
       periodMs: defaultPeriodMsForId(ds.id)
     });
-    // The sendToSanitizer action already handles closing Observatory and opening Ingest Lab
+    // The sendToSanitizer action routes the draft into the unified Observatory Sanitizer (StagingBay)
   };
 
   // Re-sync with the IndexedDB vault whenever the Observatory opens.
@@ -59,7 +59,7 @@ export function ObservatoryModal({ onClose: onCloseProp }) {
   const hasResults = DATASET_GROUPS.some((group) => group.items.some(matchesTerm));
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0 overflow-x-hidden" style={{ background: 'var(--panel-bg)' }}>
       <div
         className="flex items-center justify-between px-4 py-3 flex-shrink-0"
         style={{ borderBottom: '1px solid var(--border)' }}

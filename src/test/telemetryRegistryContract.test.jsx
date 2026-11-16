@@ -158,7 +158,7 @@ describe('telemetryRegistry contract: pickers', () => {
     });
   });
 
-  it('Test in Sanitizer clones the stock target into ingestDraft, closes Observatory and opens Ingest Lab', () => {
+  it('Test in Sanitizer clones the stock target into ingestDraft and routes it to the unified Observatory sanitizer', () => {
     act(() => {
       useAppStore.getState().openFloatingLab('OBSERVATORY');
     });
@@ -169,8 +169,9 @@ describe('telemetryRegistry contract: pickers', () => {
     expect(st.ingestDraft.points).toHaveLength(1024);
     expect(st.ingestDraft.name).toBe(`${loadStockDataset('psr-vela').name} (Sanitizer Test)`);
     expect(st.ingestDraft.archetype).toBe('pulse-train');
-    expect(st.floatingLabs.OBSERVATORY.open).toBe(false);
-    expect(st.floatingLabs.INGEST.open).toBe(true);
-    act(() => { st.clearIngestDraft(); st.closeFloatingLab('INGEST'); });
+    expect(st.floatingLabs.OBSERVATORY.open).toBe(true);
+    expect(st.floatingLabs.OBSERVATORY.payload).toEqual({ view: 'sanitizer' });
+    expect(st.floatingLabs.INGEST).toBeUndefined();
+    act(() => { st.clearIngestDraft(); st.closeFloatingLab('OBSERVATORY'); });
   });
 });

@@ -24,7 +24,7 @@ export const DEFAULT_RECIPE = Object.freeze({
 });
 
 // 5-tier register ladder: each spans two octaves (base .. base * 4). Legacy ids are aliased.
-const REGISTER_BASE_HZ = { sub: 30, bass: 60, mid: 120, treble: 250, shimmer: 500 };
+export const REGISTER_BASE_HZ = { sub: 30, bass: 60, mid: 120, treble: 250, shimmer: 500 };
 const REGISTER_ALIASES = { baritone: 'mid', high: 'shimmer' };
 const PENTATONIC_STEPS = [0, 3, 5, 7, 10, 12]; // minor pentatonic + octave wrap
 
@@ -185,6 +185,24 @@ export function conditionedValueToHz(v, recipe, tonicFreq = null) {
   }
   return f;
 }
+
+/** Silence gate threshold (control value 0..1): samples below it are muted when a recipe gate is on. */
+export const GATE_LEVEL = 0.05;
+
+/**
+ * Shared custom-dataset value -> Hz mapper (Vault PLAY, Main Deck RAW and FX). A saved floorHz/ceilHz range is
+ * log-interpolated; otherwise the register/quantize recipe maps it via conditionedValueToHz (stock path unchanged).
+ */
+export function recipeValueToHz(v, recipe, tonicFreq = null) {
+  const hasRange = Boolean(recipe) && Number.isFinite(recipe.floorHz) && Number.isFinite(recipe.ceilHz)
+    && recipe.floorHz > 0 && recipe.ceilHz > recipe.floorHz;
+  if (hasRange) {
+    const t = Math.min(1, Math.max(0, v));
+    return recipe.floorHz * Math.pow(recipe.ceilHz / recipe.floorHz, t);
+  }
+  return conditionedValueToHz(v, recipe, tonicFreq);
+}
+
 
 /**
  * Single-cycle wavetable from a normalised curve: DC-removed (mean-centred) and peak-normalised to [-1, 1].

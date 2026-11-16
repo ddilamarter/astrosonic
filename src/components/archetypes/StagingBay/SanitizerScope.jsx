@@ -5,7 +5,7 @@ const FLOOR_COLOR = '#00e5ff';
 const CEIL_COLOR = '#ff9d00';
 
 // Full-width telemetry scope with in-situ L2-GAM-SCP floor/ceiling curtain lines.
-export function SanitizerScope({ raw, prepared, floorHz, ceilHz, onRange, height = 150 }) {
+export function SanitizerScope({ raw, prepared, floorHz, ceilHz, onRange, height = 128 }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const dragRef = useRef(null);

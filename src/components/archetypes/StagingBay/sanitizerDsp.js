@@ -23,7 +23,7 @@ export const DEFAULT_PARAMS = Object.freeze({
 });
 
 /** Gate threshold (control value 0..1) below which the voice is silenced when gate is on. */
-export const GATE_LEVEL = 0.05;
+export { GATE_LEVEL } from '../../../dsp/conditioning.js';
 
 /** Control value (0..1) -> frequency, log-interpolated between floorHz and ceilHz. */
 export function valueToHzRange(value, floorHz, ceilHz) {

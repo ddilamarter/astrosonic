@@ -53,11 +53,15 @@ function runTx(mode, work) {
   }));
 }
 
-export function saveCustomDataset(id, metadata, float32Array) {
+export function saveCustomDataset(id, metadata, float32Array, rawFloat32Array = null) {
   const samples = float32Array instanceof Float32Array ? float32Array : Float32Array.from(float32Array || []);
   // Copy so the stored payload owns an exact-size buffer (never a view into a larger one).
-  return runTx('readwrite', (store) => store.put({ id, metadata: { ...metadata, id }, samples: new Float32Array(samples) }))
-    .then(() => undefined);
+  const record = { id, metadata: { ...metadata, id }, samples: new Float32Array(samples) };
+  // Optional un-conditioned trace (Edit Prep RAW monitor); `samples` remains the prepared signal tracks play.
+  if (rawFloat32Array) {
+    record.raw = new Float32Array(rawFloat32Array instanceof Float32Array ? rawFloat32Array : Float32Array.from(rawFloat32Array));
+  }
+  return runTx('readwrite', (store) => store.put(record)).then(() => undefined);
 }
 
 export function getCustomDataset(id) {
@@ -66,7 +70,8 @@ export function getCustomDataset(id) {
     const s = rec.samples;
     return {
       metadata: rec.metadata,
-      samples: s instanceof Float32Array ? s : new Float32Array(s)
+      samples: s instanceof Float32Array ? s : new Float32Array(s),
+      ...(rec.raw ? { raw: rec.raw instanceof Float32Array ? rec.raw : new Float32Array(rec.raw) } : {})
     };
   });
 }

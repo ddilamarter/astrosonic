@@ -4,6 +4,8 @@ import { renderRawLoopBuffer } from '../../../dsp/raw-renderer.js';
 
 const FADE_SEC = 0.12;
 const TICK_MS = 40;
+// DSP MONITOR crossfade between the PREPARED and RAW bus gains (live toggle while playing).
+const MONITOR_XFADE_SEC = 0.015;
 
 /** Pure RAW buffer generator shared with Main Deck [ RAW ] (no AudioContext dependency). */
 export function renderStagingRawAudition(renderParams) {
@@ -17,6 +19,10 @@ export class StagingAudio {
     this.voices = new Set();
     this.timer = null;
     this.volume = 70;
+    this.preparedBus = null;
+    this.rawBus = null;
+    this.rawSource = null;
+    this.monitor = 'prepared';
   }
 
   ensure() {
@@ -28,6 +34,12 @@ export class StagingAudio {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.levelFor(this.volume);
       this.master.connect(this.ctx.destination);
+      this.preparedBus = this.ctx.createGain();
+      this.rawBus = this.ctx.createGain();
+      this.preparedBus.gain.value = 1;
+      this.rawBus.gain.value = 0;
+      this.preparedBus.connect(this.master);
+      this.rawBus.connect(this.master);
     }
     if (this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
     return true;
@@ -62,6 +74,7 @@ export class StagingAudio {
     this.stopAll(startAt);
 
     const { osc, gate, voiceGain } = this.createSandboxVoice(startAt);
+    this.setMonitor('prepared');
 
     const voice = { osc, gate, voiceGain, startAt, getState };
     this.voices.add(voice);
@@ -82,7 +95,7 @@ export class StagingAudio {
     voiceGain.gain.linearRampToValueAtTime(1, startAt + FADE_SEC);
     osc.connect(gate);
     gate.connect(voiceGain);
-    voiceGain.connect(this.master);
+    voiceGain.connect(this.preparedBus);
     osc.frequency.value = 220;
     osc.start(startAt);
     return { osc, gate, voiceGain };
@@ -142,16 +155,50 @@ export class StagingAudio {
   startRaw(renderParams) {
     if (!this.ensure()) return null;
     this.stopAll(this.ctx.currentTime);
+    const src = this.playRawSource(renderParams);
+    this.setMonitor('raw');
+    return src;
+  }
+
+  // Loops the RAW buffer into the RAW bus without stopping other voices (used by startRaw and startMonitor).
+  playRawSource(renderParams) {
     const pcm = renderStagingRawAudition(renderParams);
     const buf = this.ctx.createBuffer(1, pcm.length, renderParams.sampleRate);
     buf.copyToChannel(pcm, 0);
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
-    src.connect(this.master);
+    src.connect(this.rawBus);
     src.start(this.ctx.currentTime);
     this.rawSource = src;
     return src;
+  }
+
+  /**
+   * DSP MONITOR session: the prepared voice and (optional) RAW loop run together; only the bus gains differ.
+   * Toggling the monitor afterwards calls setMonitor() and crossfades on the fly, with no STOP -> PLAY.
+   */
+  startMonitor(getState, { rawParams = null, beatSync = false, mode = 'prepared' } = {}) {
+    const voice = this.start(getState, { beatSync });
+    if (!voice) return null;
+    if (rawParams) this.playRawSource(rawParams);
+    this.setMonitor(mode);
+    return voice;
+  }
+
+  /** Crossfades the audible output to 'raw' or 'prepared' over MONITOR_XFADE_SEC. RAW falls back to prepared if no RAW loop exists. */
+  setMonitor(mode) {
+    if (!this.ctx || !this.preparedBus || !this.rawBus) return;
+    const wantRaw = mode === 'raw' && !!this.rawSource;
+    const t = this.ctx.currentTime;
+    const rampTo = (param, target) => {
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(target, t + MONITOR_XFADE_SEC);
+    };
+    rampTo(this.preparedBus.gain, wantRaw ? 0 : 1);
+    rampTo(this.rawBus.gain, wantRaw ? 1 : 0);
+    this.monitor = wantRaw ? 'raw' : 'prepared';
   }
 
   stopRaw() {

@@ -542,8 +542,11 @@ describe('useSynthEngine: dataset edit requeues matching tracks', () => {
     const liveSpy = vi.spyOn(SynthEngine.prototype, 'updateLiveParam').mockImplementation(() => {});
 
     try {
+      // Boot preset (01 Celestial Bird) is single-track; seed two tracks so the edited/other split is observable.
+      const seedBase = originalTracks[0];
+      const seeded = [seedBase, { ...seedBase, id: seedBase.id + 1, toneIndex: 2, name: 'Track 2' }];
       useAppStore.setState({
-        tracks: originalTracks.map((t, i) => ({ ...t, dataType: i === 0 ? editedId : 'seismic-waveform' }))
+        tracks: seeded.map((t, i) => ({ ...t, dataType: i === 0 ? editedId : 'seismic-waveform' }))
       });
       const { unmount } = renderHook(() => useSynthEngine());
 

@@ -1,7 +1,23 @@
 import { isStockTargetId, getStockSamples } from '../data/telemetryLoader.js';
+import { useAppStore } from '../store/useAppStore.js';
 
 const SPEC_COL_WIDTH = 2;
 const SPEC_BINS = 128;
+
+// Min-max normalises raw track datapoints to 0..1 for the instant analytical preview envelope.
+const normalizeDatapoints = (points) => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const v = Number(points[i]);
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const span = hi - lo || 1;
+  const out = new Float32Array(points.length);
+  for (let i = 0; i < points.length; i++) out[i] = (Number(points[i]) - lo) / span;
+  return out;
+};
 
 export class SpectralVisualizer {
   constructor(canvas, synth) {
@@ -405,6 +421,21 @@ export class SpectralVisualizer {
   }
 
   /**
+   * Instant analytical preview source: the newly loaded track's own datapoints (stock targets carry
+   * them in track state), else its render-state custom samples, else the stock registry envelope.
+   * Read synchronously, so a preset switch paints before the PCM regenerates.
+   */
+  _previewSamples(track, renderState, dataType) {
+    if (track && Array.isArray(track.datapoints) && track.datapoints.length > 1) {
+      return normalizeDatapoints(track.datapoints);
+    }
+    if (renderState && renderState.customSamples && renderState.customSamples.length > 1 && renderState.currentDataType === dataType) {
+      return renderState.customSamples;
+    }
+    return getStockSamples(dataType);
+  }
+
+  /**
    * Rebuilds min/max peak columns only when the track, the PCM buffer, the engine waveform
    * version or the canvas width changed. Never allocates per frame.
    */
@@ -428,15 +459,18 @@ export class SpectralVisualizer {
     ) {
       return;
     }
-    if (!audioBuffer) {
-      // Raw-telemetry fallback: voice.buffer is not hydrated yet (dataset just switched, transport stopped).
-      // Render the dataset's normalized envelope (or a subtle centerline) instead of a blank canvas.
+    if (synth._presetPreviewActive && this._peakBuffer) {
+      // Atomic preset switch: hold the last committed waveform frame (no placeholder, no intermediate paint).
+      return;
+    }
+    if (!audioBuffer || synth._presetPreviewActive) {
+      // Analytical preview: voice.buffer is not hydrated yet, or a preset switch is regenerating PCM.
+      // Paint the newly loaded track's own envelope (or a subtle centerline) instead of stale PCM.
       const st0 = synth._renderStates && synth._renderStates.get(this.trackId);
-      const dt0 = String((st0 && st0.currentDataType) || '');
-      const samples = (st0 && st0.customSamples && st0.customSamples.length > 1)
-        ? st0.customSamples
-        : getStockSamples(dt0);
-      const fallbackKey = `${this.trackId}|${dt0}|${w}|${samples ? samples.length : 0}`;
+      const track0 = (useAppStore.getState().tracks || []).find((tr) => tr.id === this.trackId);
+      const dt0 = String((track0 && track0.dataType) || (st0 && st0.currentDataType) || '');
+      const samples = this._previewSamples(track0, st0, dt0);
+      const fallbackKey = `${this.trackId}|${dt0}|${w}|${version}|${audioBuffer ? 'preview' : 'raw'}`;
       if (this._fallbackKey === fallbackKey && this._peakBuffer) return;
       const fp = this._peaks;
       if (samples && samples.length > 1) {

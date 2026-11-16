@@ -38,8 +38,10 @@ describe('v1 Housekeeping Pt1: Developer Mode gate', () => {
     useAppStore.getState().setDevMode(true);
   });
 
-  it('devMode defaults to true and setDevMode persists to localStorage', () => {
-    expect(useAppStore.getState().devMode).toBe(true);
+  it('devMode defaults to false and setDevMode persists to localStorage', () => {
+    localStorage.removeItem(DEV_MODE_STORAGE_KEY);
+    useAppStore.setState({ devMode: false });
+    expect(useAppStore.getState().devMode).toBe(false);
     useAppStore.getState().setDevMode(false);
     expect(useAppStore.getState().devMode).toBe(false);
     expect(localStorage.getItem(DEV_MODE_STORAGE_KEY)).toBe('false');

@@ -69,8 +69,8 @@ async function openIngestVault(page) {
   await expect(page.locator(STAGING_BAY)).toBeVisible();
 }
 
-test.describe('StagingBay live Ingest entry point', () => {
-  test('Ingest launcher mounts StagingBay with non-zero geometry and tabs switch via real clicks', async ({ page }) => {
+test.describe('StagingBay live Observatory Sanitizer entry point', () => {
+  test('Observatory launcher mounts StagingBay with non-zero geometry and tabs switch via real clicks', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/', { waitUntil: 'networkidle' });
     await openIngestVault(page);
@@ -140,8 +140,8 @@ test.describe('StagingBay live Ingest entry point', () => {
 
     await page.locator(OBSERVATORY_LAUNCHER).first().click();
     await expect(page.locator(STAGING_BAY)).toBeVisible();
-    await expect(page.locator(TOGGLE_VAULT)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator(TOGGLE_LEGACY)).toHaveText(/LEGACY INGEST LAB/);
+    await expect(page.locator(TOGGLE_VAULT)).toHaveCount(0);
+    await expect(page.locator(TOGGLE_LEGACY)).toHaveCount(0);
     await expect(page.locator(FACTORY_TAB)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator(VAULT_ROW)).toHaveCount(24);
 

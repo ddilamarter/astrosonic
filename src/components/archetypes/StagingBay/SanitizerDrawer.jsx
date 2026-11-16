@@ -95,7 +95,7 @@ export function SanitizerDrawer(props) {
         zIndex: 10
       }}
     >
-      <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowX: 'hidden', overflowY: 'hidden', padding: 8, display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--panel-bg)' }}>
         {asset && (
           <>
             <Header asset={asset} onDiscard={onDiscard} />
@@ -106,6 +106,7 @@ export function SanitizerDrawer(props) {
               floorHz={params.floorHz}
               ceilHz={params.ceilHz}
               onRange={({ floorHz, ceilHz, octave }) => onParams({ floorHz, ceilHz, octave })}
+              height={100}
             />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }} data-slot="sanitizer-grid">
               <PitchDeck params={params} onParams={onParams} />

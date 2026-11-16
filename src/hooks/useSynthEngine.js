@@ -12,6 +12,8 @@ export function useSynthEngine() {
   const isUpdatingRef = useRef(false);
   const pendingUpdateRef = useRef(false);
   const triggerBufferUpdateRef = useRef(null);
+  // True while a full build is queued for the next animation frame (coalesces same-frame triggers)
+  const buildScheduledRef = useRef(false);
 
   // Zustand state subscriptions
   const isPlaying = useAppStore((s) => s.isPlaying);
@@ -122,14 +124,19 @@ export function useSynthEngine() {
   }, [synth, rackBypassed, getConfigSnapshot]);
 
   // 3. Synthesis Buffer Regeneration (Debounced via requestAnimationFrame)
+  // Coalesced: triggers landing in the same frame (e.g. bpm + tracks from one preset switch) collapse into
+  // ONE build that reads the latest store state at run time, so no intermediate build with old tracks + new BPM.
   const triggerBufferUpdate = useCallback(() => {
+    if (buildScheduledRef.current) return;
     if (isUpdatingRef.current) {
       pendingUpdateRef.current = true; // queue instead of dropping
       return;
     }
+    buildScheduledRef.current = true;
     isUpdatingRef.current = true;
 
     requestAnimationFrame(async () => {
+      buildScheduledRef.current = false;
       const state = useAppStore.getState();
       const config = getConfigSnapshot();
       config.irEngineInstance = irEngine;

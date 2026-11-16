@@ -4,12 +4,20 @@ import { saveCurrentSession, loadSessionFromFile } from '../../export/session-fi
 import { SHAPER_PLATE_BASE, SHAPER_PLATE_OFF, SHAPER_SIZE_SM } from '../Common/shaperPlate.js';
 import { FACTORY_GLOBAL_PRESETS } from '../../constants/factoryPresets.js';
 
+// C0 PRESET dropdown groups, keyed by each factory preset's track count (tracks.length).
+const PRESET_TRACK_GROUPS = Object.freeze([
+  { label: 'Single Track', match: (n) => n === 1 },
+  { label: 'Double Track', match: (n) => n === 2 },
+  { label: 'Multi-Track (3–4 Tracks)', match: (n) => n >= 3 },
+]);
+
 export function Header({ triggerBufferUpdate } = {}) {
   const [showSettings, setShowSettings] = useState(false);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
   const devMode = useAppStore((s) => s.devMode);
   const setDevMode = useAppStore((s) => s.setDevMode);
+  const openModal = useAppStore((s) => s.openModal);
 
   const isPlaying = useAppStore((s) => s.isPlaying);
   const togglePlayback = useAppStore((s) => s.togglePlay);
@@ -84,9 +92,14 @@ export function Header({ triggerBufferUpdate } = {}) {
   return (
     <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-1.5 flex-nowrap w-full max-w-full">
       {/* C0.1 Brand Hub */}
-      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap -ml-1.5 mr-4">
         <div className="logo text-base font-bold tracking-widest text-white">
-          🪐 ASTROSONIC<span className="text-[10px] font-mono text-space-text-muted tracking-tight ml-1.5 opacity-80 whitespace-nowrap">v0.50 (React)</span>
+          <div className="grid grid-cols-[auto_auto] items-baseline gap-x-1.5 leading-tight whitespace-nowrap text-left">
+            <span aria-hidden="true">🪐</span>
+            <span>ASTROSONIC</span>
+            <span aria-hidden="true" />
+            <span className="text-[10px] font-mono text-cyan-400/80 tracking-tight text-left">v1.0</span>
+          </div>
         </div>
       </div>
 
@@ -111,12 +124,7 @@ export function Header({ triggerBufferUpdate } = {}) {
           </svg>
           <span id="playBtnText">{isPlaying ? 'Stop' : 'Play'}</span>
         </button>
-        <span
-          id="transportStateBadge"
-          className={`font-mono text-xs px-1.5 py-0.5 rounded ${
-            isPlaying ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/10 text-slate-400'
-          }`}
-        >
+        <span id="transportStateBadge" className="sr-only">
           {isPlaying ? 'RUNNING' : 'STOPPED'}
         </span>
       </div>
@@ -228,19 +236,43 @@ export function Header({ triggerBufferUpdate } = {}) {
           value={globalPresetKey || ''}
           onChange={(e) => {
             const pKey = e.target.value;
-            if (pKey) applyGlobalPreset(pKey);
+            if (!pKey) return;
+            const engine = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
+            if (engine && typeof engine.transitionPreset === 'function') {
+              engine.transitionPreset(() => applyGlobalPreset(pKey));
+            } else {
+              applyGlobalPreset(pKey);
+            }
           }}
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-0 max-w-[135px] truncate"
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-[210px] w-[240px] max-w-[260px] truncate"
         >
-          <optgroup label="Factory Presets">
-            {Object.entries(FACTORY_GLOBAL_PRESETS).map(([k, p]) => (
-              <option key={k} value={k}>{p.name}</option>
-            ))}
-          </optgroup>
+          {PRESET_TRACK_GROUPS.map((group) => {
+            const items = Object.entries(FACTORY_GLOBAL_PRESETS).filter(([, p]) => group.match(p.tracks?.length || 0));
+            if (items.length === 0) return null;
+            return (
+              <optgroup key={group.label} label={group.label} className="bg-[#0f1520] text-slate-400">
+                {items.map(([k, p]) => (
+                  <option
+                    key={k}
+                    value={k}
+                    className="bg-[#0f1520] text-slate-200 checked:bg-cyan-950 checked:text-cyan-300 checked:font-bold"
+                  >
+                    {globalPresetKey === k ? '▶ ' : ''}{p.name}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
           {Object.keys(userGlobalPresets || {}).length > 0 && (
-            <optgroup label="User Presets">
+            <optgroup label="User Presets" className="bg-[#0f1520] text-slate-400">
               {Object.entries(userGlobalPresets).map(([k, p]) => (
-                <option key={k} value={k}>{p.name}</option>
+                <option
+                  key={k}
+                  value={k}
+                  className="bg-[#0f1520] text-slate-200 checked:bg-cyan-950 checked:text-cyan-300 checked:font-bold"
+                >
+                  {globalPresetKey === k ? '▶ ' : ''}{p.name}
+                </option>
               ))}
             </optgroup>
           )}
@@ -292,7 +324,15 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.7 Utilities */}
-      <div className="user-menu relative shrink-0 whitespace-nowrap">
+      <div className="user-menu relative shrink-0 whitespace-nowrap flex items-center gap-1.5">
+        <button
+          type="button"
+          data-slot="c0-help-btn"
+          className="btn-hw btn-hw-sm"
+          onClick={() => openModal('HELP')}
+        >
+          Help
+        </button>
         <div
           className="settings-link text-xs font-semibold cursor-pointer select-none"
           onClick={() => setShowSettings(!showSettings)}
@@ -329,9 +369,6 @@ export function Header({ triggerBufferUpdate } = {}) {
             </label>
           </div>
         )}
-        <div className="avatar cursor-pointer" title="Profile">
-          DD
-        </div>
       </div>
       </div>
     </div>
