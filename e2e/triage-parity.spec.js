@@ -171,3 +171,72 @@ test.describe('06 OVERDRIVE + 08 PAN ratified lock @audit', () => {
   });
 });
 
+test.describe('02 PITCH Modulation Depth pips @audit', () => {
+  test('@audit: 02 PITCH SHAPER ON renders visible c2-anchor-dot and c2-target-hairline in [ INV ] off and on', async ({ page }) => {
+    test.setTimeout(120000);
+    await boot(page);
+    const mod = MODULES.find((m) => m.id === 'pitch');
+    const lab = await lockSetup(page, mod);
+    const pips = [
+      ['c2-anchor-dot', lab.locator('[data-slot="c2-anchor-dot"]')],
+      ['c2-target-hairline', lab.locator('[data-slot="c2-target-hairline"]')],
+    ];
+    const assertPips = async (state) => {
+      for (const [name, loc] of pips) {
+        await expect(loc, `02 PITCH ${name} present (INV ${state})`).toHaveCount(1);
+        const box = await loc.boundingBox();
+        expect(box?.width ?? 0, `02 PITCH ${name} width (INV ${state})`).toBeGreaterThan(0);
+        expect(box?.height ?? 0, `02 PITCH ${name} height (INV ${state})`).toBeGreaterThan(0);
+      }
+    };
+    await assertPips('off');
+    await toggleInv(lab, 'true');
+    await assertPips('on');
+  });
+});
+
+
+// 05 FILTER CORRIDOR (65 Hz - 5 kHz): Anchor Pip, TALK DEPTH Target Hairline and ghost needle must render inside [LOW, HIGH].
+test.describe('05 FILTER corridor pips + ghost @audit', () => {
+  test('@audit: 05 FILTER SHAPER ON renders visible Anchor Pip, Target Hairline and ghost needle bounded in [LOW, HIGH] (INV off and on)', async ({ page }) => {
+    test.setTimeout(120000);
+    await boot(page);
+    const mod = MODULES.find((m) => m.id === 'filter');
+    const lab = await lockSetup(page, mod);
+    const corridor = lab.locator('[data-slot="c2-sweep-corridor"]');
+    const track = corridor.locator('[data-slot="c2-sweep-track"]');
+    const anchor = corridor.locator('[data-slot="c2-anchor-dot"]');
+    const target = corridor.locator('[data-slot="c2-target-hairline"][data-target="max"]');
+    const ghost = lab.locator('[data-slot="c2-shaper-ghost-needle"]').first();
+    const visible = async (loc) => {
+      const box = await loc.boundingBox();
+      return (box?.width ?? 0) > 0 && (box?.height ?? 0) > 0;
+    };
+    const centerX = async (loc) => {
+      const box = await loc.boundingBox();
+      return box ? box.x + box.width / 2 : null;
+    };
+    const ghostBounded = async () => {
+      const [trackBox, a, t, g] = await Promise.all([track.boundingBox(), centerX(anchor), centerX(target), centerX(ghost)]);
+      if (!trackBox || a === null || t === null || g === null) return false;
+      const lo = Math.max(trackBox.x, Math.min(a, t) - 1);
+      const hi = Math.min(trackBox.x + trackBox.width, Math.max(a, t) + 1);
+      return g >= lo && g <= hi;
+    };
+    const assertCorridor = async (state) => {
+      await expect(anchor, `05 FILTER Anchor Pip present (INV ${state})`).toHaveCount(1);
+      await expect(target, `05 FILTER Target Hairline present (INV ${state})`).toHaveCount(1);
+      await expect.poll(() => visible(ghost), { timeout: 10000 }).toBe(true);
+      expect(await visible(anchor), `05 FILTER Anchor Pip visible (INV ${state})`).toBe(true);
+      expect(await visible(target), `05 FILTER Target Hairline visible (INV ${state})`).toBe(true);
+      const a = await centerX(anchor);
+      const t = await centerX(target);
+      expect(state === 'on' ? a > t : a < t, `05 FILTER Anchor Pip side (INV ${state})`).toBe(true);
+      await expect.poll(ghostBounded, { timeout: 10000 }).toBe(true);
+    };
+    await assertCorridor('off');
+    await toggleInv(lab, 'true');
+    await assertCorridor('on');
+  });
+});
+

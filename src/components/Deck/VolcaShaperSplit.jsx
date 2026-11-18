@@ -103,6 +103,59 @@ export function computeOverdriveVisualNeedle(driveMinPct, driveMaxPct, shaper, t
   return { anchorNorm, targetNorm, needleNorm };
 }
 
+// 05 FILTER corridor ghost (UI only; audio stays on computeFilterVocalWah). Same normalized [0..1] unipolar contour
+// and 0.06 decay floor as 06 OVERDRIVE: needle travels strictly between the LOW/HIGH anchor and the TALK DEPTH target.
+export function computeFilterVisualNeedle(lowNorm, highNorm, shaper, timeSec, bpm) {
+  return computeOverdriveVisualNeedle(clamp01(lowNorm) * 100, clamp01(highNorm) * 100, shaper, timeSec, bpm);
+}
+
+// 10 DELAY telemetry (UI only; audio stays on computeDelayDubThrow). The Feedback slider runs 0..88 %, so track norm = pct / 88.
+// Anchor = resting Feedback (INV off) or the 88 % bound (INV on). Target = peak excursion scaled by |TALK DEPTH|, clamped to [0, 88] %.
+// Target is null when the Sound Shaper is OFF or depth is 0 (no hairline).
+export const DELAY_FB_UI_MAX = 88;
+export function delayTelemetryNorms(feedbackPct, shaper) {
+  const fb = Math.min(DELAY_FB_UI_MAX, Math.max(0, Number(feedbackPct) || 0));
+  const depth = Number(shaper?.depth) || 0;
+  const mag = Math.min(1, Math.abs(depth));
+  const engaged = Boolean(shaper?.enabled) && depth !== 0;
+  const anchorPct = depth < 0 ? DELAY_FB_UI_MAX : fb;
+  const anchorNorm = clamp01(anchorPct / DELAY_FB_UI_MAX);
+  if (!engaged) return { anchorNorm, targetNorm: null };
+  const targetPct = depth < 0 ? DELAY_FB_UI_MAX - mag * DELAY_FB_UI_MAX : fb + mag * (DELAY_FB_UI_MAX - fb);
+  return { anchorNorm, targetNorm: clamp01(targetPct / DELAY_FB_UI_MAX) };
+}
+export function computeDelayVisualNeedle(feedbackPct, shaper, timeSec, bpm) {
+  const { anchorNorm, targetNorm } = delayTelemetryNorms(feedbackPct, shaper);
+  if (targetNorm === null) return { anchorNorm, targetNorm, needleNorm: anchorNorm };
+  const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod);
+  const env = Math.max(OD_VISUAL_DECAY_FLOOR, Math.abs(unit * 2 - 1));
+  const needleNorm = clamp01(anchorNorm + (targetNorm - anchorNorm) * env);
+  return { anchorNorm, targetNorm, needleNorm };
+}
+
+// 02 PITCH telemetry (UI only; audio stays on computePitchVocalGlide). Modulation Depth runs 0..100 %, so track norm = pct / 100.
+// Anchor = resting Depth (INV off) or the 100 % bound (INV on). Target = peak excursion scaled by |TALK DEPTH|, clamped to [0, 1].
+// Target is null when the Sound Shaper is OFF or depth is 0 (no hairline).
+export function pitchTelemetryNorms(depthPct, shaper) {
+  const d = clamp01((Number(depthPct) || 0) / 100);
+  const depth = Number(shaper?.depth) || 0;
+  const mag = Math.min(1, Math.abs(depth));
+  const engaged = Boolean(shaper?.enabled) && depth !== 0;
+  const anchorNorm = depth < 0 ? 1 : d;
+  if (!engaged) return { anchorNorm, targetNorm: null };
+  const targetNorm = depth < 0 ? 1 - mag * (1 - d) : d + mag * (1 - d);
+  return { anchorNorm, targetNorm: clamp01(targetNorm) };
+}
+export function computePitchVisualNeedle(depthPct, shaper, timeSec, bpm) {
+  const { anchorNorm, targetNorm } = pitchTelemetryNorms(depthPct, shaper);
+  if (targetNorm === null) return { anchorNorm, targetNorm, needleNorm: anchorNorm };
+  const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod);
+  const env = Math.max(OD_VISUAL_DECAY_FLOOR, Math.abs(unit * 2 - 1));
+  const needleNorm = clamp01(anchorNorm + (targetNorm - anchorNorm) * env);
+  return { anchorNorm, targetNorm, needleNorm };
+}
+
+
 // Ghost bar geometry is fixed (22px tall, vertically centred on the anchor). The anchor's own height is ignored:
 // SliderRow anchors are 4px <input> elements, so inheriting their box produced a ~12px sliver at the thumb.
 const GHOST_BAR_H = 22;
@@ -231,13 +284,20 @@ export function VolcaShaperSplit({ moduleName, children }) {
       const wah = computeFilterVocalWah(cfg.filterBase.cutoff, cfg.filterBase.cutoffHigh, cfg.filterBase.resonance, shaperState, timeSec, bpm, { pipSnap: Boolean(cfg.filterBase.pipSnap) });
       const effectiveQNorm = clamp01((wah.effectiveQ - Q_SLIDER_MIN) / Q_SLIDER_SPAN);
       const bay = leftRef.current;
-      const corridor = bay ? bay.querySelector('[data-slot="c2-sweep-track"]') : null;
-      const qSlider = bay ? bay.querySelector('[data-param-key="resonance"] input[type="range"]') : null;
+      if (!bay) return;
+      const lowInput = faderInput(bay, 'cutoff');
+      const highInput = faderInput(bay, 'cutoffHigh');
+      const corridor = bay.querySelector('[data-slot="c2-sweep-track"]');
+      const qSlider = bay.querySelector('[data-param-key="resonance"] input[type="range"]');
+      // Corridor thumbs report a 0..1000 log-track index; /1000 is the normalized [0..1] position the pips use.
+      const lowNorm = lowInput ? Number(lowInput.value) / 1000 : 0;
+      const highNorm = highInput ? Number(highInput.value) / 1000 : 1;
+      const { needleNorm: corridorNorm } = computeFilterVisualNeedle(lowNorm, highNorm, shaperState, timeSec, bpm);
       const glow = wah.active ? 0.35 + 0.6 * Math.min(1, wah.harmonicDrive + wah.formantGainDb / 14) : 0.55;
       const [cutoffEl, qEl] = needleRefs.current;
-      driveGhost(0, corridor, wah.needleNorm);
+      driveGhost(0, corridor, corridorNorm);
       driveGhost(1, qSlider, effectiveQNorm);
-      if (cutoffEl) cutoffEl.style.opacity = String(glow);
+      if (cutoffEl) cutoffEl.style.opacity = '0.9';
       if (qEl) qEl.style.opacity = String(glow);
     };
     // Generic 2-fader ghost renderer for pitch / overdrive / pan / density / delay. Reads the Left Bay faders by
@@ -302,6 +362,36 @@ export function VolcaShaperSplit({ moduleName, children }) {
       driveGhost(0, corridor, needleNorm);
       if (grit) grit.style.opacity = '0.9';
     };
+    // 10 DELAY DUB ghost: visual envelope between the Feedback anchor (resting value, or 88 % when INV is on) and the TALK DEPTH target hairline.
+    const renderDelayDub = (cfg, timeSec, bpm) => {
+      const bay = leftRef.current;
+      if (!bay) return;
+      const fbInput = faderInput(bay, GHOST_FADER_KEYS.delay[0]);
+      const feedbackPct = fbInput ? Number(fbInput.value) : 30;
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      const { needleNorm } = computeDelayVisualNeedle(feedbackPct, shaperState, timeSec, bpm);
+      const [dubEl] = needleRefs.current;
+      driveGhost(0, fbInput, needleNorm);
+      if (dubEl) dubEl.style.opacity = '0.9';
+    };
+    // 02 PITCH DEPTH ghost: visual envelope between the Modulation Depth anchor (resting value, or 100 % when INV is on) and the TALK DEPTH target hairline.
+    // Depth needle is the primary glow (0.9); the Glide needle stays a subtle secondary (0.3).
+    const renderPitchDepth = (cfg, timeSec, bpm) => {
+      const bay = leftRef.current;
+      if (!bay) return;
+      const glideInput = faderInput(bay, GHOST_FADER_KEYS.pitch[0]);
+      const depthInput = faderInput(bay, GHOST_FADER_KEYS.pitch[1]);
+      const glideMs = glideInput ? Number(glideInput.value) : 0;
+      const depthPct = depthInput ? Number(depthInput.value) : 50;
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      const { needle1Norm: glideNorm } = GHOST_EVALUATORS.pitch(glideMs, depthPct, shaperState, timeSec, bpm, cfg.glideMode);
+      const { needleNorm: depthNorm } = computePitchVisualNeedle(depthPct, shaperState, timeSec, bpm);
+      const [glideEl, depthEl] = needleRefs.current;
+      driveGhost(0, glideInput, glideNorm);
+      driveGhost(1, depthInput, depthNorm);
+      if (glideEl) glideEl.style.opacity = '0.3';
+      if (depthEl) depthEl.style.opacity = '0.9';
+    };
     const tick = () => {
       const cfg = cfgRef.current;
       const engine = getActiveSynthEngine();
@@ -330,6 +420,8 @@ export function VolcaShaperSplit({ moduleName, children }) {
       if (isVocalWah) renderVocalWah(cfg, timeSec, bpm);
       else if (moduleName === 'pan') renderPanOrbit(cfg, timeSec, bpm);
       else if (moduleName === 'overdrive') renderOverdriveGrit(cfg, timeSec, bpm);
+      else if (moduleName === 'delay') renderDelayDub(cfg, timeSec, bpm);
+      else if (moduleName === 'pitch') renderPitchDepth(cfg, timeSec, bpm);
       else renderFaderGhosts(cfg, timeSec, bpm);
       raf = requestAnimationFrame(tick);
     };
@@ -549,7 +641,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
           label="TALK DEPTH"
           headerAction={<button type="button" data-slot="c2-shaper-depth-invert" aria-pressed={depthInverted} title="Invert TALK DEPTH: sweep below the anchor" onClick={toggleInvert} className={`btn-hw btn-hw-sm whitespace-nowrap shrink-0${depthInverted ? ' is-active' : ''}`}>[ INV ]</button>}
           value={depthMag}
-          displayValue={`${depthInverted && depthMag > 0 ? '-' : ''}${depthMag}%`}
+          displayValue={moduleName === 'pan' ? `${depthInverted && depthMag > 0 ? '-' : ''}${depthMag}%` : `${Math.abs(Math.round((Number(depth) || 0) * 100))}%`}
           min={0}
           max={100}
           step={1}

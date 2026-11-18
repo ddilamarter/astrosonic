@@ -34,7 +34,9 @@ export function SliderRow({
   unit = '',
   dataSlot,
   headerAction,
-  detents
+  detents,
+  anchorNorm = null,
+  targetNorm = null
 }) {
   const handleDoubleClick = () => {
     if (defaultValue !== undefined && onChange) {
@@ -86,6 +88,28 @@ export function SliderRow({
           onDoubleClick={handleDoubleClick}
           title="Double-click to reset"
         />
+        {Number.isFinite(anchorNorm) && (
+          <div
+            data-slot="c2-anchor-dot"
+            data-anchor={Math.min(1, Math.max(0, anchorNorm)).toFixed(3)}
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full"
+            style={{
+              left: `${Math.min(1, Math.max(0, anchorNorm)) * 100}%`,
+              width: 5,
+              height: 5,
+              background: 'rgb(103, 232, 249)',
+              boxShadow: '0 0 4px rgba(103, 232, 249, 0.8)',
+            }}
+          />
+        )}
+        {Number.isFinite(targetNorm) && (
+          <div
+            data-slot="c2-target-hairline"
+            data-target="max"
+            className="absolute top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ left: `${Math.min(1, Math.max(0, targetNorm)) * 100}%`, width: 0, height: 12, borderLeft: '1px dashed rgb(103, 232, 249)', opacity: 0.45 }}
+          />
+        )}
         {Array.isArray(detents) && detents.length > 1 && (
           <div className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2" aria-hidden="true" data-slot="slider-detents">
             {detents.map((d) => {
