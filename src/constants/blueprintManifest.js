@@ -166,6 +166,7 @@ export const ZONE_C3 = Object.freeze({
 
 // Canonical drawer/faceplate bill of materials: every drawer control (key, label, unit) per insert module.
 // Tier 2 faceplate readouts and drawer faders must both expose exactly these keys.
+// Each entry also carries the EOSS manifest fields (dataSlot, bay, def, min, max) rendered by Help > Controls.
 export const MODULE_BOM = Object.freeze({
   sculpt: Object.freeze([
     Object.freeze({ key: 'slewAttack', label: 'SMOOTH', unit: 'ms' }),
@@ -200,13 +201,15 @@ export const MODULE_BOM = Object.freeze({
       default: 'lowpass',
       description: 'Filter slope topology'
     }),
-    Object.freeze({ key: 'cutoff', label: 'CUTOFF', unit: 'Hz', min: 20, max: 20000, default: 2500, step: 1 }),
-    Object.freeze({ key: 'resonance', label: 'RES', unit: 'Q', min: 0.1, max: 20, default: 1.5, step: 0.1 })
+    Object.freeze({ key: 'cutoff', label: 'CUTOFF', unit: 'Hz', min: 65, max: 4800, default: 2500, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'cutoffHigh', label: 'HIGH', unit: 'Hz', min: 65, max: 5000, default: 3400, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'resonance', label: 'RES', unit: 'Q', min: 0.1, max: 10, default: 1.5, step: 0.1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' })
   ]),
   overdrive: Object.freeze([
-    Object.freeze({ key: 'drive', label: 'DRIVE', unit: '%' }),
-    Object.freeze({ key: 'tone', label: 'TONE', unit: 'Hz' }),
-    Object.freeze({ key: 'warmth', label: 'WARM', unit: '%' })
+    Object.freeze({ key: 'driveMin', label: 'DRIVE MIN', unit: '%', min: 0, max: 100, default: 15, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'driveMax', label: 'DRIVE MAX', unit: '%', min: 0, max: 100, default: 85, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'tone', label: 'TONE', unit: 'Hz', min: 300, max: 2500, default: 800, step: 50, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'warmth', label: 'WARM', unit: '%', min: 0, max: 20, default: 5, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' })
   ]),
   eq: Object.freeze([
     Object.freeze({ key: 'low', label: '60', unit: 'dB' }),
@@ -216,8 +219,8 @@ export const MODULE_BOM = Object.freeze({
     Object.freeze({ key: 'high', label: '12K', unit: 'dB' })
   ]),
   pan: Object.freeze([
-    Object.freeze({ key: 'depth', label: 'WIDTH', unit: '%' }),
-    Object.freeze({ key: 'offset', label: 'OFFSET', unit: '%' })
+    Object.freeze({ key: 'panLeft', label: 'PAN L', unit: '%', min: -100, max: 100, default: -50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'panRight', label: 'PAN R', unit: '%', min: -100, max: 100, default: 50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' })
   ]),
   density: Object.freeze([
     Object.freeze({ key: 'depth', label: 'DEPTH', unit: '%' }),

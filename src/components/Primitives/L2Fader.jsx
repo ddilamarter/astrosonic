@@ -3,10 +3,10 @@ import React, { useEffect, useRef, useState } from 'react';
 // L2-FDR canonical console fader. Brushed aluminum cap in a milled well,
 // matching L2RotaryKnob hardware tokens.
 const SIZE_TIERS = {
-  standard: { capLong: 30, capShort: 18, track: 8, notch: 2, label: 11, scale: 1, well: 28 },
-  compact: { capLong: 24, capShort: 14.5, track: 6.5, notch: 1.5, label: 9.5, scale: 0.8, well: 22.4 },
+  standard: { capLong: 30, capShort: 18, track: 8, notch: 2, label: 11, scale: 1, well: 28, slit: '#020408', tick: '#46587c', tickCount: 11 },
+  compact: { capLong: 24, capShort: 14.5, track: 6.5, notch: 1.5, label: 9.5, scale: 0.8, well: 22.4, slit: '#3b5278', tick: '#a9bcd9', tickCount: 5 },
 };
-const TICK_COUNT = 11;
+
 
 export function L2Fader({
   orientation = 'vertical',
@@ -176,7 +176,7 @@ export function L2Fader({
 
   const tickPositions = hasSteps
     ? steps.map((s) => ({ p: (s.value - min) / range, label: s.label }))
-    : Array.from({ length: TICK_COUNT }, (_, i) => ({ p: i / (TICK_COUNT - 1), label: null }));
+    : Array.from({ length: tier.tickCount }, (_, i) => ({ p: i / (tier.tickCount - 1), label: null }));
 
   const axis = (p) => CAP_LONG / 2 + (vertical ? 1 - p : p) * travel;
 
@@ -261,7 +261,7 @@ export function L2Fader({
           data-slot={`${dataSlot}-slit`}
           style={{
             position: 'absolute',
-            background: '#020408',
+            background: tier.slit,
             ...(vertical
               ? { left: WELL_W / 2 - tier.track / 2, width: tier.track, top: CAP_LONG / 2, height: travel, borderRadius: tier.track / 2 }
               : { top: WELL_W / 2 - tier.track / 2, height: tier.track, left: CAP_LONG / 2, width: travel, borderRadius: tier.track / 2 }),
@@ -273,7 +273,7 @@ export function L2Fader({
               data-slot={`${dataSlot}-tick`}
               style={{
                 position: 'absolute',
-                background: '#46587c',
+                background: tier.tick,
                 pointerEvents: 'none',
                 ...(vertical
                   ? { left: -7 * S, width: 5 * S, height: 1, top: axis(tk.p) - 0.5 }

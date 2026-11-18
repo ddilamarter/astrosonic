@@ -11,7 +11,8 @@
     "test:run": "vitest run",
     "test:watch": "vitest",
     "test:eoss": "vitest run src/test/eoss/",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:audit": "playwright test e2e/triage-shaper.spec.js e2e/triage-parity.spec.js --reporter=line -g @audit"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",

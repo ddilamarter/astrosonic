@@ -5,8 +5,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   computePitchVocalGlide, computeOverdriveGritPulse, computeDensityRatchetPulse,
-  computeFilterVocalWah, vocalBandNorm, VOCAL_BAND_MIN_HZ,
+  computeFilterVocalWah, vocalBandNorm, VOCAL_BAND_MIN_HZ, computePanSpatialOrbit,
 } from '../../dsp/soundShaperEngine.js';
+import { GHOST_FADER_KEYS, GHOST_NEEDLE_COUNT, GHOST_EVALUATORS } from '../../components/Deck/VolcaShaperSplit.jsx';
 
 const BPM = 120;
 const NO_SHAPER = null; // evaluateSoundShaper(null) => mod 0: the ghost sits on the base slider value
@@ -51,5 +52,24 @@ describe('Sub-C EOSS ghost needle normalization parity', () => {
     expect(at(4800)).toBeCloseTo(vocalBandNorm(4800), 6);
     expect(at(4800)).toBeLessThan(1); // the corridor track extends to 5 kHz
     expect(at(9000)).toBeCloseTo(corridorPos(4800), 6); // LOW ceiling clamp
+  });
+
+  it('08 PAN pins 1 active ghost needle inside ORBIT CORRIDOR (panLeft..panRight) when shaper.enabled', () => {
+    expect(GHOST_NEEDLE_COUNT.pan).toBe(1);
+    expect(GHOST_FADER_KEYS.pan).toEqual(['panLeft', 'panRight']);
+    const shaper = { enabled: true, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 };
+    const corridors = [[-50, 50], [-80, 20], [10, 90]];
+    for (const [panLeft, panRight] of corridors) {
+      for (let t = 0; t < 8; t += 0.37) {
+        const { needleNorm } = GHOST_EVALUATORS.pan(panLeft, panRight, shaper, t, BPM);
+        expect(needleNorm).toBeGreaterThanOrEqual(0);
+        expect(needleNorm).toBeLessThanOrEqual(1);
+        const panPct = needleNorm * 200 - 100; // invert (pct + 100) / 200
+        expect(panPct).toBeGreaterThanOrEqual(panLeft - 1e-6);
+        expect(panPct).toBeLessThanOrEqual(panRight + 1e-6);
+      }
+    }
+    const orbit = computePanSpatialOrbit(0, 0.5, shaper, 0.3, BPM);
+    expect(orbit.needleNorm).toBeCloseTo((orbit.targetOffset * 100 + 100) / 200, 6);
   });
 });

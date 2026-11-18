@@ -52,7 +52,7 @@ The IR `.wav` loader (recovered from Baseline v0.51 `drawer-controls.js` / `ir-e
 | **01** | Pitch Quantizer | `pitch` | `Depth: %` \| `Oct: ±N` \| `Snap: %` | Scale / Root | Depth, Octave Register, Scale Snap, Glide | Chromatic, Major, Minor, Dorian, Pentatonic |
 | **02** | VCA Velocity | `velocity` | `Mode: STR` \| `Mod: %` \| `Floor: %` | Mode Code | Mode Select, Mod Depth, Base Floor, Drive Curve, Smoothing | Linear, Exponential, S-Curve, Inverse |
 | **03** | Resonant Filter | `filter` | `Mode: STR` \| `Cutoff: N Hz` \| `Q: N.N` | Slope / Type | Mode Select, Cutoff, Resonance | Lowpass 24dB, Highpass 12dB, Bandpass, Notch |
-| **04** | Analog Overdrive | `overdrive` | `Drive: %` \| `Tone: N Hz` \| `Warmth: %` \| `Mix: %` | Circuit Topology (`TUBE` / `KLON` / `GERM` / `SILI`) | Mode Select (Bay Z3.1), Drive Amount, Mid Focus, Harmonic Warmth, Dry/Wet Mix | Tube, Klone, Germanium, Silicon (default) |
+| **04** | Analog Overdrive | `overdrive` | `Drive: %` \| `Tone: N Hz` \| `Warmth: %` \| `Mix: %` | Circuit Topology (`TWED` / `OCTL` / `FUZZ`) | Mode Select (Bay Z3.1), Drive Amount, Mid Focus, Harmonic Warmth, Dry/Wet Mix | Tweed (default), Octal, Fuzz |
 | **05** | 5-Band Console EQ | `eq` | `60: ±dB` `250: ±dB` `1K: ±dB` `4K: ±dB` `12K: ±dB` | Topology Code | 5 Vertical Recessed Faders (-12 to +12 dB) with 0dB Detents | American 560 (API), Bax Active Broad, Pulse Mid-Passive (Pultec) |
 | **06** | Stereo Panner | `pan` | `Mode: STR` \| `Mod: %` \| `Offset: ±%` | Trajectory Code | Trajectory Mode Select, Mod Depth, Center Offset | Linear, Circular, Ping-Pong, Chaos |
 | **07** | Arp / Density | `density` | `Grid: 1/N` \| `Gate: %` \| `Thresh: %` | Grid Value | Base Grid Select, Mod Depth, Gate Length, Activity Threshold | Straight (1/4, 1/8, 1/16), Triplet, Dotted |
@@ -60,16 +60,15 @@ The IR `.wav` loader (recovered from Baseline v0.51 `drawer-controls.js` / `ir-e
 
 ### 2.0 Overdrive Topology Manifest (Module 04)
 
-`src/constants/overdrivePresets.js` is the single source of truth for overdrive topologies (`OVERDRIVE_MODES`, `DEFAULT_OVERDRIVE_MODE = 'silicon'`, `resolveOverdriveMode()`), plus the shared waveshaping math (`overdriveTransfer`, `OVERDRIVE_INPUT_TRIM`, `OVERDRIVE_SAG`). `MappingDeck.jsx` builds the Bay Z3.1 `.mode-dropdown-bar` from `OVERDRIVE_MODES` and binds Slot Z2.2 to the active `badge`. The mode is stored per track at `mappingModules.overdrive.mode` and passed to the DSP as `config.overdriveMode` (`src/dsp/overdrive-engine.js`).
+`src/constants/overdrivePresets.js` is the single source of truth for overdrive topologies (`OVERDRIVE_MODES`, `DEFAULT_OVERDRIVE_MODE = 'tube'`, `resolveOverdriveMode()`), plus the shared waveshaping math (`overdriveTransfer`, `OVERDRIVE_INPUT_TRIM`, `OVERDRIVE_SAG`). `MappingDeck.jsx` builds the Bay Z3.1 `.mode-dropdown-bar` from `OVERDRIVE_MODES` and binds Slot Z2.2 to the active `badge`. The mode is stored per track at `mappingModules.overdrive.mode` and passed to the DSP as `config.overdriveMode` (`src/dsp/overdrive-engine.js`).
 
 | Mode | Badge | Post-LPF | Pre-boost | Asymmetry | Clean blend | Character |
 |:---|:---|:---|:---|:---|:---|:---|
-| Silicon (default) | `SILI` | 16 kHz | none | 0.00 | 0% | Legacy symmetric tanh clip; bright, punchy |
-| Tube | `TUBE` | 8 kHz | none | 0.18 | 0% | Asymmetric soft knee, 2nd-order harmonics, light sag |
-| Klone | `KLON` | 12 kHz | +4.5 dB @ 900 Hz | 0.05 | 35% | Mid-hump, parallel clean blend for transient clarity |
-| Germanium | `GERM` | 4.2 kHz | +2 dB @ 250 Hz | 0.22 | 0% | Earlier clamp (1.6x input trim), heavy envelope sag, dark and spongy |
+| Tweed (default) | `TWED` | 9 kHz | +4.5 dB @ 2.2 kHz (95 Hz HPF) | 0.42 | 0% | Single-ended bark: strong asymmetric 2nd-harmonic waveshaping |
+| Octal | `OCTL` | 3.2 kHz (2-pole) | +5.0 dB @ 250 Hz | 0.06 | 0% | Dark, woody bloom: creamy symmetric saturation, steep top-end roll-off |
+| Fuzz | `FUZZ` | 4.2 kHz | +4.0 dB @ 1.4 kHz | 0.22 | 0% | Gated octave fold: hard-knee wavefolding with gated bias and bite |
 
-The Post-LPF is applied as `min(legacy tone-tracked cutoff, mode.cutoffHz)`, so Silicon is bit-identical to the pre-topology sound.
+The Post-LPF is applied as `min(legacy tone-tracked cutoff, mode.cutoffHz)` in the offline PCM path. The live strip mirrors the same voicing with `preHpf` (highpass), `midFocusEq` (peaking, swept 300–2500 Hz by Mid Focus) and `postLpf` (lowpass) around `driveNode`; all three go neutral when 06 OVERDRIVE is disabled or DRY/WET is 0%.
 
 ### 2.1 Reverb Preset Manifest (Module 08 Canonical Factory Library)
 

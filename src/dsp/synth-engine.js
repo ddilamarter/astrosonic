@@ -2,12 +2,13 @@ import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeAr
 import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
 import {
     computeFilterVocalWah, computeOverdriveGritPulse, computeDelayDubThrow,
-    computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide, evaluateSoundShaper,
+    computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper,
 } from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
 import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
+import { OVERDRIVE_INPUT_TRIM, warmthEvenOrder, warmthShelfDb, WARMTH_SHELF_HZ, resolveOverdriveMode, overdriveWaveshape } from '../constants/overdrivePresets.js';
 import { getCustomDataset } from '../store/customDatasetDb.js';
 import { recipeValueToHz, GATE_LEVEL, tonicFreqForScale, toWavetable, readWavetable } from './conditioning.js';
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
@@ -15,6 +16,7 @@ import { normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js'
 import { MasterBusEngine, mapConsoleToMasterParams } from './MasterBusEngine.js';
 import { renderRawLoopBuffer, renderRawEnvelopeProfile, resolveRawRenderParams } from './raw-renderer.js';
 import { computeTiltShelfParams, applyTiltPCM } from './trackTilt.js';
+import { midWidenParams, applyMidWidenStereo } from './midWiden.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -217,6 +219,9 @@ export function resolveTrackFlags(track, globalConfig) {
 const PCM_SR = 44100;
 export const DELAY_FB_CEILING = 0.88;
 
+// 06 OVERDRIVE live saturation bank resolution (circuit data comes from the canonical OVERDRIVE_MODES via resolveOverdriveMode): GRIT PULSE picks the nearest of OD_CURVE_STEPS+1 pre-computed curves.
+const OD_CURVE_STEPS = 16;
+
 /**
  * Sculpt Bite parity (live `sculptBite` peaking filter @ 3.8 kHz): high-frequency transient
  * pre-emphasis followed by tanh soft-clip saturation. amount 0..1; amount <= 0 is a no-op.
@@ -265,7 +270,8 @@ export function applyShapedKineticGatePCM(buf, size, bpm, shaper, baseDepth, bas
     for (let start = 0; start < size; start += BLOCK) {
         const end = Math.min(size, start + BLOCK);
         const r = computeDensityRatchetPulse(baseDepth, baseGate, shaper, start / PCM_SR, b);
-        const blockFloor = Math.max(floor, 1 - r.targetDepth * (1 - r.targetGate));
+        // RATCHET closed-gate level (0.05 at full depth). Not clamped to the param floor so offline matches live.
+        const blockFloor = ratchetClosedGain(r.targetDepth);
         for (let i = start; i < end; i++) {
             const target = (i % period) < period / 2 * (r.targetGate * 2) ? ceiling : blockFloor;
             if (g < target) g = Math.min(target, g + step);
@@ -657,6 +663,54 @@ export class SynthEngine {
             frames
         };
     }
+    /**
+     * DEV-only stereo L/R tap on the master bus (ChannelSplitter -> two analysers), sampled in ~30ms windows.
+     * Returns { windows: [{ l, r, zcHz }] } for the eossProbe stereo reducer.
+     */
+    async captureStereoOutput(durationMs = 700) {
+        if (!import.meta.env.DEV) return null;
+        this.initAudioContext();
+        if (!this.masterGainNode || !this.audioCtx) return null;
+        const ctx = this.audioCtx;
+        if (ctx.state === 'suspended') await ctx.resume();
+        const splitter = ctx.createChannelSplitter(2);
+        const aL = ctx.createAnalyser();
+        const aR = ctx.createAnalyser();
+        aL.fftSize = 2048;
+        aR.fftSize = 2048;
+        const bufL = new Float32Array(aL.fftSize);
+        const bufR = new Float32Array(aR.fftSize);
+        this.masterGainNode.connect(splitter);
+        splitter.connect(aL, 0);
+        splitter.connect(aR, 1);
+        const windows = [];
+        const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const start = now();
+        await new Promise((resolve) => {
+            const timer = setInterval(() => {
+                aL.getFloatTimeDomainData(bufL);
+                aR.getFloatTimeDomainData(bufR);
+                let sL = 0;
+                let sR = 0;
+                let zc = 0;
+                for (let i = 0; i < bufL.length; i++) {
+                    sL += bufL[i] * bufL[i];
+                    sR += bufR[i] * bufR[i];
+                    if (i > 0 && (bufL[i] >= 0) !== (bufL[i - 1] >= 0)) zc++;
+                }
+                const winSec = bufL.length / ctx.sampleRate;
+                windows.push({ l: Math.sqrt(sL / bufL.length), r: Math.sqrt(sR / bufR.length), zcHz: zc / 2 / winSec });
+                if (now() - start >= durationMs) {
+                    clearInterval(timer);
+                    resolve();
+                }
+            }, 30);
+        });
+        try { this.masterGainNode.disconnect(splitter); } catch (e) { /* noop */ }
+        return { windows };
+    }
+
+
 
     /**
      * Reverb Lab in-situ audition. Builds an isolated send/return on the synth AudioContext:
@@ -887,17 +941,100 @@ export class SynthEngine {
      * Static tanh soft-clip curve for the per-track drive stage (same transfer function and
      * makeup-gain compensation as overdrive-engine.js). driveNorm: 0..1. Returns null = transparent.
      */
-    _makeDriveCurve(driveNorm) {
+    _makeDriveCurve(driveNorm, modeId = 'tube', warmthNorm = 0) {
+        const w = Math.max(0, Math.min(1, Number(warmthNorm) || 0));
         if (!(driveNorm > 0.001)) return null;
         const samples = 2048;
         const curve = new Float32Array(samples);
-        const gainFactor = 1.0 + (driveNorm * 24.0);
+        const mode = resolveOverdriveMode(modeId);
+        const trim = OVERDRIVE_INPUT_TRIM[mode.id] || 1.0;
+        const gainFactor = (1.0 + (driveNorm * 24.0)) * trim;
         const makeupGain = 1.0 / Math.pow(gainFactor, 0.42);
         for (let i = 0; i < samples; i++) {
             const x = (i * 2) / (samples - 1) - 1;
-            curve[i] = Math.tanh(x * gainFactor) * makeupGain;
+            // Shared circuit waveshaper (asymmetric clip / FUZZ wavefold + gate), identical to overdrive-engine.js.
+            const y = overdriveWaveshape(x * gainFactor, mode);
+            curve[i] = (y + warmthEvenOrder(y, w)) * makeupGain;
         }
         return curve;
+    }
+
+    /**
+     * 06 OVERDRIVE live saturation bank: one curve per circuit (Tweed / Octal / Fuzz; legacy ids alias to Tweed).
+     * GRIT PULSE selects the curve for the current drive (driveMin..driveMax) so the wave-shaping changes audibly.
+     */
+    _overdriveCurveBank(modeId, warmthNorm = 0) {
+        const id = resolveOverdriveMode(modeId).id;
+        const key = `${id}|${(Number(warmthNorm) || 0).toFixed(3)}`;
+        this._odCurveBank = this._odCurveBank || {};
+        if (this._odCurveBank[key]) return this._odCurveBank[key];
+        const bank = Array.from({ length: OD_CURVE_STEPS + 1 }, (_, k) => this._makeDriveCurve(k / OD_CURVE_STEPS, id, warmthNorm));
+        this._odCurveBank[key] = bank;
+        return bank;
+    }
+
+    /** Swaps the live driveNode curve to the bank entry nearest driveNorm (only on change, to avoid curve churn). */
+    _setLiveDriveCurve(voice, modeId, driveNorm) {
+        if (!voice || !voice.driveNode) return;
+        const warmthNorm = Number(voice.shaperBase?.warmth) || 0;
+        const bank = this._overdriveCurveBank(modeId, warmthNorm);
+        const modeKey = `${resolveOverdriveMode(modeId).id}|${warmthNorm.toFixed(3)}`;
+        const idx = Math.max(0, Math.min(OD_CURVE_STEPS, Math.round(Math.max(0, Math.min(1, Number(driveNorm) || 0)) * OD_CURVE_STEPS)));
+        if (voice.driveCurveIdx === idx && voice.driveCurveMode === modeKey) return;
+        voice.driveCurveIdx = idx;
+        voice.driveCurveMode = modeKey;
+        voice.driveNode.curve = idx === 0 ? null : bank[idx];
+    }
+
+    /** 06 OVERDRIVE live circuit EQ (mirrors overdrive-engine.js): preHpf -> midFocusEq -> driveNode -> postLpf. Neutral when disabled or DRY/WET = 0. */
+    _applyOverdriveVoicing(voice, base = {}, hard = false) {
+        if (!voice?.midFocusEq || !voice.preHpf || !voice.postLpf || !this.audioCtx) return;
+        const now = this.audioCtx.currentTime;
+        const v = resolveOverdriveMode(voice.overdriveMode);
+        const on = Boolean(voice.overdriveEnabled) && (voice.overdriveWet ?? 0) > 0.001;
+        const sweepHz = Math.max(300, Math.min(2500, Number(base.tone ?? 800) || 800));
+        const set = (param, value) => {
+            if (!param) return;
+            if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+            if (hard || typeof param.setTargetAtTime !== 'function') param.setValueAtTime(value, now);
+            else param.setTargetAtTime(value, now, 0.018);
+        };
+        set(voice.preHpf.frequency, on ? v.preHpfHz : 20);
+        set(voice.midFocusEq.frequency, sweepHz);
+        set(voice.midFocusEq.gain, on ? v.preBoostDb : 0);
+        set(voice.postLpf.frequency, on ? v.cutoffHz : 20000);
+        voice.postLpf.Q.value = on && v.postPoles === 2 ? 0.9 : 0.707;
+    }
+
+    /** Hard-restores the 06 OVERDRIVE static anchor (unity pre-gain, driveMin curve, static Mid Focus tone). No glide tail. */
+    _restoreOverdriveAnchor(voice, base = {}) {
+        if (!voice || !this.audioCtx) return;
+        const now = this.audioCtx.currentTime;
+        const hardSet = (param, value) => {
+            if (!param || typeof param.setValueAtTime !== 'function') return;
+            if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+            param.setValueAtTime(value, now);
+        };
+        hardSet(voice.preDriveGain?.gain, 1.0);
+        this._applyOverdriveVoicing(voice, base, true);
+        if (voice.driveNode) {
+            // Module disabled => transparent drive (null). Enabled => static driveMin anchor curve.
+            voice.driveNode.curve = voice.overdriveEnabled
+                ? this._makeDriveCurve(Number(base.driveMin ?? 0.15), voice.overdriveMode, Number(base.warmth) || 0)
+                : null;
+        }
+        voice.driveCurveIdx = -1;
+        voice.driveCurveMode = null;
+        voice.overdriveShaperEngaged = false;
+    }
+
+    /** Harmonic Warmth live shelf on the strip's low-mid band (240 Hz). Flag-gated: 06 OVERDRIVE off => 0 dB. */
+    _applyLiveWarmthShelf(voice, track, flags) {
+        if (!voice?.eqLowMid) return;
+        const w = flags?.overdrive ? Math.max(0, Math.min(1, Number(track?.mappingModules?.overdrive?.warmth ?? 5) / 100)) : 0;
+        voice.warmthShelfDb = warmthShelfDb(w);
+        this._setParam(voice.eqLowMid.frequency, WARMTH_SHELF_HZ);
+        this._setParam(voice.eqLowMid.gain, voice.warmthShelfDb);
     }
 
     /** Applies volume / mute / solo state of every strip (solo-aware). */
@@ -998,6 +1135,16 @@ export class SynthEngine {
         if (voice._route === 'live' && track) this._startVoiceMod(voice, track, startTime, safeOffset);
     }
 
+    /** Re-captures one track's module + Sound Shaper flags onto its live voice (no PCM regen). Used by 06 OVERDRIVE / 08 PAN. */
+    syncLiveShaperState(track, globalConfig = null) {
+        if (!this.audioCtx || !track) return;
+        const voice = this.trackVoices.get(track.id);
+        if (!voice) return;
+        this._syncVoiceFromTrack(voice, track, globalConfig);
+        // Shaper OFF: immediately restore the static overdrive anchor (idempotent; covers the stopped-transport case).
+        if (!voice.overdriveShaper && voice.overdriveShaperEngaged) this._restoreOverdriveAnchor(voice, voice.shaperBase || {});
+    }
+
     /** Re-reads the mixer state (volume / pan / mute / solo) of a track onto its strip. */
     _syncVoiceFromTrack(voice, track, globalConfig = null) {
         if (globalConfig) this._lastGlobalConfig = globalConfig;
@@ -1027,6 +1174,8 @@ export class SynthEngine {
         }
         // C1 TILT EQ: live shelf gains from mixer.tilt (no buffer regen). RAW (rackBypassed) bypasses to 0 dB.
         this._applyVoiceTilt(voice, track, flags);
+        // Harmonic Warmth live low-mid body shelf (0 dB at 0%, +6.5 dB at 100%; RAW/bypassed => 0 dB)
+        this._applyLiveWarmthShelf(voice, track, flags);
         // Module 05 Drawer filter: base cutoff / Q that the CV detune modulates around.
         // When disabled or bypassed (RAW), hard-bypass the filter node (allpass or 20 kHz lowpass with Q=0).
         if (voice.filterNode && this.audioCtx) {
@@ -1069,6 +1218,7 @@ export class SynthEngine {
             const odW = flags.overdrive ? dspMixTaper(track.mappingModules?.overdrive?.mix ?? 50) : 0;
             this._applyMixTaps(voice, 'overdrive', odW);
         }
+        this._applyOverdriveVoicing(voice, voice.shaperBase || {}, true);
         // 05 FILTER DRY/WET: disabled / bypassed (RAW) => 0% wet (pre-filter dry path), otherwise the track's header mix
         if (this.audioCtx && voice.filterModuleDryGain) {
             const fltW = flags.filter ? dspMixTaper(track?.mappingModules?.filter?.mix) : 0;
@@ -1089,7 +1239,9 @@ export class SynthEngine {
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
         const pm = track.mappingModules?.pan;
-        voice.panOffset = (pm && pm.enabled !== false) ? this._panToNode((Number(pm.offset) || 0) / 2) : 0;
+        // RFC-014 corridor: the static strip position is the centre of [panLeft, panRight] (-100..100 -> -1..1).
+        const panCenter = ((Number(pm?.panLeft ?? -50) + Number(pm?.panRight ?? 50)) / 2);
+        voice.panOffset = (pm && pm.enabled !== false) ? this._panToNode(panCenter / 2) : 0;
         this._applyVoicePan(voice);
         
         // Hard bypass switch: when rackBypassed is true, engage the dry wire and zero the wet path
@@ -1309,8 +1461,25 @@ export class SynthEngine {
         driveWetGain.gain.setValueAtTime(0, ctx.currentTime);
         preDriveGain.connect(driveDryGain);
         driveDryGain.connect(eqLow);
-        preDriveGain.connect(driveNode);
-        driveNode.connect(driveWetGain);
+        // 06 OVERDRIVE live circuit EQ wraps the wet path: preHpf -> midFocusEq -> driveNode -> postLpf (neutral when off).
+        const preHpf = ctx.createBiquadFilter();
+        preHpf.type = 'highpass';
+        preHpf.frequency.value = 20;
+        preHpf.Q.value = 0.707;
+        const midFocusEq = ctx.createBiquadFilter();
+        midFocusEq.type = 'peaking';
+        midFocusEq.frequency.value = 800;
+        midFocusEq.Q.value = 1.0;
+        midFocusEq.gain.value = 0;
+        const postLpf = ctx.createBiquadFilter();
+        postLpf.type = 'lowpass';
+        postLpf.frequency.value = 20000;
+        postLpf.Q.value = 0.707;
+        preDriveGain.connect(preHpf);
+        preHpf.connect(midFocusEq);
+        midFocusEq.connect(driveNode);
+        driveNode.connect(postLpf);
+        postLpf.connect(driveWetGain);
         driveWetGain.connect(eqLow);
         eqLow.connect(eqLowMid);
         eqLowMid.connect(eqMid);
@@ -1380,7 +1549,7 @@ export class SynthEngine {
             trackId,
             inputNode: filterInputNode,
             filterInputNode, filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
-            formantFilterNode, preDriveGain, driveNode, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
+            formantFilterNode, preDriveGain, preHpf, midFocusEq, driveNode, postLpf, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
             sculptBite,
             sculptVca,
             dynComp,
@@ -1828,6 +1997,7 @@ export class SynthEngine {
         const TAU = 0.018;
         const shaper = voice.filterShaper;
         if (!shaper) {
+            this._setLiveTap(voice, 'targetFreqHz', null);
             if (voice._wahEngaged) {
                 this._resetFilterWahNodes(voice, now);
                 voice._wahEngaged = false;
@@ -1842,6 +2012,7 @@ export class SynthEngine {
             if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
             param.setTargetAtTime(target, now, TAU);
         };
+        this._setLiveTap(voice, 'targetFreqHz', wah.targetFreqHz);
         glide(node.frequency, wah.targetFreqHz);
         glide(node.Q, wah.effectiveQ);
         if (voice.formantFilterNode) {
@@ -1860,6 +2031,7 @@ export class SynthEngine {
         const mm = track?.mappingModules || {};
         const sh = (m) => (Boolean(m?.enabled && m?.soundShaper?.enabled) && flags && flags.isBypassed !== true ? m.soundShaper : null);
         voice.overdriveEnabled = Boolean(flags?.overdrive);
+        voice.overdriveMode = resolveOverdriveMode(mm.overdrive?.mode).id;
         voice.panEnabled = Boolean(flags?.pan);
         voice.densityEnabled = Boolean(flags?.density);
         voice.pitchEnabled = Boolean(flags?.pitch);
@@ -1869,13 +2041,17 @@ export class SynthEngine {
         voice.densityShaper = sh(mm.density);
         voice.pitchShaper = sh(mm.pitch);
         voice.pitchGlideMode = mm.pitch?.glideMode === 'step' ? 'step' : 'glide';
+        const panL = Math.max(-100, Math.min(100, Number(mm.pan?.panLeft ?? -50)));
+        const panR = Math.max(-100, Math.min(100, Number(mm.pan?.panRight ?? 50)));
         voice.shaperBase = {
-            drive: Math.max(0, Math.min(1, Number(mm.overdrive?.drive ?? 15) / 100)),
+            driveMin: Math.max(0, Math.min(1, Number(mm.overdrive?.driveMin ?? 15) / 100)),
+            driveMax: Math.max(0, Math.min(1, Number(mm.overdrive?.driveMax ?? 85) / 100)),
             tone: Math.max(200, Math.min(8000, Number(mm.overdrive?.tone ?? 800))),
+            warmth: Math.max(0, Math.min(1, Number(mm.overdrive?.warmth ?? 5) / 100)),
             delayMix: dspMixTaper(mm.delay?.mix ?? 0),
             delayFb: Math.max(0, Math.min(DELAY_FB_CEILING, Number(mm.delay?.feedback ?? 30) / 100)),
-            panOffset: Math.max(-1, Math.min(1, Number(mm.pan?.offset ?? 0) / 100)),
-            panDepth: Math.max(0, Math.min(1, Number(mm.pan?.depth ?? 100) / 100)),
+            panOffset: ((panL + panR) / 2) / 100,
+            panDepth: Math.max(0, (panR - panL) / 2) / 100,
             gateDepth: Math.max(0, Math.min(1, Number(mm.density?.depth ?? 75) / 100)),
             gateLen: Math.max(0.05, Math.min(1, Number(mm.density?.gate ?? 50) / 100)),
             pitchDepth: Math.max(0, Math.min(1, Number(mm.pitch?.depth ?? 50) / 100)),
@@ -1906,12 +2082,16 @@ export class SynthEngine {
         const od = voice.overdriveShaper;
         const odActive = Boolean(od && voice.overdriveEnabled && (voice.overdriveWet ?? 1) > 0.001);
         if (odActive) {
-            const r = computeOverdriveGritPulse(base.drive ?? 0.5, base.tone ?? 800, od, t, bpm);
-            glide(voice.preDriveGain?.gain, 1 + r.targetDrive * 0.5);
-            glide(voice.eqMid?.frequency, r.targetTone);
+            const r = computeOverdriveGritPulse(base.driveMin ?? 0.15, base.tone ?? 800, od, t, bpm, base.driveMax ?? 0.85);
+            this._setLiveTap(voice, 'targetDrive', r.targetDrive);
+            // Audible GRIT PULSE: pre-gain surge plus the live saturation curve nearest to targetDrive (mode-specific shape).
+            // Surge is scaled by the wet ratio so DRY/WET = 0% keeps the dry path unity-gain (clean).
+            glide(voice.preDriveGain?.gain, 1 + (r.preGain - 1) * Math.max(0, Math.min(1, voice.overdriveWet ?? 1)));
+            this._setLiveDriveCurve(voice, voice.overdriveMode, r.targetDrive);
+            glide(voice.midFocusEq?.frequency, Math.max(300, Math.min(2500, r.targetTone)));
         } else if (voice.overdriveShaperEngaged) {
-            glide(voice.preDriveGain?.gain, 1.0);
-            glide(voice.eqMid?.frequency, 1000);
+            this._setLiveTap(voice, 'targetDrive', null);
+            this._restoreOverdriveAnchor(voice, base);
         }
         voice.overdriveShaperEngaged = odActive;
 
@@ -1920,10 +2100,12 @@ export class SynthEngine {
             const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, t, bpm);
             glide(voice.delayWet?.gain, r.targetMix);
             glide(voice.delayDry?.gain, 1 - r.targetMix);
+            this._setLiveTap(voice, 'targetFeedback', r.targetFeedback);
             glide(voice.delayFeedback?.gain, Math.min(DELAY_FB_CEILING, r.targetFeedback));
         } else if (voice.delayShaperEngaged) {
             glide(voice.delayWet?.gain, base.delayMix ?? 0);
             glide(voice.delayDry?.gain, 1 - (base.delayMix ?? 0));
+            this._setLiveTap(voice, 'targetFeedback', null);
             glide(voice.delayFeedback?.gain, base.delayFb ?? 0);
         }
         voice.delayShaperEngaged = Boolean(dl && voice.delayEnabled);
@@ -1931,8 +2113,11 @@ export class SynthEngine {
         const pn = voice.panShaper;
         if (pn && voice.panEnabled) {
             const r = computePanSpatialOrbit(base.panOffset ?? 0, base.panDepth ?? 1, pn, t, bpm);
+            // Live strip follows the same corridor orbit the PCM renders (r.targetOffset is -1..1 inside [panLeft, panRight]).
+            this._setLiveTap(voice, 'targetOffset', r.targetOffset);
             glide(voice.pannerNode?.pan, Math.max(-1, Math.min(1, (voice.mixerPan || 0) + r.targetOffset)));
         } else if (voice.panShaperEngaged) {
+            this._setLiveTap(voice, 'targetOffset', null);
             this._applyVoicePan(voice);
         }
         voice.panShaperEngaged = Boolean(pn && voice.panEnabled);
@@ -1940,8 +2125,10 @@ export class SynthEngine {
         const dn = voice.densityShaper;
         if (dn && voice.densityEnabled) {
             const r = computeDensityRatchetPulse(base.gateDepth ?? 0.75, base.gateLen ?? 0.5, dn, t, bpm);
-            glide(voice.gateNode?.gain, Math.max(0.3, 1 - r.targetDepth * (1 - r.targetGate)) * r.makeupGain);
+            this._setLiveTap(voice, 'targetDepth', r.targetDepth);
+            glide(voice.gateNode?.gain, ratchetClosedGain(r.targetDepth) * r.makeupGain);
         } else if (voice.densityShaperEngaged) {
+            this._setLiveTap(voice, 'targetDepth', null);
             glide(voice.gateNode?.gain, 1.0);
         }
         voice.densityShaperEngaged = Boolean(dn && voice.densityEnabled);
@@ -1949,8 +2136,10 @@ export class SynthEngine {
         const pt = voice.pitchShaper;
         if (pt && voice.pitchEnabled) {
             const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, t, bpm, voice.pitchGlideMode);
+            this._setLiveTap(voice, 'detuneCents', r.detuneCents);
             glide(voice.sourceNode?.detune, r.detuneCents);
         } else if (voice.pitchShaperEngaged) {
+            this._setLiveTap(voice, 'detuneCents', null);
             glide(voice.sourceNode?.detune, 0);
         }
         voice.pitchShaperEngaged = Boolean(pt && voice.pitchEnabled);
@@ -1988,10 +2177,11 @@ export class SynthEngine {
         this._shaperTimer = setInterval(() => {
             if (!this.isPlaying || !this.audioCtx) return;
             const clock = this.getShaperClockSec();
-            for (const voice of this.trackVoices.values()) {
+            for (const [trackId, voice] of this.trackVoices.entries()) {
                 if (voice._route !== 'live') continue;
                 this._applyShaperFilterLive(voice, clock.timeSec);
                 this._applyModuleShaperLive(voice, clock.timeSec);
+                this._recordDspTap(trackId, voice);
             }
         }, 20);
     }
@@ -2000,6 +2190,47 @@ export class SynthEngine {
         if (this._shaperTimer) clearInterval(this._shaperTimer);
         this._shaperTimer = null;
     }
+
+    /** Stores the live applied DSP target for one voice (null when the module is disengaged). */
+    _setLiveTap(voice, key, value) {
+        if (!voice) return;
+        if (!voice.liveTap) voice.liveTap = {};
+        voice.liveTap[key] = value;
+    }
+
+    /** DEV-only: pushes the armed track's live applied DSP value into the ring buffer (no-op when not capturing). */
+    _recordDspTap(trackId, voice) {
+        const tap = this._dspTap;
+        if (!tap || tap.trackId !== trackId) return;
+        const v = voice?.liveTap?.[tap.field];
+        if (!Number.isFinite(v)) return;
+        tap.buf[tap.head] = v;
+        tap.head = (tap.head + 1) % tap.buf.length;
+        tap.count = Math.min(tap.count + 1, tap.buf.length);
+    }
+
+    /**
+     * DEV-only live DSP trajectory tap: samples the applied modulation target of the 20ms modulator for one track
+     * (no melody/envelope content). Returns { samples, trackId, moduleKey, durationMs } in capture order.
+     */
+    async captureLiveDspTrajectory(moduleKey, durationMs = 1200, trackId = null) {
+        if (!import.meta.env.DEV) return null;
+        const field = this.constructor.DSP_TAP_FIELDS[moduleKey];
+        if (!field) return null;
+        const tid = trackId ?? this.trackVoices.keys().next().value ?? null;
+        const capacity = this.constructor.DSP_TAP_CAPACITY;
+        const tap = { trackId: tid, field, buf: new Float64Array(capacity), head: 0, count: 0 };
+        this._dspTap = tap;
+        await new Promise((resolve) => setTimeout(resolve, durationMs));
+        this._dspTap = null;
+        const n = tap.count;
+        const start = (tap.head - n + capacity) % capacity;
+        const samples = Array.from({ length: n }, (_, i) => tap.buf[(start + i) % capacity]);
+        return { samples, trackId: tid, moduleKey, durationMs };
+    }
+
+    static DSP_TAP_FIELDS = { filter: 'targetFreqHz', pitch: 'detuneCents', overdrive: 'targetDrive', pan: 'targetOffset', density: 'targetDepth', delay: 'targetFeedback' };
+    static DSP_TAP_CAPACITY = 256;
 
     _teardownModNodes(voice) {
         const mod = voice && voice.modNodes;
@@ -2310,7 +2541,7 @@ export class SynthEngine {
         this._teardownPitchDry(voice);
         if (voice.pitchWetGain) { try { voice.pitchWetGain.disconnect(); } catch (e) {} voice.pitchWetGain = null; }
         [
-            voice.filterNode, voice.preDriveGain, voice.driveNode, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
+            voice.filterNode, voice.preDriveGain, voice.preHpf, voice.midFocusEq, voice.driveNode, voice.postLpf, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
             voice.sculptBite, voice.sculptVca, voice.dynComp, voice.tiltLow, voice.tiltHigh,
             voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
@@ -2400,7 +2631,7 @@ export class SynthEngine {
         if (moduleName === 'pan') {
             // Only 'offset' (-100..100) moves the strip; depth / mode / spread / orbit are PCM-side
             // trajectory settings (or non-numeric) and must never reach the StereoPannerNode.
-            if (paramKey !== 'offset') return false;
+            if (paramKey !== 'panCenter') return false;
             voice.panOffset = this._panToNode(num / 2);
             this._applyVoicePan(voice);
             return true;
@@ -2452,8 +2683,8 @@ export class SynthEngine {
             return true;
         }
 
-        if (moduleName === 'overdrive' && paramKey === 'drive') {
-            voice.driveNode.curve = this._makeDriveCurve(num / 100);
+        if (moduleName === 'overdrive' && paramKey === 'driveMin') {
+            voice.driveNode.curve = this._makeDriveCurve(num / 100, voice.overdriveMode, Number(voice.shaperBase?.warmth) || 0);
             return true;
         }
 
@@ -2489,7 +2720,8 @@ export class SynthEngine {
                 case 'pultec': q = g >= 0 ? 0.75 : 2.2; break;
                 default: q = Math.max(0.55, 0.55 + Math.abs(g) * 0.12); // api
             }
-            this._setParam(node.gain, 0); // PCM EQ is active: strip stays flat (no double processing)
+            // PCM EQ is active: strip stays flat (no double processing); lowMid carries only the Harmonic Warmth body shelf.
+            this._setParam(node.gain, band === 'lowMid' ? (voice.warmthShelfDb || 0) : 0);
             this._setParam(node.Q, q);
         });
     }
@@ -2706,8 +2938,9 @@ export class SynthEngine {
         // Overdrive: per-track topology + parameters (enabled=false bypasses applyOverdrive)
         const om = mm.overdrive;
         if (om) {
-            cfg.overdriveMode = om.mode || 'silicon';
-            cfg.overdriveDrive = Number(om.drive ?? 0);
+            cfg.overdriveMode = resolveOverdriveMode(om.mode).id;
+            cfg.overdriveDrive = Number(om.driveMin ?? 15);
+            cfg.overdriveDriveMax = Number(om.driveMax ?? 85);
             cfg.overdriveTone = Number(om.tone ?? 800);
             cfg.overdriveWarmth = Number(om.warmth ?? 5) / 100;
             cfg.overdriveMix = Number(om.mix ?? 50);
@@ -2739,8 +2972,12 @@ export class SynthEngine {
         // live on the channel strip (and by the export mixer), so it is excluded here to avoid doubling.
         const sm = mm.pan;
         if (sm) {
-            cfg.panDepth = Number(sm.depth ?? 100);
-            cfg.panMode = ['data', 'transit', 'orbit'].includes(sm.mode) ? sm.mode : 'data';
+            const panL = Math.max(-100, Math.min(100, Number(sm.panLeft ?? -50)));
+            const panR = Math.max(-100, Math.min(100, Number(sm.panRight ?? 50)));
+            cfg.panDepth = Math.max(0, (panR - panL) / 2);
+            cfg.panLeft = panL;
+            cfg.panRight = panR;
+            cfg.panMode = ['data', 'widen', 'orbit'].includes(sm.mode) ? sm.mode : 'data';
             cfg.panOffset = 0;
         }
 
@@ -4138,8 +4375,8 @@ export class SynthEngine {
             // path sweeps per block; a per-block offline sweep needs stateful IIR changes in overdrive-engine.js).
             let odConfig = config;
             if (config.overdriveShaper) {
-                const r = computeOverdriveGritPulse((config.overdriveDrive ?? 50) / 100, config.overdriveTone ?? 800,
-                    config.overdriveShaper, 0, Number(config.tempo) || this.currentBpm || 120);
+                const r = computeOverdriveGritPulse((config.overdriveDrive ?? 15) / 100, config.overdriveTone ?? 800,
+                    config.overdriveShaper, 0, Number(config.tempo) || this.currentBpm || 120, (config.overdriveDriveMax ?? 85) / 100);
                 odConfig = { ...config, overdriveDrive: r.targetDrive * 100, overdriveTone: r.targetTone };
             }
             this._applyRMSAnchor(audioData, null, (buf) => applyOverdrive(buf, audioDataSize, odConfig));
@@ -4328,7 +4565,7 @@ export class SynthEngine {
         const panDryR = panMix < 100 ? new Float32Array(st.audioDataSize) : null;
         const targetPanDepth = isPanMapped ? ((config ? config.panDepth : 100) / 100) : 0;
         const targetPanOffset = isPanMapped ? ((config ? config.panOffset : 0) / 100) : 0;
-        const mode = config ? config.panMode : 'data';
+        const mode = ['data', 'widen', 'orbit'].includes(config ? config.panMode : 'data') ? (config ? config.panMode : 'data') : 'data';
 
         const paramSlewAlpha = 1 - Math.exp(-1 / (44100 * 0.02));
 
@@ -4355,9 +4592,9 @@ export class SynthEngine {
 
             if (isPanMapped) {
                 const t = i / st.audioDataSize;
-                if (mode === 'transit') mod = (t * 2) - 1;
-                else if (mode === 'orbit') mod = Math.sin(2 * Math.PI * t * st.totalBars);
-                else if (mode === 'data') mod = (Math.abs(monoSample) * 2) - 1;
+                if (mode === 'orbit') mod = Math.sin(2 * Math.PI * t * st.totalBars);
+                else if (mode === 'widen') mod = 0; // MID WIDEN is a spectral M/S post-pass (below), not a pan sweep
+                else mod = (Math.abs(monoSample) * 2) - 1; // 'data': astrophysical flux steers placement
             }
 
             const panPos = Math.max(-1.0, Math.min(1.0, st.dspState.panOffset + (mod * st.dspState.panDepth)));
@@ -4368,6 +4605,11 @@ export class SynthEngine {
                 panDryL[i] = monoSample * Math.SQRT1_2;
                 panDryR[i] = monoSample * Math.SQRT1_2;
             }
+        }
+        // RFC-017 MID WIDEN (offline): spectral M/S post-pass on the centred stereo image, width from the corridor.
+        if (isPanMapped && mode === 'widen') {
+            const span = midWidenParams(config ? config.panLeft : -50, config ? config.panRight : 50);
+            applyMidWidenStereo(st.audioDataL, st.audioDataR, st.audioDataSize, PCM_SR, span.widthGain, span.centerBias);
         }
         // 08 PAN DRY/WET: out = dry * d + wet * w per channel (mix 100 skips this entirely).
         if (panDryL) {

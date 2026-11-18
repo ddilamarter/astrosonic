@@ -1,9 +1,9 @@
-import { resolveOverdriveMode, overdriveTransfer, OVERDRIVE_INPUT_TRIM, OVERDRIVE_SAG } from '../constants/overdrivePresets.js';
+import { resolveOverdriveMode, overdriveWaveshape, OVERDRIVE_INPUT_TRIM, OVERDRIVE_SAG, warmthEvenOrder, warmthShelfDb, warmthPeakingCoefs, WARMTH_SHELF_HZ } from '../constants/overdrivePresets.js';
 
 export function applyOverdrive(audioData, audioDataSize, config) {
     if (!config || !config.enableOverdrive) return;
 
-    const driveNorm = (config.overdriveDrive !== undefined ? config.overdriveDrive : 50) / 100;
+    const driveNorm = (config.overdriveDrive !== undefined ? config.overdriveDrive : 15) / 100;
     const midFocusHz = config.overdriveTone !== undefined ? config.overdriveTone : 800; // 300 Hz - 2500 Hz
     const warmthBias = config.overdriveWarmth !== undefined ? config.overdriveWarmth : 0.05;
     // Perceptual DRY/WET taper (w = x^1.35, exact 0 / 1 at the ends); identical to synth-engine dspMixTaper.
@@ -17,7 +17,7 @@ export function applyOverdrive(audioData, audioDataSize, config) {
     const gDry = Math.cos(mixTheta);
     const gWet = Math.sin(mixTheta);
 
-    // Circuit topology (Silicon reproduces the legacy sound exactly)
+    // Circuit topology: Tweed / Octal / Fuzz (legacy silicon/klone ids resolve to Tweed)
     const mode = resolveOverdriveMode(config.overdriveMode);
     const inputTrim = OVERDRIVE_INPUT_TRIM[mode.id] || 1.0;
     const sagDepth = OVERDRIVE_SAG[mode.id] || 0;
@@ -28,22 +28,26 @@ export function applyOverdrive(audioData, audioDataSize, config) {
     // No empirical attenuator: loudness is calibrated by Wet-to-Dry RMS matching after the loop
     const makeupGain = 1.0;
 
+    // Harmonic Warmth: even-order shaping + 240 Hz low-mid body shelf (identity at 0%)
+    const warmthAmt = Math.max(0, Math.min(1, Number(warmthBias) || 0));
+    const warmthShelf = warmthPeakingCoefs(warmthShelfDb(warmthAmt), WARMTH_SHELF_HZ, 44100);
+    let shX1 = 0, shX2 = 0, shY1 = 0, shY2 = 0;
+
     const dryCopy = new Float32Array(audioDataSize);
     const wetBuf = new Float32Array(audioDataSize);
 
-    // Pre-Emphasis High-Pass (sub-mud removal)
-    const preHpfAlpha = 1 - Math.exp(-2 * Math.PI * 250 / 44100);
+    // Pre-Emphasis High-Pass (per-circuit: TWEED 95 Hz bass trim, OCTAL/FUZZ 250 Hz sub-mud removal)
+    const preHpfAlpha = 1 - Math.exp(-2 * Math.PI * mode.preHpfHz / 44100);
     let preHpfState = 0;
 
     // Mid-Focus Swept Bandpass / Peaking Pre-Emphasis Filter
     const midFocusAlpha = 1 - Math.exp(-2 * Math.PI * midFocusHz / 44100);
     let midFocusState = 0;
 
-    // Post-Emphasis Smoothing LPF (scaled dynamically above the mid focus)
-    const legacyPostCutoff = Math.min(8000, Math.max(3000, midFocusHz * 2.8));
-    const postLpfCutoff = Math.min(legacyPostCutoff, mode.cutoffHz);
-    const postLpfAlpha = 1 - Math.exp(-2 * Math.PI * postLpfCutoff / 44100);
+    // Post-Emphasis LPF: per-circuit roll-off (TWEED 9 kHz 1-pole, OCTAL 3.2 kHz steep 2-pole, FUZZ 4.2 kHz 1-pole)
+    const postLpfAlpha = 1 - Math.exp(-2 * Math.PI * mode.cutoffHz / 44100);
     let postLpfState = 0;
+    let postLpf2State = 0;
 
     // Topology pre-boost: band-pass hump (difference of two one-poles) around preBoostHz
     const hasPreBoost = mode.preBoostHz > 0 && mode.preBoostDb !== 0;
@@ -59,7 +63,7 @@ export function applyOverdrive(audioData, audioDataSize, config) {
     let sagEnv = 0;
 
     // DC Offset Correction
-    const dcOffsetCorrection = overdriveTransfer(gainFactor * warmthBias, mode.asymmetry);
+    const dcOffsetCorrection = overdriveWaveshape(gainFactor * warmthBias, mode);
 
     for (let i = 0; i < audioDataSize; i++) {
         const inputSample = audioData[i];
@@ -89,7 +93,8 @@ export function applyOverdrive(audioData, audioDataSize, config) {
 
         // 3. Asymmetric Soft-Clipping Waveshaper
         const biasedSample = (focusedSample * gainFactor * sagGain) + warmthBias;
-        let saturated = (overdriveTransfer(biasedSample, mode.asymmetry) - dcOffsetCorrection) * makeupGain;
+        const shapedY = overdriveWaveshape(biasedSample, mode);
+        let saturated = (shapedY + warmthEvenOrder(shapedY, warmthAmt) - dcOffsetCorrection) * makeupGain;
 
         // 3b. Parallel clean blend (transient clarity)
         if (mode.cleanBlend > 0) {
@@ -98,10 +103,17 @@ export function applyOverdrive(audioData, audioDataSize, config) {
 
         // 4. Post-Emphasis Smoothing
         postLpfState += postLpfAlpha * (saturated - postLpfState);
+        let post = postLpfState;
+        if (mode.postPoles === 2) {
+            postLpf2State += postLpfAlpha * (postLpfState - postLpf2State);
+            post = postLpf2State;
+        }
 
         // 5. Separate dry capture from wet processing (blended after RMS calibration)
         dryCopy[i] = inputSample;
-        wetBuf[i] = postLpfState;
+        const shelfOut = warmthShelf.b0 * post + warmthShelf.b1 * shX1 + warmthShelf.b2 * shX2 - warmthShelf.a1 * shY1 - warmthShelf.a2 * shY2;
+        shX2 = shX1; shX1 = post; shY2 = shY1; shY1 = shelfOut;
+        wetBuf[i] = shelfOut;
     }
 
     // Wet-to-Dry RMS calibration: wet power is matched to dry power before summing

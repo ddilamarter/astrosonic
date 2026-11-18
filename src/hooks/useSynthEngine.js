@@ -11,6 +11,8 @@ import { getVaultProbeBuffer } from '../components/archetypes/StagingBay/staging
 
 // Header-mix modules whose enabled=false must force effective wet to 0 on the live taps (0% === module muted).
 const ENABLE_GATED_MIX_MODULES = ['overdrive', 'filter', 'density', 'delay'];
+// Live Sound Shaper modules whose voice flags must be re-captured on shaper/enable edits (no PCM regen needed).
+const LIVE_SHAPER_MODULES = ['overdrive', 'delay', 'pan'];
 // Trailing debounce for offline buffer regen while a DRY/WET fader is dragged or wheel-scrolled.
 const MIX_REGEN_DEBOUNCE_MS = 120;
 
@@ -73,10 +75,43 @@ export function useSynthEngine() {
       },
       getVaultBuffer: () => getVaultProbeBuffer(),
       captureLiveOutput: (durationMs) => synth.captureLiveOutput(durationMs),
+      captureStereoOutput: (durationMs) => synth.captureStereoOutput(durationMs),
+      captureLiveDsp: (moduleKey, durationMs) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        return synth.captureLiveDspTrajectory(moduleKey, durationMs, t?.id ?? null);
+      },
+      setTrackShaper: (moduleId, patch) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        if (t) s.updateTrackSoundShaper(t.id, moduleId, patch);
+        return Boolean(t);
+      },
       setTrackModuleMix: (moduleId, mix) => {
         const s = useAppStore.getState();
         const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
         if (t) s.updateTrackModule(t.id, moduleId, 'mix', mix);
+        return Boolean(t);
+      },
+      setTrackPanMode: (mode) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        if (t) s.updateTrackModule(t.id, 'pan', 'mode', mode);
+        return Boolean(t);
+      },
+      setTrackPanCorridor: (panLeft, panRight) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        if (t) {
+          s.updateTrackModule(t.id, 'pan', 'panLeft', panLeft);
+          s.updateTrackModule(t.id, 'pan', 'panRight', panRight);
+        }
+        return Boolean(t);
+      },
+      setTrackModuleEnabled: (moduleId, enabled) => {
+        const s = useAppStore.getState();
+        const t = (s.tracks || []).find((x) => x.id === s.selectedTrackId) || (s.tracks || [])[0];
+        if (t) s.updateTrackModule(t.id, moduleId, 'enabled', Boolean(enabled));
         return Boolean(t);
       },
       getStoreEnabled: (moduleId) => {
@@ -151,8 +186,8 @@ export function useSynthEngine() {
     // 3. Restore pan offsets (zeroed in RAW, restored from module state in FX)
     tracks.forEach((t) => {
       const pm = t.mappingModules?.pan;
-      const restored = pm && pm.enabled !== false ? Number(pm.offset) || 0 : 0;
-      synth.updateLiveParam(t.id, 'pan', 'offset', rackBypassed ? 0 : restored);
+      const restored = pm && pm.enabled !== false ? (Number(pm.panLeft ?? -50) + Number(pm.panRight ?? 50)) / 2 : 0;
+      synth.updateLiveParam(t.id, 'pan', 'panCenter', rackBypassed ? 0 : restored);
     });
   }, [synth, rackBypassed, getConfigSnapshot]);
 
@@ -219,7 +254,7 @@ export function useSynthEngine() {
       pan: { offset: 0 }
     };
     const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb', 'delay', 'eq'];
-    const PAN_REGEN_KEYS = ['enabled', 'mode', 'depth', 'mix'];
+    const PAN_REGEN_KEYS = ['enabled', 'mode', 'panLeft', 'panRight', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
     let frame = null;
@@ -320,6 +355,11 @@ export function useSynthEngine() {
           if (!next || next === prev) return;
           const changedKeys = Object.keys(next).filter((k) => !prev || prev[k] !== next[k]);
           if (changedKeys.length === 0) return;
+
+          // Live Sound Shaper (06 OVERDRIVE / 08 PAN): re-capture voice flags now so toggles apply mid-playback.
+          if (LIVE_SHAPER_MODULES.includes(moduleName) && (changedKeys.includes('soundShaper') || changedKeys.includes('enabled'))) {
+            synth.syncLiveShaperState(track, getConfigSnapshot());
+          }
 
           // Module 05 drawer faders also drive the live strip filter (the CV detune is anchored to it)
           if (moduleName === 'filter') {
@@ -483,7 +523,7 @@ export function useSynthEngine() {
       const right = st?.audioDataR || st?.audioData || null;
       if (!left) return null;
       const pm = t.mappingModules?.pan;
-      const offset = (pm && pm.enabled !== false) ? (Number(pm.offset) || 0) / 2 : 0;
+      const offset = (pm && pm.enabled !== false) ? ((Number(pm.panLeft ?? -50) + Number(pm.panRight ?? 50)) / 2) / 2 : 0;
       const pan = synth._panToNode(t.pan ?? t.mixer?.pan ?? 0) + synth._panToNode(offset);
       return { left, right, gain: synth._trackVolume(t), pan };
     }).filter(Boolean);

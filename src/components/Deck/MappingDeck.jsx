@@ -160,11 +160,11 @@ export function MappingDeck() {
   // Per-track module bindings. createTrack() only seeds a few keys per module, so stored values are
   // merged over safe fallbacks to keep every control fully controlled (no undefined -> NaN).
   const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(activeTrack?.mappingModules?.pitch || {}) };
-  const filterState = { enabled: true, cutoff: 2500, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
-  const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, drive: 15, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
+  const filterState = { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
+  const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, driveMin: 15, driveMax: 85, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
   const driveMode = resolveOverdriveMode(driveState.mode);
   const driveBadge = OVERDRIVE_DISPLAY[driveMode.id]?.badge || driveMode.badge;
-  const panState = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
+  const panState = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
   const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(activeTrack?.mappingModules?.density || {}) };
   const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 0, ...(activeTrack?.mappingModules?.delay || {}) };
   const sculptActive = Boolean(sculpt.slewEnabled || sculpt.invert);
@@ -358,6 +358,7 @@ export function MappingDeck() {
             badge={String(filterState.mode).toUpperCase()}
             readouts={[
               ['CUTOFF', `${filterState.cutoff}Hz`, 'cutoff'],
+              ['HIGH', `${filterState.cutoffHigh ?? 3400}Hz`, 'cutoffHigh'],
               ['RES', Number(filterState.resonance).toFixed(1), 'resonance']
             ]}
             activeColor={activeColor}
@@ -374,7 +375,8 @@ export function MappingDeck() {
             onToggle={() => updateTrackModule(activeTrack?.id, 'overdrive', 'enabled', !driveState.enabled)}
             badge={driveBadge}
             readouts={[
-              ['DRIVE', `${driveState.drive}%`, 'drive'],
+              ['DRIVE MIN', `${driveState.driveMin}%`, 'driveMin'],
+              ['DRIVE MAX', `${driveState.driveMax}%`, 'driveMax'],
               ['TONE', `${driveState.tone}Hz`, 'tone'],
               ['WARM', `${driveState.warmth}%`, 'warmth']
             ]}
@@ -408,8 +410,8 @@ export function MappingDeck() {
             onToggle={() => updateTrackModule(activeTrack?.id, 'pan', 'enabled', !panState.enabled)}
             badge={String(panState.mode || 'DATA').toUpperCase()}
             readouts={[
-              ['WIDTH', `${panState.depth}%`, 'depth'],
-              ['OFFSET', `${panState.offset}%`, 'offset']
+              ['PAN L', `${panState.panLeft}%`, 'panLeft'],
+              ['PAN R', `${panState.panRight}%`, 'panRight']
             ]}
             activeColor={activeColor}
           />

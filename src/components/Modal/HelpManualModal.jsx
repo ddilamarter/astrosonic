@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
+import { MODULE_BOM } from '../../constants/blueprintManifest.js';
+
+// EOSS Control Manifest: read-only matrix over MODULE_BOM for 05 FILTER, 06 OVERDRIVE and 08 PAN.
+const MANIFEST_MODULES = Object.freeze([
+  { id: 'filter', name: '05 FILTER' },
+  { id: 'overdrive', name: '06 OVERDRIVE' },
+  { id: 'pan', name: '08 PAN' },
+]);
+const MANIFEST_HEAD = ['Module', 'Control (UI Label)', 'data-slot', 'Bay', 'Default', 'Min', 'Max'];
+const MANIFEST_CELL = { padding: '4px 8px', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'top' };
+const MANIFEST_HEADCELL = { ...MANIFEST_CELL, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' };
+const fmtBound = (v, unit) => (v === undefined || v === null ? '—' : `${v}${unit === '%' || unit === 'Hz' || unit === 's' ? unit : ''}`);
 
 const TABS = [
   { id: 'quickstart', label: 'Quickstart & Recipes' },
@@ -65,6 +77,31 @@ function CockpitTab() {
 function ControlsTab() {
   return (
     <div data-slot="help-tab-controls">
+      <p style={SECTION_TITLE}>EOSS CONTROL MANIFEST</p>
+      <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+        <table data-slot="eoss-control-manifest" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              {MANIFEST_HEAD.map((h) => (
+                <th key={h} scope="col" style={MANIFEST_HEADCELL}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MANIFEST_MODULES.flatMap((m) => (MODULE_BOM[m.id] || []).map((c) => (
+              <tr key={`${m.id}-${c.key}`} data-slot="eoss-manifest-row" data-param-key={c.key}>
+                <td style={MANIFEST_CELL}>{m.name}</td>
+                <td style={MANIFEST_CELL}>{c.label}</td>
+                <td style={{ ...MANIFEST_CELL, fontFamily: 'monospace' }}>{c.dataSlot || '—'}</td>
+                <td style={MANIFEST_CELL}>{c.bay || 'Anchor'}</td>
+                <td style={MANIFEST_CELL}>{fmtBound(c.default, c.unit)}</td>
+                <td style={MANIFEST_CELL}>{fmtBound(c.min, c.unit)}</td>
+                <td style={MANIFEST_CELL}>{fmtBound(c.max, c.unit)}</td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      </div>
       <ul style={LIST}>
         <li><strong>Solid handle</strong> is the static anchor; the <strong>glowing ghost needle</strong> shows live Sound Shaper modulation.</li>
         <li><strong>Mouse Wheel</strong> plus <strong>Shift</strong> performs fine-trim on any fader.</li>

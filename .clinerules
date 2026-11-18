@@ -26,6 +26,8 @@
 - **C0 Conductor Immutability:** Toggling `rackBypassed` (RAW) or Amalgamation presets NEVER alters `bpm`, `totalBars`, or `scale`. The C0 Conductor (global timeline) is architectural bedrock that never bypasses.
 - **Acoustic Parity Obligation:** When implementing new DSP or testing RAW mode, render the same dataset in RAW (Track 1) and Ingest Lab Raw Audition and verify RMS equality (< 0.05 dB) and frequency match (< 1 ms period difference).
 
+- **Dev & E2E Port Standard:** Always use port 3000 (never 5173) for Vite and Playwright.
+
 ## 5. DATASET ACCESS RULES
 - **Query dataset schemas via `src/data/telemetryLoader.js` rather than attempting to read `telemetryRegistry.json` directly to avoid token bloat from large numeric payloads.**
 
@@ -39,4 +41,12 @@
 - **Self-Regulating Micro-Loop:** During active debugging or edits, run ONLY targeted tests with compressed output: `npx vitest related <file> --run --reporter=dot` or `npx playwright test e2e/<spec>.spec.js --retries=0 --reporter=line`. Never run full suites mid-loop.
 - **No Assertion Cheating or Sleeps:** Never delete, skip, or weaken existing assertions to force a green exit. Never use `page.waitForTimeout`; use web-first Playwright assertions (`toBeVisible`, `toHaveText`) or deterministic probe polls.
 - **Final Verification Gate:** Once the targeted check passes, run `npm run test:eoss -- --reporter=dot` and `npm run test:e2e -- --reporter=line` once before reporting completion. Fix every failure.
-- **Test Harness Scope:** Keep every new test file under 150 lines. EOSS unit tests belong in `src/test/eoss/` (reusing `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`). Playwright E2E specs live in `e2e/` (auto-starts port 5173; never start servers manually).
+- **Audit Gate (DSP / Deck / Primitive):** Any change to `src/dsp/**`, `src/components/Deck/**`, or `src/components/Primitives/**` MUST pass `npm run test:audit` at `24/24 PASS` before requesting user UAT. If the output prints `GATE STATUS: BLOCKED`, DO NOT RUN MANUAL UAT.
+- **Test Harness Scope:** Keep every new test file under 150 lines. EOSS unit tests belong in `src/test/eoss/` (reusing `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`). Playwright E2E specs live in `e2e/` (auto-starts port 3000; never start servers manually).
+
+## RATIFIED MODULES (DO NOT MODIFY WITHOUT EXPLICIT PM UNLOCK)
+- `src/constants/overdrivePresets.js`
+- `src/dsp/overdrive-engine.js`
+- `src/dsp/midWiden.js`
+- `src/components/Deck/drawers/OverdriveDrawerView.jsx`
+- `src/components/Deck/drawers/PanDrawerView.jsx`

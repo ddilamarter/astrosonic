@@ -1,6 +1,7 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
 import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
+import { L2CorridorSlider, corridorTargetNorms } from '../../Primitives/L2CorridorSlider.jsx';
 
 export function PanDrawerView() {
   return <VolcaShaperSplit moduleName="pan"><PanControls /></VolcaShaperSplit>;
@@ -8,20 +9,41 @@ export function PanDrawerView() {
 
 function PanControls() {
   const { mm, set } = useModuleDrawerState();
-  const p = { enabled: true, spread: 50, orbit: false, depth: 100, offset: 0, mode: 'data', ...(mm.pan || {}) };
+  const p = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', ...(mm.pan || {}) };
+  if (!['data', 'widen', 'orbit'].includes(p.mode)) p.mode = 'data';
   const s = (k, v) => set('pan', k, v);
   return (
     <>
       <div className="mode-dropdown-bar">
         <span className="mode-dropdown-label">Mode</span>
         <select value={p.mode} onChange={(e) => s('mode', e.target.value)}>
-          <option value="transit">Transit Sweep (Left ➔ Right)</option>
-          <option value="orbit">Cosmic Orbit (L ↔ R Pendulum)</option>
-          <option value="data">Dynamic Flux (Modulated by Data)</option>
+          <option value="data">DATA (Telemetry Flux Position)</option>
+          <option value="widen">MID WIDEN (Mono-Safe Spectral Widener)</option>
+          <option value="orbit">ORBIT (Spatial Pendulum)</option>
         </select>
       </div>
-      <DrawerFader paramKey="depth" label="Modulation Depth" value={p.depth} min={0} max={100} defaultValue={100} unit="%" onChange={(v) => s('depth', v)} />
-      <DrawerFader paramKey="offset" label="Center Offset" value={p.offset} displayValue={`${p.offset}% (${p.offset === 0 ? 'Center' : p.offset < 0 ? 'Left' : 'Right'})`} min={-100} max={100} defaultValue={0} onChange={(v) => s('offset', v)} />
+      <L2CorridorSlider
+        scale="linear"
+        low={p.panLeft}
+        high={p.panRight}
+        lowDefault={-50}
+        highDefault={50}
+        rangeMin={-100}
+        rangeMax={100}
+        lowLabel="L"
+        highLabel="R"
+        title="PAN CORRIDOR"
+        ariaLow="Pan corridor LEFT"
+        ariaHigh="Pan corridor RIGHT"
+        lowParamKey="panLeft"
+        highParamKey="panRight"
+        onLowChange={(v) => s('panLeft', Math.min(v, p.panRight))}
+        onHighChange={(v) => s('panRight', Math.max(v, p.panLeft))}
+        {...corridorTargetNorms({ scale: 'linear', low: p.panLeft, high: p.panRight, rangeMin: -100, rangeMax: 100, shaper: p.soundShaper, symmetric: true })}
+        anchorNorm={((p.panLeft + p.panRight) / 2 + 100) / 200}
+        dataSlotPrefix="c2-pan-corridor"
+        slots={{ track: 'c2-pan-track', high: 'c2-pan-high', highSlot: 'c2-drawer-fader', pip: 'c2-pan-pip', pipSnap: 'c2-pan-pip-snap' }}
+      />
     </>
   );
 }

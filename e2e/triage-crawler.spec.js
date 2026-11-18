@@ -1,3 +1,4 @@
+﻿// Sound Shaper Sweep Auditor (6-module "Watch + Listen"): see SHAPER_TRIAGE block at the end of this file.
 // Triage crawler ("LISTEN + LOOK"): 6-cell smoke matrix (<15s).
 // Cells: 2 presets x 09 RHYTHM mix [0, 50, 100] (set via store, not keyboard) + 04 REVERB muted @100%.
 // Per cell: captureLiveAudio (RMS/crest), inspectLayout (overflow/LED), getReverbDiagnostics (live wet gain).
@@ -6,6 +7,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fmt } from './helpers/triageReporter.js';
 
 const CFG = {
   presets: 2,
@@ -21,7 +23,7 @@ const power = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [da
 const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [role="button"][aria-expanded]`;
 const REVERB_LAB = '[data-lab-type="REVERB"]';
 const MIX_FADER = `${REVERB_LAB} [data-slot="c2-drawer-fader"][data-param-key="mix"]`;
-const fmt = (n, d = 4) => (Number.isFinite(n) ? n.toFixed(d) : 'n/a');
+
 // Non-zero live reverb wet / send gains (must be 0 while 04 REVERB is muted).
 const liveWetCount = (d) => [
   ...d.tracks.map((t) => t.voiceReverbGain),
@@ -29,23 +31,24 @@ const liveWetCount = (d) => [
   ...d.labAuditions.map((a) => a.wetGain)
 ].filter((g) => g !== null && g !== 0).length;
 const probe = (page, fn, arg) => page.evaluate(([name, a]) => window.__EOSS_PROBE__[name](a), [fn, arg]);
+// Close every open floating lab so the rack C2 jewel is not covered by a lab overlay.
+const closeLabs = async (page) => {
+  const close = page.locator('[data-lab-type] [aria-label="Close lab"]');
+  await expect.poll(async () => {
+    if (await close.count()) await close.first().click();
+    return close.count();
+  }, { timeout: 10000 }).toBe(0);
+};
+
+
 
 test.describe('TRIAGE crawler (LISTEN + LOOK)', () => {
   test('smoke matrix: presets x 09 RHYTHM mix x 04 REVERB mute', async ({ page }) => {
     test.setTimeout(60000);
     const rows = [];
 
-    // Close every open floating lab so the rack C2 jewel is not covered by a lab overlay.
-    const closeLabs = async () => {
-      const close = page.locator('[data-lab-type] [aria-label="Close lab"]');
-      await expect.poll(async () => {
-        if (await close.count()) await close.first().click();
-        return close.count();
-      }, { timeout: 10000 }).toBe(0);
-    };
-
     const muteReverb = async () => {
-      await closeLabs();
+      await closeLabs(page);
       const jewel = page.locator(power('reverb')).first();
       if ((await jewel.getAttribute('aria-checked')) === 'true') await jewel.click();
       await expect(jewel).toHaveAttribute('aria-checked', 'false');
@@ -102,7 +105,7 @@ test.describe('TRIAGE crawler (LISTEN + LOOK)', () => {
         await page.locator(PRESET_SELECT).selectOption(key);
         await expect(page.locator(PRESET_SELECT)).toHaveValue(key);
       }
-      await closeLabs();
+      await closeLabs(page);
       for (const level of CFG.densityLevels) {
         await runCell(`${tag} | 09 RHYTHM @${level}%`, async () => probe(page, 'setTrackModuleMix', ['density', level]));
       }

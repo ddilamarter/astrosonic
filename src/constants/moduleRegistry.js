@@ -20,8 +20,11 @@ export const EQ_TOPOLOGY_LABELS = Object.freeze({
   pultec: { badge: 'PULS', name: 'PULS (Asymmetric Q)' }
 });
 
+// 06 OVERDRIVE circuit display labels (Tweed / Octal / Fuzz). Legacy silicon/klone ids alias to tube.
 export const OVERDRIVE_DISPLAY = Object.freeze({
-  klone: { badge: 'KLONE', name: 'KLONE (Transparent Mid-Focused)' }
+  tube: { badge: 'TWED', name: 'Tweed' },
+  octal: { badge: 'OCTL', name: 'Octal' },
+  germanium: { badge: 'FUZZ', name: 'Fuzz' }
 });
 
 // Static Signal Flow Ribbon (10 nodes, display only):

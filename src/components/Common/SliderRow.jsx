@@ -33,6 +33,7 @@ export function SliderRow({
   onChange,
   unit = '',
   dataSlot,
+  headerAction,
   detents
 }) {
   const handleDoubleClick = () => {
@@ -62,7 +63,14 @@ export function SliderRow({
   return (
     <div ref={rowRef} className="slider-row" data-slot={dataSlot}>
       <div className="slider-meta">
-        <span className="min-w-[64px] whitespace-nowrap font-semibold" style={{ fontSize: '0.6875rem' }}>{label}</span>
+        {headerAction ? (
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="min-w-[64px] whitespace-nowrap font-semibold" style={{ fontSize: '0.6875rem' }}>{label}</span>
+            {headerAction}
+          </div>
+        ) : (
+          <span className="min-w-[64px] whitespace-nowrap font-semibold" style={{ fontSize: '0.6875rem' }}>{label}</span>
+        )}
         <span className="val-badge min-w-[48px] whitespace-nowrap text-right font-mono font-bold" style={{ fontSize: '0.6875rem' }}>
           {displayValue !== undefined ? displayValue : `${value}${unit}`}
         </span>

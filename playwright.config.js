@@ -1,11 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 5173;
-const HOST = '127.0.0.1';
+const PORT = 3000;
+const HOST = 'localhost';
 
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
+  // @audit sweeps run only when explicitly requested via -g / --grep.
+  grepInvert: process.argv.some((a) => a === '-g' || a.startsWith('--grep')) ? undefined : /@audit/,
   workers: process.env.CI ? 1 : 2,
   retries: 0,
   timeout: 60_000,
@@ -28,7 +30,7 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: `npm run dev -- --host ${HOST} --port ${PORT}`,
+    command: 'npm run dev -- --port 3000',
     url: `http://${HOST}:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000

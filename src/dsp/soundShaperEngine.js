@@ -52,9 +52,9 @@ export function getFreeWaveBarLabel(rate) {
   return FREE_BAR_LABELS[freeWaveIndex(rate)];
 }
 
-/** Step envelope duration scaled to the step length: rate 0 -> 0.35 x step, rate 1 -> 1.8 x step. */
+/** Step envelope duration (non-free presets) scaled to the step length: rate 0 -> 0.25 x step (punchy transient), rate 1 -> 1.55 x step (full sustain). */
 export function stepEnvelopeSeconds(rate, stepSec) {
-  return stepSec * (0.35 + clamp(Number(rate) || 0, 0, 1) * 1.45);
+  return stepSec * (0.25 + clamp(Number(rate) || 0, 0, 1) * 1.30);
 }
 
 /** Log-frequency position (0..1) of a Hz value across the 65 Hz - 5 kHz vocal band. */
@@ -81,6 +81,7 @@ function contourValue(contour, dt, envSec) {
  */
 const PAN_ORBIT_LIMIT = 0.95;
 const RATCHET_GATE_FLOOR = 0.30;
+const RATCHET_CLOSED_FLOOR = 0.05; // 09 RHYTHM off-step floor at |depth| = 1.0 (-26 dB): sharp chop between lit steps
 const RATCHET_GATE_SLIDER_MIN = 0.10; // 09 RHYTHM Gate Length slider 10%-95% (linear); ghost normalization only
 const RATCHET_GATE_SLIDER_SPAN = 0.85;
 const RATCHET_MAKEUP_MAX = 1.45;
@@ -150,10 +151,13 @@ export function computeFilterVocalWah(cutoffLowHz, cutoffHighHz, baseQ, shaper, 
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
   const span = highHz / lowHz;
   const pipSnap = Boolean(options.pipSnap ?? shaper.pipSnap);
+  const depth = clamp(Number(shaper.depth) || 0, -1, 1);
+  const absMod = clamp(Math.abs(evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm).mod), 0, 1);
   let s;
   if (shaper.preset === 'free') s = 0.5 + 0.5 * mod;
-  else if (Number(shaper.depth) >= 0) s = Math.max(0, mod);
-  else s = 1 - Math.max(0, -mod);
+  // depth >= 0: s rises from the low corridor edge. depth < 0: s rests at the high edge and falls toward low.
+  else if (depth >= 0) s = absMod * depth;
+  else s = 1 - absMod * Math.abs(depth);
   if (pipSnap) {
     const N = filterPipCount(shaper);
     s = clamp(s - (0.68 / (2 * Math.PI * N)) * Math.sin(2 * Math.PI * s * N), 0, 1);
@@ -186,15 +190,33 @@ const PITCH_EXCURSION_CENTS = 2400;
 const PITCH_GLIDE_MAX_MS = 500;
 const PITCH_GLIDE_SLIDER_MAX_MS = 200; // 02 PITCH Glide slider range (linear 0-200 ms); ghost normalization only
 
-/** 06 OVERDRIVE GRIT PULSE: drive and mid-focus tone swept by the shared modulator. */
-export function computeOverdriveGritPulse(baseDrive, baseTone, shaper, timeSec, bpm) {
-  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
-  const targetDrive = clamp(Number(baseDrive) + mod * 0.55, 0, 1);
-  const rawTone = Number(baseTone) * Math.pow(2, mod * 2.0);
+// 06 OVERDRIVE contrast: exponent < 1 keeps small TALK DEPTH near the calm driveMin floor and surges harder toward +/-100%.
+const OD_SURGE_EXPONENT = 0.6;
+
+/**
+ * 06 OVERDRIVE GRIT PULSE (RFC-014 corridor): drive pulses from driveMin up to driveMax. Mid Focus tone is a static EQ control (targetTone = baseTone, clamped); only DRIVE CORRIDOR is swept.
+ * Inputs are normalized 0..1. Shaper muted => static driveMin. Active => mod in [0,1] maps onto [driveMin, driveMax].
+ */
+export function computeOverdriveGritPulse(driveMin, baseTone, shaper, timeSec, bpm, driveMax = 0.85) {
+  const lo = clamp(Number(driveMin) || 0, 0, 1);
+  const hi = clamp(Math.max(lo, Number(driveMax) || 0), 0, 1);
+  const depth = clamp(Number(shaper?.depth) || 0, -1, 1);
+  const engaged = Boolean(shaper?.enabled) && depth !== 0;
+  // Unsigned unit envelope (0..1) of the step contour; TALK DEPTH magnitude is applied exactly once via |depth|.
+  const absMod = engaged ? clamp(Math.abs(evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm).mod), 0, 1) : 0;
+  const pulse = absMod * Math.abs(depth);
+  // Contrast-shaped surge: calm at 0%, bold at +/-100% (bounded to [0,1] by construction).
+  const surge = Math.pow(pulse, OD_SURGE_EXPONENT);
+  // depth >= 0: sweeps up from driveMin. depth < 0: rests on driveMax and sweeps down toward driveMin.
+  const targetDrive = engaged && depth < 0 ? hi - (hi - lo) * surge : lo + (hi - lo) * surge;
+  // Pre-gain surge: capped at +6 dB (x2.0 linear) at full GRIT PULSE, so the sweep is audible before the shaper curve.
+  const preGain = 1 + surge * 1.0;
+  const rawTone = Number(baseTone);
   const targetTone = clamp(rawTone, OD_TONE_MIN_HZ, OD_TONE_MAX_HZ);
   return {
     targetDrive,
     targetTone,
+    preGain,
     needle1Norm: targetDrive,
     needle2Norm: clamp((rawTone - OD_TONE_SLIDER_MIN_HZ) / (OD_TONE_SLIDER_MAX_HZ - OD_TONE_SLIDER_MIN_HZ), 0, 1),
   };
@@ -213,26 +235,53 @@ export function computeDelayDubThrow(baseMix, baseFeedback, shaper, timeSec, bpm
   };
 }
 
-/** 08 PAN SPATIAL ORBIT: centre offset and stereo depth swept (offset -1..+1). */
+/**
+ * 08 PAN SPATIAL ORBIT (RFC-014 corridor): the orbit travels between panLeft and panRight.
+ * Inputs: baseOffset = centre (L+R)/2 in -1..+1, baseDepth = half-width (R-L)/2 in 0..1.
+ * Shaper muted => static centre, depth untouched. Active => the centre orbits within the corridor so the
+ * excursion never exceeds [panLeft, panRight].
+ */
 export function computePanSpatialOrbit(baseOffset, baseDepth, shaper, timeSec, bpm) {
   const isFree = Boolean(shaper?.enabled) && shaper?.preset === 'free' && Number(shaper.depth) !== 0;
+  const engaged = Boolean(shaper?.enabled) && Number(shaper?.depth) !== 0;
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm, { pingPong: !isFree });
-  let targetOffset;
-  if (isFree) {
-    const cycleSec = freeWaveCycleSec(shaper.rate, bpm);
-    const sweep = Math.sin((2 * Math.PI * Math.max(0, Number(timeSec) || 0)) / cycleSec);
-    const sign = Number(shaper.depth) < 0 ? -1 : 1;
-    targetOffset = clamp(sweep * sign * PAN_ORBIT_LIMIT, -PAN_ORBIT_LIMIT, PAN_ORBIT_LIMIT);
-  } else {
-    targetOffset = clamp(Number(baseOffset) + mod * PAN_ORBIT_LIMIT, -PAN_ORBIT_LIMIT, PAN_ORBIT_LIMIT);
+  const center = clamp(Number(baseOffset) || 0, -1, 1);
+  const halfWidth = clamp(Number(baseDepth) || 0, 0, 1);
+  const panLeft = clamp(center - halfWidth, -1, 1);
+  const panRight = clamp(center + halfWidth, -1, 1);
+  // TALK DEPTH (shaper.depth, -1..+1) scales the live excursion amplitude around the corridor midpoint:
+  // depth 0 => no sweep (swing 0), depth +1 => full panLeft <-> panRight sweep.
+  const amp = engaged ? clamp(Math.abs(Number(shaper?.depth) || 0), 0, 1) : 0;
+  const polarity = Number(shaper?.depth) < 0 ? -1 : 1;
+  let unit = 0.5;
+  if (engaged) {
+    if (isFree) {
+      const cycleSec = freeWaveCycleSec(shaper.rate, bpm);
+      const sweep = Math.sin((2 * Math.PI * Math.max(0, Number(timeSec) || 0)) / cycleSec);
+      unit = (sweep + 1) * 0.5; // 0 = panLeft, 1 = panRight
+    } else {
+      // Unit-depth envelope (-1..+1); TALK DEPTH is applied exactly once via `amp`, so scaling stays linear.
+      const unitMod = evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod;
+      unit = clamp(0.5 + unitMod * 0.5, 0, 1);
+    }
   }
-  const targetDepth = clamp(Number(baseDepth) + Math.abs(mod) * 0.5, 0, 1);
+  const excursion = (unit - 0.5) * 2 * amp * polarity; // -1..+1 of the corridor half-width
+  const targetOffset = clamp(center + excursion * halfWidth, -PAN_ORBIT_LIMIT, PAN_ORBIT_LIMIT);
+  const targetDepth = halfWidth;
   return {
     targetOffset,
     targetDepth,
     needle1Norm: targetDepth,
     needle2Norm: (targetOffset + 1) * 0.5,
+    // Single ORBIT CORRIDOR ghost needle: targetOffset (-1..+1) mapped to the -100..+100 pan scale, normalized 0..1.
+    needleNorm: clamp(((targetOffset * 100) + 100) / 200, 0, 1),
   };
+}
+
+/** 09 RHYTHM closed-gate level: off-steps drop to max(0.05, 1 - 0.95 * |depth|); depth 0 keeps unity (no gating). */
+export function ratchetClosedGain(targetDepth) {
+  const absDepth = clamp(Math.abs(Number(targetDepth) || 0), 0, 1);
+  return Math.max(RATCHET_CLOSED_FLOOR, 1 - absDepth * 0.95);
 }
 
 /** 09 RHYTHM RATCHET PULSE: ratchet depth and gate duty cycle swept. */
@@ -245,8 +294,9 @@ export function computeDensityRatchetPulse(baseDepth, baseGate, shaper, timeSec,
     targetDepth,
     targetGate,
     makeupGain,
-    needle1Norm: targetDepth,
-    needle2Norm: clamp((Number(baseGate) + mod * 0.5 - RATCHET_GATE_SLIDER_MIN) / RATCHET_GATE_SLIDER_SPAN, 0, 1),
+    // Visual-only ghost excursion: |mod| = 1 sweeps the needles across the track (depth +/-0.45, gate +/-0.40); audio curves above are unchanged.
+    needle1Norm: clamp(Number(baseDepth) + mod * 0.45, 0, 1),
+    needle2Norm: clamp((Number(baseGate) - RATCHET_GATE_SLIDER_MIN) / RATCHET_GATE_SLIDER_SPAN + mod * 0.40, 0, 1),
   };
 }
 

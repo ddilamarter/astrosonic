@@ -83,7 +83,7 @@ const DEFAULT_LAB_RECTS = {
   ...Object.fromEntries(
     ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
-      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 362 } : { w: 460, h: 352 }) },
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : { w: 460, h: 352 }) },
     ])
   ),
 };
@@ -209,7 +209,8 @@ export const INITIAL_BOOT_STATE = Object.freeze({
   scale: 'dDorian',
   masterVolume: 80,
   visualizerSource: 'track', // 'track' | 'master'
-  overdrive: Object.freeze({ enabled: false, mode: 'silicon', drive: 15, tone: 800, warmth: 5, mix: 50 }),
+  overdrive: Object.freeze({ enabled: false, mode: 'tube', driveMin: 15, driveMax: 85, tone: 800, warmth: 5, mix: 50, soundShaper: Object.freeze({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]), contour: 'pluck', rate: 0.45, depth: 0.65 }) }),
+  pan: Object.freeze({ enabled: true, panLeft: -50, panRight: 50, mix: 100, soundShaper: Object.freeze({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]), contour: 'pluck', rate: 0.35, depth: 0.65 }) }),
   eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
 });
 
@@ -233,6 +234,22 @@ export const normalizeModuleMix = (v, fallback = 100) => (v == null || !Number.i
 const withModuleMix = (moduleName, mod) => (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && mod
   ? { ...mod, mix: normalizeModuleMix(mod.mix, VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100) }
   : mod);
+// RFC-014 corridor migration: legacy overdrive `drive` -> driveMin (driveMax 85); legacy pan `spread`/`offset`/`depth` -> panLeft/panRight.
+// Modules already on corridor keys pass through untouched (idempotent).
+const migrateCorridorModule = (moduleName, mod) => {
+  if (!mod || typeof mod !== 'object') return mod;
+  if (moduleName === 'overdrive' && mod.drive !== undefined) {
+    const { drive, ...rest } = mod;
+    return { ...rest, driveMin: Number(drive), driveMax: Number(rest.driveMax ?? 85) };
+  }
+  if (moduleName === 'pan' && (mod.spread !== undefined || mod.offset !== undefined || mod.depth !== undefined)) {
+    const { spread, offset, depth, ...rest } = mod;
+    const half = Math.max(0, Math.min(200, Number(spread ?? depth ?? 100))) / 2;
+    const center = Math.max(-100, Math.min(100, Number(offset ?? 0)));
+    return { ...rest, panLeft: Math.max(-100, center - half), panRight: Math.min(100, center + half) };
+  }
+  return mod;
+};
 
 const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = resolveDatasetId(rawDataType)) => ({
   id,
@@ -248,9 +265,9 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, mix: 100, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
     filter: { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, pipSnap: false, mix: 100, soundShaper: createSoundShaper() },
-    overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, drive: INITIAL_BOOT_STATE.overdrive.drive, soundShaper: createSoundShaper() },
+    overdrive: { enabled: false, mode: INITIAL_BOOT_STATE.overdrive.mode, driveMin: INITIAL_BOOT_STATE.overdrive.driveMin, driveMax: INITIAL_BOOT_STATE.overdrive.driveMax, soundShaper: { ...createSoundShaper(), rate: 0.45, depth: 0.65 } },
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
-    pan: { enabled: true, spread: 50, mix: 100, soundShaper: createSoundShaper() },
+    pan: { enabled: true, panLeft: INITIAL_BOOT_STATE.pan.panLeft, panRight: INITIAL_BOOT_STATE.pan.panRight, mix: 100, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
     density: { enabled: true, rate: 4, mix: 100, soundShaper: createSoundShaper() },
     reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
@@ -485,8 +502,8 @@ export const useAppStore = create(persist((set, get) => ({
   pan: {
     enabled: true,
     mode: 'data',
-    depth: 100,
-    offset: 0,
+    panLeft: -50,
+    panRight: 50,
     mix: 100
   },
   overdrive: {
@@ -1122,8 +1139,9 @@ export const useAppStore = create(persist((set, get) => ({
       filtType: s.filter.mode,
 
       enableOverdrive: s.overdrive.enabled,
-      overdriveMode: activeTrack?.mappingModules?.overdrive?.mode || s.overdrive.mode || 'silicon',
-      overdriveDrive: s.overdrive.drive,
+      overdriveMode: activeTrack?.mappingModules?.overdrive?.mode || s.overdrive.mode || 'tube',
+      overdriveDrive: s.overdrive.driveMin,
+      overdriveDriveMax: s.overdrive.driveMax,
       overdriveTone: s.overdrive.tone,
       overdriveWarmth: s.overdrive.warmth / 100,
       overdriveMix: normalizeModuleMix(mm.overdrive?.mix, VOLCA_HEADER_MIX_DEFAULTS.overdrive ?? s.overdrive.mix ?? 50),
@@ -1146,8 +1164,8 @@ export const useAppStore = create(persist((set, get) => ({
       irPreDelay: Number(trackRev.preDelay) || 0,
 
       mapPan: s.pan.enabled,
-      panDepth: s.pan.depth,
-      panOffset: s.pan.offset,
+      panDepth: (Number(s.pan.panRight) - Number(s.pan.panLeft)) / 2,
+      panOffset: (Number(s.pan.panLeft) + Number(s.pan.panRight)) / 2,
       panMode: s.pan.mode,
 
       stereoWidth: s.spatial.stereoWidth,
@@ -1224,6 +1242,12 @@ export const useAppStore = create(persist((set, get) => ({
         ...t,
         mappingModules: Object.fromEntries(Object.entries(t?.mappingModules || {}).map(([k, mod]) => [k, k === 'filter' && mod ? withSoundShaper(k, { ...mod, cutoffHigh: mod.cutoffHigh ?? 3400, pipSnap: Boolean(mod.pipSnap) }) : withModuleMix(k, withSoundShaper(k, mod))]))
       }));
+    }
+    // RFC-014 corridor migration for persisted sessions (legacy drive / spread / offset / depth).
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (t?.mappingModules
+        ? { ...t, mappingModules: Object.fromEntries(Object.entries(t.mappingModules).map(([k, m]) => [k, migrateCorridorModule(k, m)])) }
+        : t));
     }
     if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 4-track ceiling
     merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
