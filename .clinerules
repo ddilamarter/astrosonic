@@ -23,6 +23,7 @@
 ## 4. EOSS LAYER 3 SIGNAL FLOW & AUDIO CDV
 - **Signal Topology Lockdown:** All changes to `src/dsp/synth-engine.js`, channel strip routing, bypass relays, or gain nodes MUST preserve the canonical topology documented in `docs/SIGNAL_FLOW.md` and pass `npx vitest run src/test/signalFlowContract.test.js`.
 - **Dry/Wet Relay Invariant:** RAW mode requires `dryGainNode.gain = 1.0, wetGainNode.gain = 0.0`. MASTERED mode requires `dryGainNode.gain = 0.0, wetGainNode.gain = 1.0`. NEVER set both gains to 0 (silent) or both to 1 (phase-doubled).
+- **Zone C2 RAW Scope:** Zone C2 `[ RAW ]` (`rackBypassed`) is an insert-rack bypass only. It bypasses the Zone C2 insert modules (`flags.* = false`) and NEVER bypasses Zone C3 `MasterBusEngine`. The Master Bus relay stays `masterBusDryNode.gain = 0.0, masterBusWetNode.gain = 1.0` in both RAW and FX, so `[ RAW ]` and "all C2 modules muted" share identical master gain and EQ response.
 - **C0 Conductor Immutability:** Toggling `rackBypassed` (RAW) or Amalgamation presets NEVER alters `bpm`, `totalBars`, or `scale`. The C0 Conductor (global timeline) is architectural bedrock that never bypasses.
 - **Acoustic Parity Obligation:** When implementing new DSP or testing RAW mode, render the same dataset in RAW (Track 1) and Ingest Lab Raw Audition and verify RMS equality (< 0.05 dB) and frequency match (< 1 ms period difference).
 

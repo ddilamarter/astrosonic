@@ -88,14 +88,15 @@ describe('Sub-C EOSS: live SynthEngine Master Bus full-chain contract', () => {
     expect(synth.masterBusWetNode.gain.value).toBe(1);
   });
 
-  it('[ RAW ] (rackBypassed = true) relays through the dry path: dry = 1, wet = 0; FX restores dry = 0, wet = 1', () => {
+  it('[ RAW ] (rackBypassed = true) keeps Zone C3 MasterBusEngine active: dry = 0, wet = 1 (same as FX)', () => {
     const synth = liveSynth();
     liveVoice(synth);
 
     synth.setMasterBusRawBypass(true);
-    expect(synth.masterBusDryNode.gain.value).toBe(1);
-    expect(synth.masterBusWetNode.gain.value).toBe(0);
-    expect(edgesFrom(synth.masterBusDryNode)).toContain(synth.masterGainNode);
+    expect(synth.masterBusDryNode.gain.value).toBe(0);
+    expect(synth.masterBusWetNode.gain.value).toBe(1);
+    expect(reachableFrom(synth.masterSumNode).has(synth.masterBus.comp)).toBe(true);
+    expect(edgesFrom(synth.masterBus.output)).toContain(synth.masterBusWetNode);
 
     synth.setMasterBusRawBypass(false);
     expect(synth.masterBusDryNode.gain.value).toBe(0);

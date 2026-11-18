@@ -5,6 +5,7 @@ import {
     computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper,
 } from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
+import { buildReverbCircuitIR, reverbBloomGain, resolveReverbMode, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S } from './reverbCircuits.js';
 import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
@@ -14,9 +15,9 @@ import { recipeValueToHz, GATE_LEVEL, tonicFreqForScale, toWavetable, readWaveta
 import { PREVIEW_BUFFER_PEAK } from './scratchpad-synth.js';
 import { normalizeLimiterMode, DEFAULT_LIMITER_MODE } from './master-limiter.js';
 import { MasterBusEngine, mapConsoleToMasterParams } from './MasterBusEngine.js';
-import { renderRawLoopBuffer, renderRawEnvelopeProfile, resolveRawRenderParams } from './raw-renderer.js';
 import { computeTiltShelfParams, applyTiltPCM } from './trackTilt.js';
 import { midWidenParams, applyMidWidenStereo } from './midWiden.js';
+import { renderRawLoopBuffer, renderRawEnvelopeProfile, resolveRawRenderParams } from './raw-renderer.js';
 
 /**
  * Magnitude |H(f)| of the Web Audio BiquadFilterNode (RBJ cookbook) for lowpass / highpass / bandpass.
@@ -462,13 +463,13 @@ export class SynthEngine {
             /* === [MODULE: MASTER BUS CONSOLE] START === */
             // Master EQ -> Master VCA Comp -> Master Spatial [WIDTH + MONO] -> Master Limiter [PUSH + CEIL + CLN/WRM/BRK].
             // Built BEFORE the summing bus so its input exists when the mix is routed in.
-            // [ RAW ] relays around it (dry = 1 / wet = 0); FX = dry 0 / wet 1.
+            // Zone C2 [ RAW ] bypasses the insert rack only: C3 MasterBusEngine stays active in RAW and FX (dry 0 / wet 1).
             this.masterBus = new MasterBusEngine(this.audioCtx);
             if (this._pendingMasterBusParams) this.masterBus.setParams(this._pendingMasterBusParams);
             this.masterBusDryNode = this.audioCtx.createGain();
-            this.masterBusDryNode.gain.value = this._masterBusRawBypass ? 1 : 0;
+            this.masterBusDryNode.gain.value = 0;
             this.masterBusWetNode = this.audioCtx.createGain();
-            this.masterBusWetNode.gain.value = this._masterBusRawBypass ? 0 : 1;
+            this.masterBusWetNode.gain.value = 1;
             this.masterBus.connect(this.masterBusWetNode);
             this.masterBusWetNode.connect(this.masterGainNode);
             this.masterBusDryNode.connect(this.masterGainNode);
@@ -534,22 +535,26 @@ export class SynthEngine {
     /**
      * Builds a stereo algorithmic impulse response (decaying noise + progressive low-pass damping).
      */
-    _buildReverbIR(decaySec, dampHz, preDelayMs) {
+    /**
+     * SPACE BLOOM envelope for the offline 04 REVERB wet send (one gain per sample, [floor..1]).
+     * Pure per-sample function of (time, bpm, shaper); returns null when the shaper is off (static anchor).
+     */
+    _reverbBloomEnvelope(st, config, n) {
+        const shaper = st?.reverbState?.shaper;
+        if (!shaper || !shaper.enabled) return null;
+        const sr = 44100;
+        const bpm = Number(st.reverbState.bpm) || 120;
+        const env = new Float32Array(n);
+        for (let i = 0; i < n; i++) env[i] = reverbBloomGain(shaper, i / sr, bpm);
+        return env;
+    }
+
+    _buildReverbIR(decaySec, dampHz, preDelayMs, mode = 'room', size = 35, lowCutHz = 150) {
         const sr = this.audioCtx.sampleRate;
-        const preSamples = Math.floor((preDelayMs / 1000) * sr);
-        const tailSamples = Math.max(1, Math.floor(decaySec * sr));
-        const length = preSamples + tailSamples;
-        const buffer = this.audioCtx.createBuffer(2, length, sr);
-        const alpha = Math.max(0.02, Math.min(1, 1 - Math.exp(-2 * Math.PI * dampHz / sr)));
-        for (let ch = 0; ch < 2; ch++) {
-            const data = buffer.getChannelData(ch);
-            let lp = 0;
-            for (let i = 0; i < tailSamples; i++) {
-                const env = Math.exp(-6.9 * (i / tailSamples));
-                lp += alpha * ((Math.random() * 2 - 1) - lp);
-                data[preSamples + i] = lp * env * 0.5;
-            }
-        }
+        const ir = buildReverbCircuitIR({ mode, decaySec, dampHz, preDelayMs, lowCutHz, size, sampleRate: sr });
+        const buffer = this.audioCtx.createBuffer(2, ir.length, sr);
+        buffer.getChannelData(0).set(ir.getChannelData(0));
+        buffer.getChannelData(1).set(ir.getChannelData(1));
         return buffer;
     }
 
@@ -561,13 +566,15 @@ export class SynthEngine {
         this._pendingReverbParams = params;
         if (params) {
             this.reverbState.enable = Boolean(params.enabled);
-            this.reverbState.mode = params.mode || 'freeverb';
-            this.reverbState.preset = params.preset || 'station';
-            this.reverbState.decaySec = Math.max(0.1, Math.min(10, Number(params.decay) || 2));
+            this.reverbState.mode = resolveReverbMode(params.mode);
+            this.reverbState.preset = this.reverbState.mode;
+            this.reverbState.decaySec = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(params.decay) || 2));
             const dampRawState = Number(params.damping);
             this.reverbState.dampHz = dampRawState > 100 ? dampRawState : 6000;
             this.reverbState.wetRatio = Math.max(0, Math.min(100, Number(params.mix) || 0)) / 100;
             this.reverbState.irPreDelay = Math.max(0, Number(params.preDelay) || 0);
+            this.reverbState.size = Number.isFinite(Number(params.size)) ? Number(params.size) : 35;
+            this.reverbState.lowCut = Number.isFinite(Number(params.lowCut)) ? Number(params.lowCut) : 150;
         }
         if (!this.audioCtx || !this.wetGainNode || !params) return;
         const now = this.audioCtx.currentTime;
@@ -581,14 +588,17 @@ export class SynthEngine {
             return;
         }
 
-        const decay = Math.max(0.1, Math.min(10, Number(params.decay) || 2));
+        const decay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(params.decay) || 2));
         const dampRaw = Number(params.damping);
         const damp = dampRaw > 100 ? dampRaw : 6000;
         const pre = Math.max(0, Number(params.preDelay) || 0);
-        const key = `${decay.toFixed(2)}|${Math.round(damp)}|${pre}`;
+        const mode = this.reverbState.mode;
+        const size = this.reverbState.size;
+        const lowCut = this.reverbState.lowCut;
+        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}`;
         if (key !== this._reverbIRKey) {
             this._reverbIRKey = key;
-            this.reverbNode.buffer = this._buildReverbIR(decay, damp, pre);
+            this.reverbNode.buffer = this._buildReverbIR(decay, damp, pre, mode, size, lowCut);
         }
 
         this.wetGainNode.gain.setTargetAtTime(mixNorm, now, 0.03);
@@ -2983,8 +2993,8 @@ export class SynthEngine {
 
         const rm = mm.reverb;
         if (rm) {
-            cfg.reverbMode = rm.mode || 'freeverb';
-            cfg.reverbPreset = rm.preset || 'station';
+            cfg.reverbMode = resolveReverbMode(rm.mode);
+            cfg.reverbPreset = cfg.reverbMode;
             cfg.reverbDecay = Number(rm.decay) || 2.0;
             const rmDamp = Number(rm.damping || rm.damp);
             cfg.reverbDamp = rmDamp > 100 ? Math.max(1000, Math.min(20000, rmDamp)) : 6000;
@@ -2996,6 +3006,10 @@ export class SynthEngine {
             cfg.irReverse = Boolean(rm.irReverse);
             cfg.reverbSize = Number(rm.size ?? 35);
             cfg.reverbLowCut = Number(rm.lowCut ?? 150);
+            cfg.reverbDecay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(rm.decay) || 2.0));
+            cfg.reverbPreDelay = Math.max(0, Math.min(250, Number(rm.preDelay) || 0));
+            // SPACE BLOOM (Sound Shaper on 04 REVERB): wet send envelope, bypassed while RAW
+            cfg.reverbShaper = globalConfig?.rackBypassed !== true && rm.enabled !== false && rm.soundShaper?.enabled ? rm.soundShaper : null;
         }
 
         // Unified flag resolution (Master Bypass RAW == every module manually OFF). Per-module state in
@@ -3022,8 +3036,13 @@ export class SynthEngine {
 
         // Opt-in live-strip parity stages (off unless a module field / global config enables them,
         // so existing renders are unchanged). All forced off while the rack is bypassed.
+        // 01 SCULPT DRY/WET: 0% mix = sculpt envelope bypassed cleanly (no slew, no bite); 100% = full sculpt.
+        const sculptMix = Math.max(0, Math.min(100, Number(mm.sculpt?.mix ?? cfg.sculptMix ?? 100)));
+        cfg.sculptMix = sculptMix;
+        if (sculptMix <= 0) { cfg.sculptSlew = false; }
         const bite = Number(mm.sculpt?.bite ?? cfg.sculptBite ?? 0);
-        cfg.sculptBite = flags.isBypassed ? 0 : Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0));
+        const sculptEngaged = Boolean(mm.sculpt?.enabled) && !flags.isBypassed && sculptMix > 0;
+        cfg.sculptBite = sculptEngaged ? Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0)) : 0;
         cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
         // Sound Shaper offline parity (shaper ON only; static paths untouched when disabled)
         const shaperOn = (m) => (!flags.isBypassed && m?.enabled && m?.soundShaper?.enabled ? m.soundShaper : null);
@@ -3035,6 +3054,10 @@ export class SynthEngine {
         cfg.panShaper = shaperOn(mm.pan);
         cfg.dynComp = !flags.isBypassed && Boolean(mm.velocity?.enabled);
         cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
+        // Vault / custom_* sanitized assets with every Zone C2 module idle (or [ RAW ]) share the Vault RAW calibration.
+        const anyC2Active = TRACK_FLAG_MODULES.some((k) => Boolean(flags[k]))
+            || Boolean(flags.sculptSlew) || Boolean(flags.sculptInvert) || flags.sculptBite > 0 || flags.dataSculpting > 0;
+        cfg.vaultRawRoute = String(track?.dataType || '').startsWith('custom_') && !anyC2Active;
         // C1 TILT (-100..+100 %). RAW bypass is applied in _renderTrackPCM via isBypassed.
         cfg.tilt = Math.max(-100, Math.min(100, Number(track?.mixer?.tilt) || 0));
         
@@ -3342,8 +3365,10 @@ export class SynthEngine {
 
         if (config) {
             st.reverbState.enable = Boolean(config.enableReverb);
-            st.reverbState.mode = config.reverbMode || 'freeverb';
-            st.reverbState.preset = config.reverbPreset || 'station';
+            st.reverbState.mode = resolveReverbMode(config.reverbMode);
+            st.reverbState.preset = st.reverbState.mode;
+            st.reverbState.shaper = config.reverbShaper || null;
+            st.reverbState.bpm = config.bpm ?? config.tempo ?? this.currentBpm;
             st.reverbState.decaySec = config.reverbDecay;
             st.reverbState.dampHz = config.reverbDamp;
             st.reverbState.wetRatio = config.reverbWet;
@@ -3530,12 +3555,13 @@ export class SynthEngine {
             return lastSlewEnv;
         }
 
+        
         // === [ RAW BYPASS PATH (Master Rack Bypassed) ] ====================================
         // When `isBypassed` is true, render stock/custom targets via the shared pure L3 renderer
         // (no processFreq slew, no offline biquad filters, no mono-bass HP, no M/S matrix).
         // Applies unity center stereo pan so each channel peaks at 0.25 (mono buffer peak).
         // RAW mode ALWAYS uses C0 conductorScale (ignoring Track Pitch module scale overrides).
-        if (config && config.isBypassed) {
+        if (config && (config.isBypassed || config.vaultRawRoute)) {
             // C0 conductorScale drives tonic; bpm/bars fall back to the tempo/timeStretch keys carried by globalConfig.
             const rawParams = resolveRawRenderParams({
                 datasetId: st.currentDataType,
@@ -3580,7 +3606,7 @@ export class SynthEngine {
             }
         }
         // === [ END RAW BYPASS ] =============================================================
-        
+
         if (st.currentDataType === 'sdo-quiet') {
             let walk = 0; 
             let p1 = 0, p2 = 0, p3 = 0;
@@ -4495,12 +4521,13 @@ export class SynthEngine {
                         bufR[i] = bufR[i] * irDry + wetR[i] * wetMatch * irWet;
                     }
                 } else {
+                    // 04 REVERB circuits (Room / Plate / Chamber): identical network to the live convolver IR.
                     applyReverb(
                         bufL, bufR, st.audioDataSize,
                         st.reverbState.enable, st.reverbState.decaySec,
                         st.reverbState.dampHz, st.reverbState.wetRatio,
-                        st.reverbState.preset,
-                        computeAcousticSizeScale(st.reverbState.size ?? 35)
+                        st.reverbState.mode, st.reverbState.size ?? 35,
+                        { preDelayMs: st.reverbState.irPreDelay, lowCutHz: st.reverbState.lowCut, bloomEnv: this._reverbBloomEnvelope(st, config, st.audioDataSize) }
                     );
                 }
             });
@@ -4688,15 +4715,16 @@ export class SynthEngine {
         this.masterBus.setParams(mapped);
     }
 
-    /** RAW (rackBypassed) relays around the Master Bus. Dry/wet invariant: RAW = dry 1 / wet 0; FX = dry 0 / wet 1. */
+    /**
+     * Zone C2 [ RAW ] is an insert-rack bypass only. The C3 Master Bus stays in the signal path in both states
+     * (dry = 0 / wet = 1), so RAW and "all C2 modules muted" share identical master gain and EQ response.
+     */
     setMasterBusRawBypass(rackBypassed) {
         this._masterBusRawBypass = rackBypassed === true;
         if (!this.audioCtx || !this.masterBusDryNode || !this.masterBusWetNode) return;
         const now = this.audioCtx.currentTime;
-        const dry = rackBypassed ? 1 : 0;
-        const wet = rackBypassed ? 0 : 1;
-        this.masterBusDryNode.gain.setTargetAtTime(dry, now, 0.01);
-        this.masterBusWetNode.gain.setTargetAtTime(wet, now, 0.01);
+        this.masterBusDryNode.gain.setTargetAtTime(0, now, 0.01);
+        this.masterBusWetNode.gain.setTargetAtTime(1, now, 0.01);
     }
 
     /** Real-time master meters for the C3 [ GR | OUT ] LED bar. Null before the audio context exists. */
