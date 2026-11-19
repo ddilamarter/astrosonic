@@ -225,7 +225,10 @@ export function computeOverdriveGritPulse(driveMin, baseTone, shaper, timeSec, b
 /** 10 DELAY DUB THROW: wet mix and feedback swept; feedback hard-clamped to 0.88, delayTime never touched. */
 export function computeDelayDubThrow(baseMix, baseFeedback, shaper, timeSec, bpm) {
   const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
-  const targetMix = clamp(Number(baseMix) + mod * 0.65, 0, 1);
+  const mixDelta = mod * 0.65;
+  const mix = clamp(Number(baseMix), 0, 1);
+  // Positive throw is scaled by the DRY/WET level: 0% wet stays 0% wet, 100% keeps full depth.
+  const targetMix = !(mix > 0) ? 0 : clamp(mix + (mixDelta > 0 ? mixDelta * mix : mixDelta), 0, 1);
   const targetFeedback = clamp(Number(baseFeedback) + mod * 0.45, 0, DELAY_FB_CEILING);
   return {
     targetMix,

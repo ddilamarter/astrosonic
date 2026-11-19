@@ -49,7 +49,7 @@ L1 Archive / Sanitizer
 | C2-05 | 05 | Overdrive | `overdrive` | `applyOverdrive` | - | ✓ (Drive) | ✓ |
 | C2-06 | 06 | 5-Band EQ | `eq` | `_applyPCMEq` | - | - | ✓ |
 | C2-07 | 07 | Stereo Field | `pan` | Pan Trajectory | PannerNode | - | ✓ |
-| C2-08 | 08 | Delay | `delay` | Metric-Synced | - | - | ✓ |
+| C2-08 | 08 | Delay | `delay` | Bypassed (LIVE-ONLY; offline export is dry) | DelayNode + feedback (`updateLiveDelay`) | - | ✓ |
 | C2-09 | 09 | Rhythm | `density` | Density Gate | - | - | ✓ |
 | C2-10 | 10 | Reverb | `reverb` | `applyReverb` | - | - | ✓ (Post-FX) |
 
@@ -66,8 +66,8 @@ BufferSource
      ||
   → [Wet Chain:
       C2-01 Filter → C2-02 Drive → C2-03 5-Band EQ → C2-04 Sculpt Bite/VCA →
-      C2-05 Dynamics Comp → C2-06 Delay → C2-07 Reverb → C2-08 Gate →
-      C2-09 Panner → wetGain (RAW: 0.0)]
+      C2-05 Dynamics Comp → C2-06 Delay (LIVE-ONLY DelayNode echo, feedback loop) →
+      C2-07 Reverb → C2-08 Gate → C2-09 Panner → wetGain (RAW: 0.0)]
   → C1 Track Fader/Mute
   → C3 Master Sum
   → C3 Master EQ → C3 Master Spatial → C3 Master Limiter
@@ -126,7 +126,14 @@ Unity: 0.25 × 0.8 × 0.8 × 0.2 = 0.032 (-29.9 dBFS)|6-Track Mix: 0.192 peak (-
 
 ## Acyclic Graph Invariant
 
-Strictly feedforward except delay feedback loop (gain ≤ 0.88). No track-to-track feedback. Analyser taps are dead-ends.
+Strictly feedforward except the 10 DELAY feedback loop (gain ≤ 0.88), which is a live Web Audio cycle on the channel strip (`delayNode ↔ delayFeedback`). Offline PCM does not process delay. No track-to-track feedback. Analyser taps are dead-ends.
+
+## 10 DELAY Architecture (Option 2: Live-Only)
+
+- **Live-only:** `OFFLINE_DELAY_BYPASS = true`. The per-track PCM never processes delay, so **WAV export is dry**. This intentionally breaks offline WYSIWYG parity in exchange for zero-latency fader drags.
+- **Live graph:** `tiltHigh → delayIn → (dry: delayDry → delayOut) | (echo: delayNode → delayWet → delayOut)`, with `delayNode ↔ delayFeedback` as the feedback loop.
+- **Parameter routing:** `useSynthEngine` → `updateLiveDelay(trackId, dlm)` → `setTargetAtTime` on `delayNode.delayTime` (beats × 60 / BPM, clamped 0–2 s), `delayFeedback.gain` (clamped 0.88), `delayWet.gain` (perceptual taper) and `delayDry.gain` (1 − wet).
+- **Decoupled from regen:** `'delay'` is not in `REGEN_MODULES`. Edits to `enabled`, `time`, `feedback` or `mix` never reach `_renderTrackPCM` or `scheduleMixRegen`.
 
 **Forbidden:** Track output → upstream node, masterSumNode → track input, modulation CV loops.
 

@@ -267,7 +267,8 @@ export function useSynthEngine() {
       eq: { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api' },
       pan: { offset: 0 }
     };
-    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'delay', 'eq'];
+    // 10 DELAY is LIVE-ONLY (OFFLINE_DELAY_BYPASS = true): never in REGEN_MODULES, never debounced into PCM regen.
+    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'eq'];
     const PAN_REGEN_KEYS = ['enabled', 'mode', 'panLeft', 'panRight', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
@@ -385,6 +386,12 @@ export function useSynthEngine() {
             });
           }
 
+          // 10 DELAY: live-only. enabled / time / feedback / mix all route straight to the live AudioParams.
+          // Returns before the PCM debounce below, so no edit can ever trigger _renderTrackPCM.
+          if (moduleName === 'delay') {
+            synth.updateLiveDelay(track.id, next);
+            return;
+          }
           // DRY/WET header mix: live dry/wet tap gains glide immediately; offline buffer re-renders via regen below.
           if (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && (changedKeys.includes('mix') || (ENABLE_GATED_MIX_MODULES.includes(moduleName) && changedKeys.includes('enabled')))) {
             const mixOff = ENABLE_GATED_MIX_MODULES.includes(moduleName) && next.enabled === false;

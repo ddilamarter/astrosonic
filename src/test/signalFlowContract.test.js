@@ -6,6 +6,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { SynthEngine, resolveTrackFlags } from '../dsp/synth-engine.js';
 import { renderRawLoopBuffer, loopSecondsForBars } from '../dsp/raw-renderer.js';
 import { tonicFreqForScale } from '../dsp/conditioning.js';
@@ -729,5 +731,41 @@ describe('Signal Flow Contract Tests', () => {
       expect(maxDiff).toBeLessThan(1e-6);
     });
   });
+
+describe('9. Delay Live-Only Topology Contract (10 DELAY, Option 2)', () => {
+  const readSrc = (rel) => readFileSync(resolve(process.cwd(), rel), 'utf8');
+
+  it('OFFLINE_DELAY_BYPASS is on: offline PCM does not process delay (live-only architecture)', () => {
+    const src = readSrc('src/dsp/synth-engine.js');
+    expect(src).toMatch(/const OFFLINE_DELAY_BYPASS = true;/);
+    expect(src).not.toMatch(/const OFFLINE_DELAY_BYPASS = false;/);
+  });
+
+  it('live channel strip restores the DelayNode echo path (dry | delayNode -> wet, feedback loop)', () => {
+    const src = readSrc('src/dsp/synth-engine.js');
+    expect(src).toMatch(/delayIn\.connect\(delayNode\);/);
+    expect(src).toMatch(/delayNode\.connect\(delayWet\);/);
+    expect(src).toMatch(/delayNode\.connect\(delayFeedback\);/);
+    expect(src).toMatch(/delayFeedback\.connect\(delayNode\);/);
+    expect(src).toMatch(/delayWet\.connect\(delayOut\);/);
+  });
+
+  it('live delayTime is driven from the metric division (DELAY_BEAT_MAP) and clamped to 2 s', () => {
+    const src = readSrc('src/dsp/synth-engine.js');
+    expect(src).toMatch(/const DELAY_BEAT_MAP = Object\.freeze\(\{ '1\/16': 0\.25, '1\/8': 0\.5, '1\/8D': 0\.75, '1\/4': 1\.0, '1\/2': 2\.0 \}\);/);
+    expect(src).toMatch(/const DELAY_MAX_SECONDS = 2\.0;/);
+    expect(src).toMatch(/updateLiveDelay\(trackId, dlm = \{\}\)/);
+  });
+
+  it("'delay' is OUT of REGEN_MODULES and delay edits return before any PCM regen path", () => {
+    const src = readSrc('src/hooks/useSynthEngine.js');
+    const regenLine = src.match(/const REGEN_MODULES = \[([^\]]*)\]/);
+    expect(regenLine).not.toBeNull();
+    expect(regenLine[1]).not.toMatch(/'delay'/);
+    expect(src).toMatch(/if \(moduleName === 'delay'\) \{\s*synth\.updateLiveDelay\(track\.id, next\);\s*return;/);
+    expect(src).not.toMatch(/DELAY_DEBOUNCED_KEYS/);
+  });
+});
+
 });
 

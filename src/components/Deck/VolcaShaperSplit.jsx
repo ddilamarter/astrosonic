@@ -116,18 +116,20 @@ export function computeFilterVisualNeedle(lowNorm, highNorm, shaper, timeSec, bp
 }
 
 // 10 DELAY telemetry (UI only; audio stays on computeDelayDubThrow). The Feedback slider runs 0..88 %, so track norm = pct / 88.
-// Anchor = resting Feedback (INV off) or the 88 % bound (INV on). Target = peak excursion scaled by |TALK DEPTH|, clamped to [0, 88] %.
+// Anchor = resting Feedback (base user setting, INV on or off). Target = audio feedback excursion (mod * 0.45 = 45 % at |TALK DEPTH| 1),
+// signed by [ INV ] so a negative depth ducks below the base and a positive depth lifts above it. Clamped to [0, 88] %.
 // Target is null when the Sound Shaper is OFF or depth is 0 (no hairline).
 export const DELAY_FB_UI_MAX = 88;
+const DELAY_FB_EXCURSION_PCT = 45;
 export function delayTelemetryNorms(feedbackPct, shaper) {
   const fb = Math.min(DELAY_FB_UI_MAX, Math.max(0, Number(feedbackPct) || 0));
   const depth = Number(shaper?.depth) || 0;
   const mag = Math.min(1, Math.abs(depth));
   const engaged = Boolean(shaper?.enabled) && depth !== 0;
-  const anchorPct = depth < 0 ? DELAY_FB_UI_MAX : fb;
-  const anchorNorm = clamp01(anchorPct / DELAY_FB_UI_MAX);
+  const anchorNorm = clamp01(fb / DELAY_FB_UI_MAX);
   if (!engaged) return { anchorNorm, targetNorm: null };
-  const targetPct = depth < 0 ? DELAY_FB_UI_MAX - mag * DELAY_FB_UI_MAX : fb + mag * (DELAY_FB_UI_MAX - fb);
+  const swing = mag * DELAY_FB_EXCURSION_PCT;
+  const targetPct = Math.min(DELAY_FB_UI_MAX, Math.max(0, depth < 0 ? fb - swing : fb + swing));
   return { anchorNorm, targetNorm: clamp01(targetPct / DELAY_FB_UI_MAX) };
 }
 export function computeDelayVisualNeedle(feedbackPct, shaper, timeSec, bpm) {

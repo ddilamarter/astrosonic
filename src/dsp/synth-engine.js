@@ -176,8 +176,12 @@ const DSP_STATE_TEMPLATE = Object.freeze({
     slewDecay: 500
 });
 
-// Live channel-strip delay (10 DELAY) is the sole delay source; offline PCM never bakes echoes.
+// 10 DELAY is LIVE-ONLY (Option 2, zero-latency fader drags). The live channel strip's DelayNode is the sole
+// echo source; the offline PCM does NOT process delay, so WAV export is dry (WYSIWYG intentionally broken).
 const OFFLINE_DELAY_BYPASS = true;
+// 10 DELAY metric divisions (beats). Live delayTime = beats * 60 / BPM, clamped to the DelayNode maxDelayTime (2 s).
+const DELAY_BEAT_MAP = Object.freeze({ '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 });
+const DELAY_MAX_SECONDS = 2.0;
 const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'sculpt'];
 
 /**
@@ -1386,6 +1390,76 @@ export class SynthEngine {
         if (voice.delayFeedback) { voice.delayFeedback.gain.cancelScheduledValues(now); voice.delayFeedback.gain.setValueAtTime(baseFb, now); }
         if (voice.delayWet) { voice.delayWet.gain.cancelScheduledValues(now); voice.delayWet.gain.setValueAtTime(baseWet, now); }
         if (voice.delayDry) { voice.delayDry.gain.cancelScheduledValues(now); voice.delayDry.gain.setValueAtTime(1 - baseWet, now); }
+        this._setLiveDelayTime(voice, dlm.time, now, baseWet);
+    }
+
+    /**
+     * 10 DELAY live delayTime from the metric division at the current tempo (beats * 60 / BPM, clamped 0..2 s).
+     * Guarded: only re-glides when the division or tempo changes, so feedback / mix edits never move the delay line.
+     * A real division change dips the wet tap to 0 for ~4 ms and ramps back to restoreWet (masks Doppler tape-scrub).
+     */
+    _setLiveDelayTime(voice, time, at, restoreWet) {
+        if (!voice || !voice.delayNode || !voice.delayNode.delayTime) return;
+        const beats = DELAY_BEAT_MAP[time] ?? 0.5;
+        const bpm = Number(this.currentBpm) > 0 ? Number(this.currentBpm) : 120;
+        const key = `${time}|${bpm}`;
+        if (voice.delayTimeKey === key) return;
+        // Mute only on a true division-string change; first load and tempo-only changes never arm the window.
+        const isDivisionChange = voice.delayTimeDivision !== undefined && voice.delayTimeDivision !== time;
+        voice.delayTimeDivision = time;
+        const isTransition = isDivisionChange;
+        voice.delayTimeKey = key;
+        const seconds = Math.min(DELAY_MAX_SECONDS, Math.max(0, (60 / bpm) * beats));
+        const wetGain = voice.delayWet?.gain;
+        const fbGain = voice.delayFeedback?.gain;
+        const canMute = isTransition && voice.delayEnabled && Number.isFinite(restoreWet)
+            && wetGain && fbGain
+            && typeof wetGain.cancelScheduledValues === 'function' && typeof wetGain.setTargetAtTime === 'function'
+            && typeof fbGain.cancelScheduledValues === 'function' && typeof fbGain.setTargetAtTime === 'function';
+        if (!canMute) {
+            voice.delayNode.delayTime.setTargetAtTime(seconds, at, 0.02);
+            return;
+        }
+        const targetFb = Number.isFinite(voice.baseDelayFb) ? voice.baseDelayFb : fbGain.value;
+        voice.delayTimeMuteUntil = at + 0.07; // armed only for a division-string change (see isDivisionChange)
+        wetGain.cancelScheduledValues(at);
+        fbGain.cancelScheduledValues(at);
+        wetGain.setTargetAtTime(0, at, 0.004);
+        fbGain.setTargetAtTime(0, at, 0.004);
+        voice.delayNode.delayTime.setTargetAtTime(seconds, at + 0.008, 0.014);
+        wetGain.setTargetAtTime(restoreWet, at + 0.06, 0.012);
+        fbGain.setTargetAtTime(targetFb, at + 0.06, 0.012);
+    }
+
+    /**
+     * 10 DELAY live entry point (Option 2). Routes the store state straight to the live AudioParams with
+     * setTargetAtTime (no PCM regeneration). Mix uses the perceptual taper; a disabled module forces wet 0.
+     */
+    updateLiveDelay(trackId, dlm = {}) {
+        const voice = this.trackVoices.get(trackId);
+        if (!voice || !this.audioCtx) return false;
+        const now = this.audioCtx.currentTime;
+        const enabled = dlm.enabled !== false;
+        const rawFb = Number(dlm.feedback ?? 30);
+        const fb = enabled ? Math.max(0, Math.min(0.88, rawFb > 1 ? rawFb / 100 : rawFb)) : 0;
+        const wet = enabled ? dspMixTaper(dlm.mix ?? 0) : 0;
+        const inMute = now < (voice.delayTimeMuteUntil || 0);
+        const mixOrFbEdited = voice.delayLastMix !== dlm.mix || voice.delayLastFb !== dlm.feedback || voice.delayLastEnabled !== enabled;
+        voice.delayLastMix = dlm.mix;
+        voice.delayLastFb = dlm.feedback;
+        voice.delayLastEnabled = enabled;
+        voice.delayEnabled = enabled;
+        voice.baseDelayFb = fb; if (voice.shaperBase) { voice.shaperBase.delayMix = dspMixTaper(dlm.mix ?? 0); voice.shaperBase.delayFb = Math.max(0, Math.min(DELAY_FB_CEILING, Number(dlm.feedback ?? 30) / 100)); }
+        const writeWetFb = !inMute || mixOrFbEdited;
+        if (inMute && mixOrFbEdited) {
+            if (voice.delayFeedback) voice.delayFeedback.gain.cancelScheduledValues(now);
+            if (voice.delayWet) voice.delayWet.gain.cancelScheduledValues(now);
+        }
+        if (voice.delayFeedback && writeWetFb) voice.delayFeedback.gain.setTargetAtTime(fb, now, 0.02);
+        if (voice.delayWet && writeWetFb) voice.delayWet.gain.setTargetAtTime(wet, now, 0.02);
+        if (voice.delayDry) voice.delayDry.gain.setTargetAtTime(1 - wet, now, 0.02);
+        this._setLiveDelayTime(voice, dlm.time, now, wet);
+        return true;
     }
 
     /** Strip position = mixer pan + pan-module offset, clamped to the StereoPannerNode range. */
@@ -1602,6 +1676,7 @@ export class SynthEngine {
         tiltHigh.gain.setValueAtTime(0, now);
         dynComp.connect(tiltLow);
         tiltLow.connect(tiltHigh);
+        // 10 DELAY (live-only): dry | DelayNode echo with feedback loop -> wet, summed into delayOut.
         tiltHigh.connect(delayIn);
         delayIn.connect(delayDry);
         delayDry.connect(delayOut);
@@ -2206,15 +2281,20 @@ export class SynthEngine {
         const dl = voice.delayShaper;
         if (dl && voice.delayEnabled) {
             const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, t, bpm);
-            glide(voice.delayWet?.gain, r.targetMix);
+            const inMute = now < (voice.delayTimeMuteUntil || 0);
+            if (!inMute) glide(voice.delayWet?.gain, r.targetMix);
             glide(voice.delayDry?.gain, 1 - r.targetMix);
             this._setLiveTap(voice, 'targetFeedback', r.targetFeedback);
-            glide(voice.delayFeedback?.gain, Math.min(DELAY_FB_CEILING, r.targetFeedback));
+            if (!inMute) glide(voice.delayFeedback?.gain, Math.min(DELAY_FB_CEILING, r.targetFeedback));
         } else if (voice.delayShaperEngaged) {
-            glide(voice.delayWet?.gain, base.delayMix ?? 0);
-            glide(voice.delayDry?.gain, 1 - (base.delayMix ?? 0));
+            // Release (shaper off or module disabled): restore the manual base only while the module is live.
+            // A disabled module stays at wet 0 / feedback 0 so the released shaper cannot bleed the echo back in.
+            const restoreWet = voice.delayEnabled ? (base.delayMix ?? 0) : 0;
+            const inMuteRelease = now < (voice.delayTimeMuteUntil || 0);
+            if (!inMuteRelease) glide(voice.delayWet?.gain, restoreWet);
+            glide(voice.delayDry?.gain, 1 - restoreWet);
             this._setLiveTap(voice, 'targetFeedback', null);
-            glide(voice.delayFeedback?.gain, base.delayFb ?? 0);
+            if (!inMuteRelease) glide(voice.delayFeedback?.gain, voice.delayEnabled ? (base.delayFb ?? 0) : 0);
         }
         voice.delayShaperEngaged = Boolean(dl && voice.delayEnabled);
 
@@ -2739,6 +2819,8 @@ export class SynthEngine {
             // 10 DELAY: a disabled delay keeps its wet tap at 0 (dry 1) regardless of the fader position.
             const gated = moduleName === 'delay' && voice.delayEnabled === false;
             const w = gated ? 0 : dspMixTaper(val);
+            // 10 DELAY: the Sound Shaper base follows the DRY/WET fader (the user setting, never gated).
+            if (moduleName === 'delay' && voice.shaperBase) voice.shaperBase.delayMix = dspMixTaper(val);
             this._applyMixTaps(voice, moduleName, w);
             return true;
         }
