@@ -5,7 +5,7 @@ import {
     computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper,
 } from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
-import { buildReverbCircuitIR, reverbBloomGain, resolveReverbMode, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S } from './reverbCircuits.js';
+import { buildReverbCircuitIR, reverbWetGain, reverbShaperExcursion, resolveReverbShaperTarget, resolveReverbMode, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S } from './reverbCircuits.js';
 import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
@@ -490,7 +490,13 @@ export class SynthEngine {
             this.reverbInputNode.connect(this.dryGainNode);
             this.dryGainNode.connect(this.reverbOutputNode);
             this.reverbInputNode.connect(this.reverbNode);
-            this.reverbNode.connect(this.wetGainNode);
+            // Live DAMP filter (20 kHz = transparent default) between the convolver and the wet gain.
+            this.liveReverbDampFilter = this.audioCtx.createBiquadFilter();
+            this.liveReverbDampFilter.type = 'lowpass';
+            this.liveReverbDampFilter.frequency.value = 20000;
+            this.liveReverbDampFilter.Q.value = 0.707;
+            this.reverbNode.connect(this.liveReverbDampFilter);
+            this.liveReverbDampFilter.connect(this.wetGainNode);
             this.wetGainNode.connect(this.reverbOutputNode);
 
             // Reverb insert output is not routed to the master path (per-track strips own reverb; no parallel dry leak).
@@ -542,16 +548,34 @@ export class SynthEngine {
     _reverbBloomEnvelope(st, config, n) {
         const shaper = st?.reverbState?.shaper;
         if (!shaper || !shaper.enabled) return null;
+        if (resolveReverbShaperTarget(st.reverbState.shaperTarget) !== 'wet') return null;
         const sr = 44100;
         const bpm = Number(st.reverbState.bpm) || 120;
         const env = new Float32Array(n);
-        for (let i = 0; i < n; i++) env[i] = reverbBloomGain(shaper, i / sr, bpm);
+        for (let i = 0; i < n; i++) env[i] = reverbWetGain(shaper, i / sr, bpm);
         return env;
     }
 
-    _buildReverbIR(decaySec, dampHz, preDelayMs, mode = 'room', size = 35, lowCutHz = 150) {
+    /**
+     * SIZE / DAMP shaper morph for the offline render: per-sample excursion (0..1) toward the shaped extreme.
+     * Returns null unless the shaper is on and the target is `size` or `damping`.
+     */
+    _reverbMorph(st, n) {
+        const shaper = st?.reverbState?.shaper;
+        const target = resolveReverbShaperTarget(st?.reverbState?.shaperTarget);
+        if (!shaper || !shaper.enabled || target === 'wet') return null;
+        const sr = 44100;
+        const bpm = Number(st.reverbState.bpm) || 120;
+        const env = new Float32Array(n);
+        for (let i = 0; i < n; i++) env[i] = reverbShaperExcursion(shaper, i / sr, bpm);
+        if (target === 'size') return { env, size: 100 };
+        if (target === 'diffusion') return { env, diffusion: 100 };
+        return { env, highDampHz: 18000 };
+    }
+
+    _buildReverbIR(decaySec, dampHz, preDelayMs, mode = 'room', size = 35, lowCutHz = 150, diffusion = 50, modulation = 25) {
         const sr = this.audioCtx.sampleRate;
-        const ir = buildReverbCircuitIR({ mode, decaySec, dampHz, preDelayMs, lowCutHz, size, sampleRate: sr });
+        const ir = buildReverbCircuitIR({ mode, decaySec, highDampHz: dampHz, preDelayMs, lowCutHz, size, diffusion, modulation, sampleRate: sr });
         const buffer = this.audioCtx.createBuffer(2, ir.length, sr);
         buffer.getChannelData(0).set(ir.getChannelData(0));
         buffer.getChannelData(1).set(ir.getChannelData(1));
@@ -575,16 +599,24 @@ export class SynthEngine {
             this.reverbState.irPreDelay = Math.max(0, Number(params.preDelay) || 0);
             this.reverbState.size = Number.isFinite(Number(params.size)) ? Number(params.size) : 35;
             this.reverbState.lowCut = Number.isFinite(Number(params.lowCut)) ? Number(params.lowCut) : 150;
+            this.reverbState.diffusion = Number.isFinite(Number(params.diffusion)) ? Number(params.diffusion) : 50;
+            this.reverbState.modulation = Number.isFinite(Number(params.modulation)) ? Number(params.modulation) : 25;
+            this.reverbState.highDamp = Number.isFinite(Number(params.highDamp)) ? Number(params.highDamp) : 12000;
+            this.reverbState.shaper = params.shaper || null;
+            this.reverbState.shaperTarget = resolveReverbShaperTarget(params.shaperTarget);
         }
         if (!this.audioCtx || !this.wetGainNode || !params) return;
         const now = this.audioCtx.currentTime;
         const mixNorm = Math.max(0, Math.min(100, Number(params.mix) || 0)) / 100;
 
         if (!params.enabled) {
+            clearTimeout(this._reverbIRTimer);
+            this._reverbIRTimer = null;
             this.dryGainNode.gain.cancelScheduledValues(now);
             this.wetGainNode.gain.cancelScheduledValues(now);
-            this.dryGainNode.gain.value = 1;
-            this.wetGainNode.gain.value = 0;
+            this.dryGainNode.gain.setTargetAtTime(1, now, 0.008);
+            this.wetGainNode.gain.setTargetAtTime(0, now, 0.008);
+            this._applyLiveReverbIRToVoices(null, 0);
             return;
         }
 
@@ -595,14 +627,44 @@ export class SynthEngine {
         const mode = this.reverbState.mode;
         const size = this.reverbState.size;
         const lowCut = this.reverbState.lowCut;
-        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}`;
+        const diffusion = this.reverbState.diffusion;
+        const modulation = this.reverbState.modulation;
+        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
+        // Perceptual DRY/WET curve (0 at 0%, pow(mix, 1.35) above); glides in < 1 ms, no buffer rebuild.
+        const wetLaw = mixNorm > 0 ? Math.pow(mixNorm, 1.35) : 0;
+        this.wetGainNode.gain.cancelScheduledValues(now);
+        this.dryGainNode.gain.cancelScheduledValues(now);
+        this.wetGainNode.gain.setTargetAtTime(wetLaw, now, 0.008);
+        this.dryGainNode.gain.setTargetAtTime(1 - wetLaw, now, 0.008);
+        // IR-shaping edits trail by 80 ms so a slider drag swaps the convolver buffer once per settle.
         if (key !== this._reverbIRKey) {
             this._reverbIRKey = key;
-            this.reverbNode.buffer = this._buildReverbIR(decay, damp, pre, mode, size, lowCut);
+            clearTimeout(this._reverbIRTimer);
+            this._reverbIRTimer = setTimeout(() => {
+                this._reverbIRTimer = null;
+                const ir = this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion, modulation);
+                this.reverbNode.buffer = ir;
+                this._applyLiveReverbIRToVoices(ir, wetLaw);
+            }, 80);
+        } else {
+            this._applyLiveReverbIRToVoices(null, wetLaw);
         }
+    }
 
-        this.wetGainNode.gain.setTargetAtTime(mixNorm, now, 0.03);
-        this.dryGainNode.gain.setTargetAtTime(1 - mixNorm, now, 0.03);
+    /**
+     * Pushes the live reverb IR into every per-voice convolver and sets the per-voice wet send.
+     * ir=null keeps the current convolver buffer (mix-only edit). Voices muted by 04 REVERB keep wet 0.
+     */
+    _applyLiveReverbIRToVoices(ir, wetLaw) {
+        if (!this.audioCtx) return;
+        const now = this.audioCtx.currentTime;
+        for (const voice of this.trackVoices.values()) {
+            if (!voice.reverbConvolver || !voice.reverbGain) continue;
+            if (ir) voice.reverbConvolver.buffer = ir;
+            const on = voice.reverbEnabled !== false && this.reverbState.enable;
+            voice.reverbGain.gain.cancelScheduledValues(now);
+            voice.reverbGain.gain.setTargetAtTime(on ? wetLaw : 0, now, 0.008);
+        }
     }
 
     /**
@@ -765,6 +827,11 @@ export class SynthEngine {
         lp.type = 'lowpass';
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
+        // Live DAMP lowpass on the wet return (parks at 20 kHz = transparent; swept by the WET/DAMP shaper tick).
+        const dampFilter = ctx.createBiquadFilter();
+        dampFilter.type = 'lowpass';
+        dampFilter.frequency.value = 20000;
+        dampFilter.Q.value = 0.707;
         const wet = ctx.createGain(); wet.gain.value = 0;
         const out = ctx.createGain();
         out.gain.value = 1.0;
@@ -773,7 +840,8 @@ export class SynthEngine {
         delay.connect(convolver);
         convolver.connect(lp);
         lp.connect(hp);
-        hp.connect(wet);
+        hp.connect(dampFilter);
+        dampFilter.connect(wet);
         wet.connect(out);
 
         this.masterSumNode.connect(send);
@@ -781,7 +849,30 @@ export class SynthEngine {
 
         // Live-audition registry (read-only probe surface): wet gain + module-enabled state per open Reverb Lab handle.
         let labEnabled = enabled;
-        const labEntry = { wetGain: wet, enabled: () => labEnabled };
+        let labWetBase = 0;
+        const labEntry = {
+            wetGain: wet,
+            enabled: () => labEnabled,
+            // Live WET shaper: gates / ducks the audition return with the same reverbWetGain the offline render uses.
+            applyShaper: (timeSec) => {
+                if (!labEnabled) return;
+                const tr = (useAppStore.getState().tracks || []).find((x) => x.id === useAppStore.getState().selectedTrackId) || (useAppStore.getState().tracks || [])[0];
+                const rv = tr?.mappingModules?.reverb;
+                const st = useAppStore.getState();
+                const shaperLive = Boolean(rv?.soundShaper?.enabled) && st.rackBypassed !== true;
+                const target = resolveReverbShaperTarget(st.reverbShaperTarget);
+                const on = shaperLive && target === 'wet';
+                const g = on ? reverbWetGain(rv.soundShaper, timeSec, this.currentBpm || 120) : 1;
+                wet.gain.cancelScheduledValues(ctx.currentTime);
+                wet.gain.setTargetAtTime(labWetBase * g, ctx.currentTime, 0.008);
+                // DAMP: log-sweep 500 Hz..18 kHz with the shaper excursion (INV / TALK DEPTH respected); else park at 20 kHz.
+                const sweep = shaperLive && target === 'highDamp';
+                const e = sweep ? reverbShaperExcursion(rv.soundShaper, timeSec, this.currentBpm || 120) : 0;
+                const lo = Math.log(500); const hi = Math.log(18000);
+                const modFreqHz = sweep ? Math.exp(lo + (hi - lo) * e) : 20000;
+                dampFilter.frequency.setTargetAtTime(modFreqHz, ctx.currentTime, 0.015);
+            },
+        };
         this._labAuditions = this._labAuditions || new Set();
         this._labAuditions.add(labEntry);
         const update = (p = {}) => {
@@ -795,7 +886,8 @@ export class SynthEngine {
             delay.delayTime.setTargetAtTime(pd, t, 0.01);
             lp.frequency.setTargetAtTime(hz, t, 0.01);
             hp.frequency.setTargetAtTime(lc, t, 0.01);
-            wet.gain.setTargetAtTime(labEnabled ? Math.sin(theta) * 0.8 : 0, t, labEnabled ? 0.01 : 0.015);
+            labWetBase = labEnabled ? Math.sin(theta) * 0.8 : 0;
+            wet.gain.setTargetAtTime(labWetBase, t, labEnabled ? 0.01 : 0.015);
         };
         update({});
 
@@ -1522,7 +1614,13 @@ export class SynthEngine {
         reverbIn.connect(reverbDry);
         reverbDry.connect(reverbOut);
         reverbIn.connect(reverbConvolver);
-        reverbConvolver.connect(reverbGain);
+        // Per-voice live DAMP filter (20 kHz = transparent default): convolver -> damp -> wet send.
+        const reverbDampFilter = ctx.createBiquadFilter();
+        reverbDampFilter.type = 'lowpass';
+        reverbDampFilter.frequency.value = 20000;
+        reverbDampFilter.Q.value = 0.707;
+        reverbConvolver.connect(reverbDampFilter);
+        reverbDampFilter.connect(reverbGain);
         reverbGain.connect(reverbOut);
         // 09 RHYTHM DRY/WET (live): dry tap pre-gate (d) + wet = gated signal (w), summed into the pan stage.
         const densityDryGain = ctx.createGain();
@@ -1574,7 +1672,7 @@ export class SynthEngine {
                 high: eqHigh
             },
             eqTopology: 'api',
-            reverbIn, reverbDry, reverbConvolver, reverbGain, reverbOut,
+            reverbIn, reverbDry, reverbConvolver, reverbDampFilter, reverbGain, reverbOut,
             pannerNode, gainNode, gateNode, analyser,
             filterModuleDryGain, filterModuleWetGain, densityDryGain, densityWetGain, panDryGain, panWetGain, driveDryGain, driveWetGain, // DRY/WET taps
             dryGainNode, wetGainNode, // Hard bypass nodes
@@ -2181,6 +2279,48 @@ export class SynthEngine {
         return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop };
     }
 
+    /**
+     * Live Sound Shaper on the 04 REVERB bus (WET | SIZE | DIFF | DAMP). Pure AudioParam ramps, no buffer work.
+     * WET gates the global wet gain; DAMP log-sweeps the live damp filter (500 Hz..18 kHz); SIZE / DIFF apply a
+     * subtle per-voice wet contour. Parks at the static anchor when the shaper is off, so static edits stay intact.
+     */
+    _applyLiveReverbShaper(timeSec) {
+        if (!this.audioCtx || !this.wetGainNode || !this.reverbState) return;
+        const rs = this.reverbState;
+        const now = this.audioCtx.currentTime;
+        const shaper = rs.shaper;
+        const live = Boolean(rs.enable && shaper && shaper.enabled);
+        const target = rs.shaperTarget || 'wet';
+        const bpm = this.currentBpm || 120;
+        const e = live ? reverbShaperExcursion(shaper, timeSec, bpm) : 0;
+        const TAU = 0.015;
+
+        if (this.liveReverbDampFilter) {
+            const lo = Math.log(500);
+            const hi = Math.log(18000);
+            const hz = live && target === 'highDamp'
+                ? Math.exp(lo + (hi - lo) * e)
+                : Math.max(500, Math.min(18000, rs.highDamp || 12000));
+            this.liveReverbDampFilter.frequency.setTargetAtTime(hz, now, TAU);
+        }
+
+        const wetBase = rs.enable ? Math.pow(Math.max(0, Math.min(1, rs.wetRatio)), 1.35) : 0;
+        const wetGain = live && target === 'wet' ? reverbWetGain(shaper, timeSec, bpm) : 1;
+        this.wetGainNode.gain.setTargetAtTime(wetBase * wetGain, now, TAU);
+
+        // SIZE / DIFF: subtle per-voice wet contour (+/- 25%), applied on top of the static per-voice wet law.
+        const contour = live && (target === 'size' || target === 'diffusion') ? 1 + 0.25 * (e * 2 - 1) : 1;
+        const voiceWet = rs.enable ? Math.pow(Math.max(0, Math.min(1, rs.wetRatio)), 1.35) * contour : 0;
+        const dampHz = live && target === 'highDamp'
+            ? Math.exp(Math.log(500) + (Math.log(18000) - Math.log(500)) * e)
+            : Math.max(500, Math.min(18000, rs.highDamp || 12000));
+        for (const voice of this.trackVoices.values()) {
+            if (!voice.reverbGain || voice.reverbEnabled === false) continue;
+            voice.reverbGain.gain.setTargetAtTime(Math.max(0, voiceWet), now, TAU);
+            if (voice.reverbDampFilter) voice.reverbDampFilter.frequency.setTargetAtTime(dampHz, now, TAU);
+        }
+    }
+
     /** 30 ms control-rate modulator: runs only while the transport is playing (cleared in stop()). */
     _startShaperModulator() {
         if (this._shaperTimer) return;
@@ -2193,6 +2333,8 @@ export class SynthEngine {
                 this._applyModuleShaperLive(voice, clock.timeSec);
                 this._recordDspTap(trackId, voice);
             }
+            if (this._labAuditions) this._labAuditions.forEach((a) => a.applyShaper?.(clock.timeSec));
+            this._applyLiveReverbShaper(clock.timeSec);
         }, 20);
     }
 
@@ -2554,7 +2696,7 @@ export class SynthEngine {
             voice.filterNode, voice.preDriveGain, voice.preHpf, voice.midFocusEq, voice.driveNode, voice.postLpf, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
             voice.sculptBite, voice.sculptVca, voice.dynComp, voice.tiltLow, voice.tiltHigh,
             voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
-            voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbGain, voice.reverbOut,
+            voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbDampFilter, voice.reverbGain, voice.reverbOut,
             voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
         ].filter(Boolean).forEach((n) => { try { n.disconnect(); } catch (e) {} });
         ['preDriveGain', 'sculptBite', 'sculptVca', 'dynComp', 'delayIn', 'delayDry', 'delayNode', 'delayFeedback', 'delayWet', 'delayOut'].forEach((k) => { voice[k] = null; });
@@ -2997,7 +3139,7 @@ export class SynthEngine {
             cfg.reverbPreset = cfg.reverbMode;
             cfg.reverbDecay = Number(rm.decay) || 2.0;
             const rmDamp = Number(rm.damping || rm.damp);
-            cfg.reverbDamp = rmDamp > 100 ? Math.max(1000, Math.min(20000, rmDamp)) : 6000;
+            cfg.reverbDamp = rmDamp > 100 ? Math.max(500, Math.min(20000, rmDamp)) : 6000;
             cfg.reverbWet = Math.max(0, Math.min(100, Number(rm.mix ?? 30))) / 100;
             cfg.irPreDelay = Number(rm.preDelay) || 0;
             // Per-track IR assignment (resolved against the IREngine buffer cache at render time)
@@ -3006,10 +3148,14 @@ export class SynthEngine {
             cfg.irReverse = Boolean(rm.irReverse);
             cfg.reverbSize = Number(rm.size ?? 35);
             cfg.reverbLowCut = Number(rm.lowCut ?? 150);
+            cfg.reverbDiffusion = Number(rm.diffusion ?? 50);
+            cfg.reverbModulation = Number(rm.modulation ?? 25);
+            cfg.reverbHighDamp = Number(rm.highDamp ?? rm.damping ?? 12000);
             cfg.reverbDecay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(rm.decay) || 2.0));
             cfg.reverbPreDelay = Math.max(0, Math.min(250, Number(rm.preDelay) || 0));
             // SPACE BLOOM (Sound Shaper on 04 REVERB): wet send envelope, bypassed while RAW
             cfg.reverbShaper = globalConfig?.rackBypassed !== true && rm.enabled !== false && rm.soundShaper?.enabled ? rm.soundShaper : null;
+            cfg.reverbShaperTarget = resolveReverbShaperTarget(globalConfig?.reverbShaperTarget ?? useAppStore.getState().reverbShaperTarget);
         }
 
         // Unified flag resolution (Master Bypass RAW == every module manually OFF). Per-module state in
@@ -3091,10 +3237,12 @@ export class SynthEngine {
      * Pitch (scale / register / depth) and density modules are resolved via _buildTrackConfig and
      * fed to the unchanged frequency / timing / trigger math in _renderTrackPCM.
      */
-    async generateTrackBuffer(track, globalConfig) {
+    async generateTrackBuffer(track, globalConfig, renderOpts = null) {
         this.initAudioContext();
         this._compositeDirty = true;
         const cfg = this._buildTrackConfig(track, globalConfig);
+        // Live playback buffers skip the offline reverb bake: the per-voice convolver is the sole live reverb.
+        if (renderOpts && renderOpts.skipReverb) cfg.skipReverb = true;
         const st = this._getRenderState(track.id);
         // Hermetic isolation: fresh DSP state per render, so no 20 ms parameter smoothing (or any
         // other residual) from a previous render / sibling track can influence this track's PCM.
@@ -3195,9 +3343,10 @@ export class SynthEngine {
         // real waveform once, then render the background tracks in the same batch.
         const primaryId = (globalConfig && globalConfig.selectedTrackId) || (list[0] && list[0].id);
         const primaryIdx = Math.max(0, list.findIndex((t) => t.id === primaryId));
-        const primaryFresh = list.length > 0 ? await this.generateTrackBuffer(list[primaryIdx], globalConfig) : null;
+        const liveOpts = { skipReverb: true };
+        const primaryFresh = list.length > 0 ? await this.generateTrackBuffer(list[primaryIdx], globalConfig, liveOpts) : null;
         const backgroundFresh = await Promise.all(
-            list.map((t, idx) => (idx === primaryIdx ? null : this.generateTrackBuffer(t, globalConfig)))
+            list.map((t, idx) => (idx === primaryIdx ? null : this.generateTrackBuffer(t, globalConfig, liveOpts)))
         );
         const results = backgroundFresh.map((b, idx) => (idx === primaryIdx ? primaryFresh : b));
 
@@ -3254,7 +3403,7 @@ export class SynthEngine {
     }
 
     async _regenerateTrackBufferInner(track, globalConfig) {
-        const fresh = await this.generateTrackBuffer(track, globalConfig);
+        const fresh = await this.generateTrackBuffer(track, globalConfig, { skipReverb: true });
 
         const voice = this.trackVoices.get(track.id) || this.createTrackChannelStrip(track.id, track);
 
@@ -3368,6 +3517,7 @@ export class SynthEngine {
             st.reverbState.mode = resolveReverbMode(config.reverbMode);
             st.reverbState.preset = st.reverbState.mode;
             st.reverbState.shaper = config.reverbShaper || null;
+            st.reverbState.shaperTarget = resolveReverbShaperTarget(config.reverbShaperTarget);
             st.reverbState.bpm = config.bpm ?? config.tempo ?? this.currentBpm;
             st.reverbState.decaySec = config.reverbDecay;
             st.reverbState.dampHz = config.reverbDamp;
@@ -3379,6 +3529,9 @@ export class SynthEngine {
             st.reverbState.irReverse = Boolean(config.irReverse);
             st.reverbState.size = Number.isFinite(Number(config.reverbSize)) ? Number(config.reverbSize) : 35;
             st.reverbState.lowCut = Number.isFinite(Number(config.reverbLowCut)) ? Number(config.reverbLowCut) : 150;
+      st.reverbState.diffusion = Number.isFinite(Number(config.reverbDiffusion)) ? Number(config.reverbDiffusion) : 50;
+      st.reverbState.modulation = Number.isFinite(Number(config.reverbModulation)) ? Number(config.reverbModulation) : 25;
+      st.reverbState.highDamp = Number.isFinite(Number(config.reverbHighDamp)) ? Number(config.reverbHighDamp) : 12000;
         }
 
         const telemetryData = st.telemetryData;
@@ -4485,7 +4638,7 @@ export class SynthEngine {
         this.applyStereoPan(st, config);
 
         // Render Reverb Engine (Dual Mode: Freeverb or OpenAIR IR Convolution), wrapped in the stereo RMS anchor
-        if (st.reverbState.enable && st.reverbState.wetRatio > 0.001) {
+        if (!(config && config.skipReverb) && st.reverbState.enable && st.reverbState.wetRatio > 0.001) {
             await this._applyRMSAnchor(st.audioDataL, st.audioDataR, async (bufL, bufR) => {
                 if ((st.reverbState.mode === 'ir' || st.reverbState.mode === 'conv') && st.reverbState.irEngine && st.reverbState.irEngine.isLoaded) {
                     // Render pure wet (wetRatio = 1 on copies), RMS-match to dry, then equal-power sum
@@ -4527,7 +4680,7 @@ export class SynthEngine {
                         st.reverbState.enable, st.reverbState.decaySec,
                         st.reverbState.dampHz, st.reverbState.wetRatio,
                         st.reverbState.mode, st.reverbState.size ?? 35,
-                        { preDelayMs: st.reverbState.irPreDelay, lowCutHz: st.reverbState.lowCut, bloomEnv: this._reverbBloomEnvelope(st, config, st.audioDataSize) }
+                        { preDelayMs: st.reverbState.irPreDelay, lowCutHz: st.reverbState.lowCut, diffusion: st.reverbState.diffusion, modulation: st.reverbState.modulation, highDampHz: st.reverbState.highDamp, bloomEnv: this._reverbBloomEnvelope(st, config, st.audioDataSize), morph: this._reverbMorph(st, st.audioDataSize) }
                     );
                 }
             });

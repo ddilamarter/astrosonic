@@ -6,6 +6,21 @@ import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
 import { VOLCA_HEADER_MIX_MODULES, VOLCA_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
+import { REVERB_PRESETS, REVERB_PRESET_NAMES, resolveReverbShaperTarget } from '../dsp/reverbCircuits.js';
+const REVERB_CUSTOM_TRIGGER_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut', 'highDamp']);
+const REVERB_SYNC_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut']);
+// Loaded presets: if the 7 reverb values do not exactly match REVERB_PRESETS[preset], the track reverts its label to 'Custom'.
+const syncTrackReverbPresetName = (track) => {
+  const rev = track?.mappingModules?.reverb;
+  if (!rev || rev.preset === 'Custom') return track;
+  const named = REVERB_PRESETS[rev.preset];
+  const matches = Boolean(named)
+    && REVERB_SYNC_KEYS.every((k) => Number(rev[k]) === named[k])
+    && Number(rev.highDamp ?? rev.damping) === named.highDamp;
+  if (matches) return track;
+  return { ...track, mappingModules: { ...track.mappingModules, reverb: { ...rev, preset: 'Custom' } } };
+};
+
 
 // Safe dataset for tracks whose custom_ vault record no longer exists
 const CUSTOM_FALLBACK_DATA_TYPE = 'psr-vela';
@@ -39,7 +54,7 @@ const customTrackMetadata = (dataType, customDatasets) => {
 };
 
 // RFC-010: the 5 Sound Shaper modules open as wider 2-bay split-panel windows.
-const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'DELAY'];
+const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'DELAY', 'REVERB'];
 
 // Master Bus snapshot hydration: whitelists known keys, falls back to the calibrated defaults.
 // Accepts the full masterBus shape (session / user presets) or a legacy { masterLimiterMode } stub.
@@ -74,8 +89,27 @@ const normalizeMasterBusState = (incoming, fallback) => {
     limiterMode: normalizeLimiterMode(src.limiterMode ?? src.masterLimiterMode ?? base.limiterMode),
   };
 };
+// Per-lab minimum size floor. Enforced on open and on every rect write, overriding any narrower cached rect.
+const LAB_MIN_SIZE = Object.freeze({ REVERB: Object.freeze({ w: 820, h: 460 }) });
+const enforceLabFloor = (type, rect) => {
+  const floor = LAB_MIN_SIZE[type];
+  if (!floor || !rect || typeof rect !== 'object') return rect;
+  const out = { ...rect };
+  if (Number.isFinite(out.w)) out.w = Math.max(floor.w, out.w);
+  if (Number.isFinite(out.h)) out.h = Math.max(floor.h, out.h);
+  return out;
+};
+// Minimum open-time origin per lab (clears the C2 strip on the left and the transport / waveform bar on top).
+const LAB_OPEN_ORIGIN = Object.freeze({ REVERB: Object.freeze({ x: 168, y: 184 }) });
+const placeLabOnOpen = (type, rect) => {
+  const origin = LAB_OPEN_ORIGIN[type];
+  if (!origin || !rect || typeof window === 'undefined') return rect;
+  const x = Math.max(16, Math.min(window.innerWidth - rect.w - 16, Math.max(origin.x, rect.x)));
+  const y = Math.max(16, Math.min(window.innerHeight - rect.h - 16, Math.max(origin.y, rect.y)));
+  return { ...rect, x, y };
+};
 const DEFAULT_LAB_RECTS = {
-  REVERB: { x: 140, y: 70, w: 740, h: 680 },
+  REVERB: { x: 168, y: 184, w: 820, h: 460 },
   PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
   OBSERVATORY: { x: 180, y: 80, w: 840, h: 580 },
   MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
@@ -83,7 +117,7 @@ const DEFAULT_LAB_RECTS = {
   ...Object.fromEntries(
     ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
-      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : { w: 460, h: 352 }) },
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : k === 'SCULPT' ? { w: 430, h: 295 } : { w: 460, h: 352 }) },
     ])
   ),
 };
@@ -215,7 +249,7 @@ export const INITIAL_BOOT_STATE = Object.freeze({
 });
 
 // Sound Shaper (Volca-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
-const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
+const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
 export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
 // Pure rhythm masks for the Volca Sound Shaper 8-step strip (1 = gate open).
 export const SHAPER_PRESET_MASKS = Object.freeze({
@@ -270,7 +304,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     pan: { enabled: true, panLeft: INITIAL_BOOT_STATE.pan.panLeft, panRight: INITIAL_BOOT_STATE.pan.panRight, mix: 100, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
     density: { enabled: true, rate: 4, mix: 100, soundShaper: createSoundShaper() },
-    reverb: { mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25, enabled: true }
+    reverb: { mode: 'room', preset: 'Tight Studio Room', ...REVERB_PRESETS['Tight Studio Room'], damping: REVERB_PRESETS['Tight Studio Room'].highDamp, mix: 30, enabled: true, soundShaper: { ...createSoundShaper(), preset: '4/4', stepDiv: '1/4', sync: true, mode: 'synced' } }
   },
   dataSculpting: {
     slew: { enabled: true, amount: 20 },
@@ -360,7 +394,7 @@ export const useAppStore = create(persist((set, get) => ({
     const mb = preset.masterBus || {};
     const s0 = get();
     const known = new Set((s0.customDatasets || []).map((c) => c.id));
-    const tracks = buildTracksFromSnapshot(preset.tracks).map((t) => (
+    const tracks = buildTracksFromSnapshot(preset.tracks).map((t) => syncTrackReverbPresetName(
       isCustomId(t.dataType) && !known.has(t.dataType)
         ? { ...t, dataType: CUSTOM_FALLBACK_DATA_TYPE, modulationMatrix: cloneMatrixForDataType(t.modulationMatrix, CUSTOM_FALLBACK_DATA_TYPE) }
         : t
@@ -440,13 +474,16 @@ export const useAppStore = create(persist((set, get) => ({
 
   // --- MULTI-TRACK STATE ---
   selectedTrackId: 1,
-  tracks: FLAGSHIP_PRESET ? buildTracksFromSnapshot(FLAGSHIP_PRESET.tracks) : [createTrack(1, 1)],
+  tracks: FLAGSHIP_PRESET ? buildTracksFromSnapshot(FLAGSHIP_PRESET.tracks).map((t) => syncTrackReverbPresetName(t)) : [createTrack(1, 1)],
 
   // --- GLOBAL TRANSPORT STATE ---
   isPlaying: false,
   // Global Rack Bypass (RAW / FX): volatile, never persisted (resets on reload)
   rackBypassed: false,
   toggleRackBypass: () => set((s) => ({ rackBypassed: !s.rackBypassed })),
+  // 04 REVERB Sound Shaper target: 'wet' (default gate / duck of the wet send) | 'size' | 'damping'.
+  reverbShaperTarget: 'wet',
+  setReverbShaperTarget: (t) => set({ reverbShaperTarget: resolveReverbShaperTarget(t) }),
   // Amalgamation Lab master A/B bypass for all kinetic CV modulation: volatile, never persisted
   amalgamationEnabled: true,
   toggleAmalgamationEnabled: () => set((state) => ({ amalgamationEnabled: !state.amalgamationEnabled })),
@@ -513,7 +550,9 @@ export const useAppStore = create(persist((set, get) => ({
     slewEnabled: false,
     slewAttack: 100,
     slewDecay: 500,
-    invert: false
+    invert: false,
+    bite: 0,
+    mix: 100
   },
 
   // --- MASTER RACK & EFFECTS (COLUMN 3) ---
@@ -609,7 +648,7 @@ export const useAppStore = create(persist((set, get) => ({
     const cur = s.floatingLabs[type];
     if (!cur) return {};
     const z = s.labZCounter + 1;
-    let rect = cur.rect;
+    let rect = placeLabOnOpen(type, enforceLabFloor(type, cur.rect));
     if (type.startsWith('MOD_')) {
       // Nudge +28,+28 when another open MOD_* window already occupies the same (x, y).
       const collides = Object.keys(s.floatingLabs).some((k) =>
@@ -670,7 +709,7 @@ export const useAppStore = create(persist((set, get) => ({
   setFloatingLabRect: (type, rect) => set((s) => {
     const cur = s.floatingLabs[type];
     if (!cur) return {};
-    return { floatingLabs: { ...s.floatingLabs, [type]: { ...cur, rect: { ...cur.rect, ...rect } } } };
+    return { floatingLabs: { ...s.floatingLabs, [type]: { ...cur, rect: enforceLabFloor(type, { ...cur.rect, ...rect }) } } };
   }),
   theme: 'default',
   visMode: 'timeline', // 'timeline' | 'off'
@@ -835,9 +874,11 @@ export const useAppStore = create(persist((set, get) => ({
       : (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
       ? Math.max(0, Math.min(88, Number(rawVal)))
       : rawVal;
+    // 04 REVERB: any manual edit of one of the 7 shaping controls reverts the preset label to 'Custom'.
+    const markCustom = moduleName === 'reverb' && REVERB_CUSTOM_TRIGGER_KEYS.includes(paramKey);
     return {
     tracks: s.tracks.map((t) => (t.id === trackId && t.mappingModules[moduleName])
-      ? { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], [paramKey]: val } } }
+      ? { ...t, mappingModules: { ...t.mappingModules, [moduleName]: { ...t.mappingModules[moduleName], [paramKey]: val, ...(markCustom ? { preset: 'Custom' } : {}) } } }
       : t)
     };
   }),
@@ -1085,6 +1126,16 @@ export const useAppStore = create(persist((set, get) => ({
     };
   }),
   updateReverb: (updates) => set((s) => ({ reverb: { ...s.reverb, ...updates } })),
+  // 04 REVERB factory presets: applying one sets all 7 controls at once; any manual slider edit reverts the name to 'Custom'.
+  applyReverbPreset: (trackId, presetName) => set((s) => {
+    const p = REVERB_PRESETS[presetName];
+    if (!p) return {};
+    return {
+      tracks: s.tracks.map((t) => (t.id === trackId && t.mappingModules?.reverb
+        ? { ...t, mappingModules: { ...t.mappingModules, reverb: { ...t.mappingModules.reverb, ...p, damping: p.highDamp, preset: presetName } } }
+        : t)),
+    };
+  }),
 
   setTheme: (theme) => {
     set({ theme });
@@ -1162,6 +1213,7 @@ export const useAppStore = create(persist((set, get) => ({
       reverbDamp: Number(trackRev.damping || trackRev.damp) || 6000,
       reverbWet: Math.max(0, Math.min(100, Number(trackRev.mix ?? 30))) / 100,
       irPreDelay: Number(trackRev.preDelay) || 0,
+      reverbShaperTarget: s.reverbShaperTarget || 'wet',
 
       mapPan: s.pan.enabled,
       panDepth: (Number(s.pan.panRight) - Number(s.pan.panLeft)) / 2,
@@ -1180,7 +1232,9 @@ export const useAppStore = create(persist((set, get) => ({
       sculptSlew: s.sculpt.slewEnabled,
       slewAttack: s.sculpt.slewAttack,
       slewDecay: s.sculpt.slewDecay,
-      sculptInvert: s.sculpt.invert
+      sculptInvert: s.sculpt.invert,
+      sculptBite: Number(s.sculpt.bite) || 0,
+      sculptMix: Math.max(0, Math.min(100, Number(s.sculpt.mix ?? 100)))
     };
   }
 }), {

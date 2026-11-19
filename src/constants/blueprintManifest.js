@@ -81,10 +81,10 @@ export const ZONE_C1_TILT_SLOT = 'c1-tilt-fader';
 // of the 5 eligible modules (02 PITCH, 05 FILTER, 06 OVERDRIVE, 08 PAN, 09 RHYTHM, 10 DELAY). Deliberately NOT part of
 // MODULE_BOM, so C2_FACEPLATE_SCHEMA and its Tier 2 readouts are unchanged.
 export const ZONE_C2_MIX_SLOT = 'c2-module-mix';
-export const VOLCA_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
+export const VOLCA_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
 // Per-module DRY/WET default (and double-click reset). 06 OVERDRIVE defaults to 50% parallel grit; 10 DELAY keeps its
 // factory 30% send; all others 100%.
-export const VOLCA_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30 });
+export const VOLCA_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30, reverb: 30 });
 
 // Canonical Module 10 (Delay) feedback ceiling (gain) and its percent-scale equivalent.
 export const DELAY_FEEDBACK_MAX = 0.88;
@@ -170,6 +170,7 @@ export const ZONE_C3 = Object.freeze({
 export const MODULE_BOM = Object.freeze({
   sculpt: Object.freeze([
     Object.freeze({ key: 'slewAttack', label: 'SMOOTH', unit: 'ms' }),
+    Object.freeze({ key: 'bite', label: 'BITE', unit: '%' }),
     Object.freeze({ key: 'invert', label: 'INVERT', unit: 'bool' })
   ]),
   pitch: Object.freeze([
@@ -189,7 +190,7 @@ export const MODULE_BOM = Object.freeze({
     Object.freeze({ key: 'decay', label: 'DECAY', unit: 's' }),
     Object.freeze({ key: 'size', label: 'SIZE', unit: '%' }),
     Object.freeze({ key: 'lowCut', label: 'LOCUT', unit: 'Hz' }),
-    Object.freeze({ key: 'mix', label: 'MIX', unit: '%' })
+    Object.freeze({ key: 'damping', label: 'DAMP', unit: '%' })
   ]),
   filter: Object.freeze([
     Object.freeze({

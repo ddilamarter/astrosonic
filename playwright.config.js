@@ -30,9 +30,9 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'npm run dev -- --port 3000',
+    command: 'npm run dev -- --port 3000 --strictPort --open=false',
     url: `http://${HOST}:${PORT}`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: true,
     timeout: 120_000
   }
 });

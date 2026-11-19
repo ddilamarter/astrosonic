@@ -10,6 +10,7 @@ import {
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
 } from '../../dsp/soundShaperEngine.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
+import { reverbWetGain, resolveReverbShaperTarget, REVERB_SHAPER_TARGETS, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ } from '../../dsp/reverbCircuits.js';
 
 // Pre-voiced macro badges + target faders per eligible module (fixed mapping, no dropdowns).
 export const SHAPER_MACROS = Object.freeze({
@@ -19,10 +20,11 @@ export const SHAPER_MACROS = Object.freeze({
   pan: { macroName: 'SPATIAL ORBIT', targets: ['offset', 'width'] },
   delay: { macroName: 'DUB THROW', targets: ['mix', 'feedback'], ceilings: { feedback: 0.88 } },
   density: { macroName: 'RATCHET PULSE', targets: ['depth', 'gate'] },
+  reverb: { macroName: 'SPACE BLOOM', targets: ['size', 'mix'] },
 });
 
 // Modules whose left-bay header carries the compact inline DRY/WET mix fader (02 / 05 / 06 / 08 / 09 / 10).
-const HEADER_MIX_MODULES = new Set(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay']);
+const HEADER_MIX_MODULES = new Set(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
 
 // Macro target -> rendered fader data-param-key (pitch.slew drives Glide; pan.width drives Modulation Depth).
 const TARGET_PARAM_KEYS = Object.freeze({ slew: 'glide', width: 'depth' });
@@ -62,12 +64,16 @@ export const GHOST_FADER_KEYS = Object.freeze({
   pan: ['panLeft', 'panRight'],
   density: ['depth', 'gate'],
   delay: ['feedback', 'mix'],
+  reverb: ['size', 'mix'],
 });
 
 // Ghost needles rendered per module. 02 PITCH: needle1 rides the Glide slider, needle2 rides the Modulation Depth slider.
 // 06 OVERDRIVE: GRIT PULSE owns DRIVE CORRIDOR only; Mid Focus (tone) is static EQ.
 // 08 PAN: the single orbit needle rides the ORBIT CORRIDOR (panLeft..panRight) on the panLeft track.
-export const GHOST_NEEDLE_COUNT = Object.freeze({ pitch: 2, overdrive: 1, pan: 1, delay: 1 });
+// 04 REVERB Sound Shaper target -> Left Bay fader data-param-key (WET rides the DRY/WET header fader).
+export const REVERB_TARGET_KEY = Object.freeze({ wet: 'mix', size: 'size', diffusion: 'diffusion', highDamp: 'highDamp' });
+const REVERB_TARGET_LABEL = Object.freeze({ wet: 'WET', size: 'SIZE', diffusion: 'DIFF', highDamp: 'DAMP' });
+export const GHOST_NEEDLE_COUNT = Object.freeze({ pitch: 2, overdrive: 1, pan: 1, delay: 1, reverb: 1 });
 // 08 PAN corridor thumbs report a 0-1000 track index; these bounds map it to the -100..+100 UI units.
 const PAN_RANGE_MIN = -100;
 const PAN_RANGE_MAX = 100;
@@ -127,6 +133,36 @@ export function delayTelemetryNorms(feedbackPct, shaper) {
 export function computeDelayVisualNeedle(feedbackPct, shaper, timeSec, bpm) {
   const { anchorNorm, targetNorm } = delayTelemetryNorms(feedbackPct, shaper);
   if (targetNorm === null) return { anchorNorm, targetNorm, needleNorm: anchorNorm };
+  const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod);
+  const env = Math.max(OD_VISUAL_DECAY_FLOOR, Math.abs(unit * 2 - 1));
+  const needleNorm = clamp01(anchorNorm + (targetNorm - anchorNorm) * env);
+  return { anchorNorm, targetNorm, needleNorm };
+}
+
+// 04 REVERB Sound Shaper telemetry (UI only; audio stays on reverbWetGain / reverbShapedParam). All bases run 0..100 %.
+// target 'wet': anchor = resting DRY/WET (the open level), target hairline = gate floor wet * (1 - |TALK DEPTH|).
+// target 'size' / 'diffusion' / 'highDamp': anchor = resting value, target = peak excursion toward the extreme scaled by |TALK DEPTH|.
+// Null target when shaper OFF.
+export function reverbTelemetryNorms(basePct, shaper, target = 'size') {
+  const s = clamp01((Number(basePct) || 0) / 100);
+  const depth = Number(shaper?.depth) || 0;
+  const mag = Math.min(1, Math.abs(depth));
+  const engaged = Boolean(shaper?.enabled) && depth !== 0;
+  if (target === 'wet') {
+    if (!engaged) return { anchorNorm: s, targetNorm: null };
+    return { anchorNorm: s, targetNorm: clamp01(s * (1 - mag)) };
+  }
+  const anchorNorm = depth < 0 ? 1 : s;
+  if (!engaged) return { anchorNorm, targetNorm: null };
+  const targetNorm = depth < 0 ? 1 - mag * (1 - s) : s + mag * (1 - s);
+  return { anchorNorm, targetNorm: clamp01(targetNorm) };
+}
+export function computeReverbVisualNeedle(basePct, shaper, timeSec, bpm, target = 'size') {
+  const { anchorNorm, targetNorm } = reverbTelemetryNorms(basePct, shaper, target);
+  if (targetNorm === null) return { anchorNorm, targetNorm, needleNorm: anchorNorm };
+  if (target === 'wet') {
+    return { anchorNorm, targetNorm, needleNorm: clamp01(anchorNorm * reverbWetGain(shaper, timeSec, bpm)) };
+  }
   const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod);
   const env = Math.max(OD_VISUAL_DECAY_FLOOR, Math.abs(unit * 2 - 1));
   const needleNorm = clamp01(anchorNorm + (targetNorm - anchorNorm) * env);
@@ -213,7 +249,11 @@ export function VolcaShaperSplit({ moduleName, children }) {
   // Ghost needles animate only while transport plays, the shaper is armed, RAW is off and depth is non-zero.
   const isPlaying = useAppStore((s) => s.isPlaying);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
+  const reverbTarget = resolveReverbShaperTarget(useAppStore((s) => s.reverbShaperTarget));
+  const setReverbShaperTarget = useAppStore((s) => s.setReverbShaperTarget);
   const ghostActive = Boolean(isPlaying && enabled && !rackBypassed && Number(depth) !== 0);
+  // Single mutually exclusive mode: FREE WAVE shows SWEEP RATE only; SYNCED shows the 1/2 | 1/4 | 1/8 division row only.
+  const isFreeWave = preset === 'free';
   // DRY/WET header mix (02 PITCH / 05 FILTER / 08 PAN / 09 RHYTHM): dims when the module or the rack is bypassed.
   const mixDefault = VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100;
   const mixValue = normalizeModuleMix(track?.mappingModules?.[moduleName]?.mix, mixDefault);
@@ -374,6 +414,27 @@ export function VolcaShaperSplit({ moduleName, children }) {
       driveGhost(0, fbInput, needleNorm);
       if (dubEl) dubEl.style.opacity = '0.9';
     };
+    // 04 REVERB ghost: one needle rides the fader of the active Sound Shaper target (WET -> DRY/WET header fader, SIZE, DAMPING).
+    const renderReverbBloom = (cfg, timeSec, bpm) => {
+      const bay = leftRef.current;
+      if (!bay) return;
+      const target = resolveReverbShaperTarget(useAppStore.getState().reverbShaperTarget);
+      const anchor = target === 'wet'
+        ? bay.querySelector('[data-slot="c2-wet-pip-rail"]')
+        : faderInput(bay, REVERB_TARGET_KEY[target]);
+      if (!anchor) return;
+      // WET anchors on the DRY/WET mix (%). SIZE / DIFF are already 0..100 %. HIGH DAMP's slider runs in Hz, so map it onto its 0..100 % track.
+      const basePct = target === 'wet'
+        ? (Number(cfg.baseMix) || 0)
+        : target === 'highDamp'
+          ? clamp01((Number(anchor.value) - REVERB_HIGHDAMP_MIN_HZ) / (REVERB_HIGHDAMP_MAX_HZ - REVERB_HIGHDAMP_MIN_HZ)) * 100
+          : Number(anchor.value);
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
+      const { needleNorm } = computeReverbVisualNeedle(basePct, shaperState, timeSec, bpm, target);
+      const [bloomEl] = needleRefs.current;
+      driveGhost(0, anchor, needleNorm);
+      if (bloomEl) bloomEl.style.opacity = '0.9';
+    };
     // 02 PITCH DEPTH ghost: visual envelope between the Modulation Depth anchor (resting value, or 100 % when INV is on) and the TALK DEPTH target hairline.
     // Depth needle is the primary glow (0.9); the Glide needle stays a subtle secondary (0.3).
     const renderPitchDepth = (cfg, timeSec, bpm) => {
@@ -422,6 +483,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
       else if (moduleName === 'overdrive') renderOverdriveGrit(cfg, timeSec, bpm);
       else if (moduleName === 'delay') renderDelayDub(cfg, timeSec, bpm);
       else if (moduleName === 'pitch') renderPitchDepth(cfg, timeSec, bpm);
+      else if (moduleName === 'reverb') renderReverbBloom(cfg, timeSec, bpm);
       else renderFaderGhosts(cfg, timeSec, bpm);
       raf = requestAnimationFrame(tick);
     };
@@ -435,7 +497,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
 
   return (
     <div className="grid grid-cols-[1fr_1.15fr] gap-4 h-full" data-slot="c2-shaper-split" data-module={moduleName}>
-      <div ref={leftRef} className="relative min-w-0 flex flex-col gap-2" data-slot="c2-shaper-left-bay">
+      <div ref={leftRef} className={`relative min-w-0 flex flex-col ${moduleName === 'reverb' ? 'gap-1.5' : 'gap-2'}`} data-slot="c2-shaper-left-bay">
         {HEADER_MIX_MODULES.has(moduleName) ? (
           <div
             className="flex flex-nowrap items-center gap-2 min-w-0 h-7 overflow-hidden"
@@ -443,7 +505,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
           >
             <span className="mode-dropdown-label whitespace-nowrap shrink-0">DRY/WET</span>
             <div
-              className={`min-w-0 shrink-0 transition-opacity ${mixDimmed ? 'opacity-40 transition-opacity' : ''}`}
+              className={`relative min-w-0 shrink-0 transition-opacity ${mixDimmed ? 'opacity-40 transition-opacity' : ''}`}
               data-slot="c2-module-mix"
               data-module-id={moduleName}
               data-param={`${moduleName}.mix`}
@@ -462,6 +524,28 @@ export function VolcaShaperSplit({ moduleName, children }) {
                 dataSlot="c2-module-mix-fader"
                 hideReadout
               />
+              {moduleName === 'reverb' && reverbTarget === 'wet' && enabled && (
+                <div
+                  data-slot="c2-wet-pip-rail"
+                  className="pointer-events-none absolute"
+                  style={{ left: 12, width: 96, top: '50%', height: 0 }}
+                >
+                  <div
+                    data-slot="c2-anchor-dot"
+                    data-anchor={clamp01(mixValue / 100).toFixed(3)}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                    style={{ left: `${clamp01(mixValue / 100) * 100}%`, top: 0, width: 5, height: 5, background: 'rgb(103, 232, 249)', boxShadow: '0 0 4px rgba(103, 232, 249, 0.8)' }}
+                  />
+                  {Number(depth) !== 0 && (
+                    <div
+                      data-slot="c2-target-hairline"
+                      data-target="min"
+                      className="absolute -translate-y-1/2"
+                      style={{ left: `${(reverbTelemetryNorms(mixValue, shaper, 'wet').targetNorm ?? 0) * 100}%`, top: 0, width: 0, height: 12, borderLeft: '1px dashed rgb(103, 232, 249)', opacity: 0.45 }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
             <span className="font-mono text-[10px] font-bold whitespace-nowrap min-w-[3.5rem] pr-1 text-right tabular-nums shrink-0 text-cyan-300">
               {`${Math.round(mixValue)}%`}
@@ -482,7 +566,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
             <div
               ref={(el) => { needleRefs.current[i] = el; }}
               data-slot="c2-shaper-ghost-needle"
-              data-anchor-key={(GHOST_FADER_KEYS[moduleName] ?? [])[i] ?? ''}
+              data-anchor-key={moduleName === 'reverb' ? REVERB_TARGET_KEY[reverbTarget] : ((GHOST_FADER_KEYS[moduleName] ?? [])[i] ?? '')}
               className="pointer-events-none absolute z-30 w-[3px] rounded-full"
               style={{ left: 0, top: 0, height: 0, opacity: 0, transform: 'translateX(-50%)', background: 'var(--accent)', boxShadow: '0 0 8px var(--accent)' }}
             />
@@ -490,13 +574,14 @@ export function VolcaShaperSplit({ moduleName, children }) {
         ))}
       </div>
       <div
-        className="min-w-0 flex flex-col gap-2"
+        className="min-w-0 flex flex-col gap-2 pr-4"
         data-slot="c2-shaper-right-bay"
         style={{ borderLeft: '1px solid var(--border)', paddingLeft: 12 }}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 min-w-0">
             <span className="whitespace-nowrap truncate text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300">SOUND SHAPER // {macro.macroName}</span>
+
             <Tooltip tip="Solid handle = your static anchor value. Glowing ghost needle = live modulated value driven by Sound Shaper. Unipolar Sweep (02 PITCH, 05 FILTER, 06 OVERDRIVE, 09 RHYTHM, 10 DELAY): the needle sweeps upward from the resting floor to the TALK DEPTH target hairline, and PLUCK/SWELL jump and decay back to the handle. Bipolar Pendulum (08 PAN): the needle oscillates symmetrically left and right around the midpoint anchor dot. Negative TALK DEPTH sweeps below the anchor." />
           </div>
           <button
@@ -509,6 +594,32 @@ export function VolcaShaperSplit({ moduleName, children }) {
             {enabled ? '[ SHAPER ON ]' : '[ SHAPER OFF ]'}
           </button>
         </div>
+        {moduleName === 'reverb' && (
+          <div className={`flex items-center gap-3 pl-px transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none select-none'}`} data-slot="c2-shaper-target-row" aria-disabled={!enabled}>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">TARGET</span>
+            <div className="flex shrink-0" role="radiogroup" aria-label="Sound Shaper target" data-slot="c2-shaper-target">
+                {REVERB_SHAPER_TARGETS.map((t, idx) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={reverbTarget === t}
+                    data-slot="c2-shaper-target-opt"
+                    data-target-id={t}
+                    onClick={() => setReverbShaperTarget(t)}
+                    className="h-5 px-1.5 text-[9px] font-mono font-bold cursor-pointer inline-flex items-center justify-center"
+                    style={{
+                      border: `1px solid ${reverbTarget === t && enabled ? 'var(--accent)' : 'var(--border)'}`,
+                      borderLeft: idx === 0 ? undefined : 'none',
+                      color: reverbTarget === t && enabled ? 'var(--accent)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {REVERB_TARGET_LABEL[t]}
+                  </button>
+                ))}
+              </div>
+          </div>
+        )}
         <div
           className={`flex flex-col gap-2 transition-opacity ${enabled ? '' : 'opacity-35 pointer-events-none select-none'}`}
           data-slot="c2-shaper-controls"
@@ -561,23 +672,24 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
-        <div className={`flex gap-1 ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="radiogroup" aria-label="Clock division" data-slot="c2-shaper-div">
-          {STEP_DIVS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={stepDiv === id}
-              disabled={preset === 'free'}
-              data-div={id}
-              onClick={() => updateTrackSoundShaper(trackId, moduleName, { stepDiv: id })}
-              className={`px-2 h-6 rounded text-[10px] font-mono font-bold ${preset === 'free' ? 'opacity-40 cursor-default pointer-events-none' : 'cursor-pointer'}`}
-              style={{ border: `1px solid ${stepDiv === id ? 'var(--accent)' : 'var(--border)'}`, color: stepDiv === id ? 'var(--accent)' : 'var(--text-muted)' }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {!isFreeWave && (
+          <div className="flex gap-1" role="radiogroup" aria-label="Clock division" data-slot="c2-shaper-div">
+            {STEP_DIVS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={stepDiv === id}
+                data-div={id}
+                onClick={() => updateTrackSoundShaper(trackId, moduleName, { stepDiv: id })}
+                className="px-2 h-6 rounded text-[10px] font-mono font-bold cursor-pointer"
+                style={{ border: `1px solid ${stepDiv === id ? 'var(--accent)' : 'var(--border)'}`, color: stepDiv === id ? 'var(--accent)' : 'var(--text-muted)' }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className={`flex ${preset === 'free' ? 'opacity-35 pointer-events-none' : ''}`} role="radiogroup" aria-label="Envelope contour" data-slot="c2-shaper-contour">
           {CONTOURS.map(([id, label], idx) => (
             <button
@@ -600,15 +712,15 @@ export function VolcaShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
-        {preset === 'free' && (
+        {isFreeWave && (
           <div className="flex items-center gap-2">
             <span data-slot="c2-shaper-cycle-badge" className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded border border-cyan-500/60 text-cyan-300 whitespace-nowrap">
               {getFreeWaveBarLabel(rate)}
             </span>
           </div>
         )}
-        <div className="mt-auto flex flex-col gap-4 pb-4" data-slot="c2-shaper-slider-group">
-        {preset === 'free' ? (
+        <div className={`mt-auto flex flex-col gap-4 ${moduleName === 'reverb' ? 'pb-1' : 'pb-4'}`} data-slot="c2-shaper-slider-group">
+        {isFreeWave ? (
           <div className="cursor-pointer [&_input[type=range]]:cursor-pointer" data-slot="c2-shaper-rate-group">
           <SliderRow
             dataSlot="c2-shaper-rate"

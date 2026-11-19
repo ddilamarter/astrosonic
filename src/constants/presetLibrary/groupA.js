@@ -44,7 +44,7 @@ export const GROUP_A_PRESETS = {
             enabled: true, rate: 2, thresh: 73,
             soundShaper: shaper({ enabled: true, preset: 'free', stepDiv: '1/4', contour: 'pluck', rate: 0.2, depth: 1 }),
           },
-          reverb: { mode: 'conv', irId: 'nebula', preDelay: 20, decay: 2.4, size: 65, lowCut: 150, mix: 18, enabled: true },
+          reverb: { mode: 'conv', irId: 'nebula', preset: 'Tight Studio Room', preDelay: 6, decay: 0.35, size: 12, diffusion: 25, modulation: 0, lowCut: 110, highDamp: 9500, damping: 9500, mix: 18, enabled: true },
         },
         modulationMatrix: matrix({
           telemetry: { vectorId: 'strain-amp', slew: 20, polarity: 'norm', targets: [tgt('t1', '02 PIT Detune', 65), tgt('t2', '06 OVD Drive', 50)] },

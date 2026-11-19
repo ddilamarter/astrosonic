@@ -41,12 +41,12 @@ const MIN_H = 500;
 const TITLE_BAR_H = 36;
 
 const LAB_REGISTRY = {
-  REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView },
+  REVERB: { title: 'Reverb Lab', icon: '🧪', View: ReverbLabView, minW: 820, minH: 460 },
   PROVENANCE: { title: 'Provenance Lab', icon: '🔭', View: ProvenanceLabView },
   OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: ObservatoryVaultFloatingView },
   MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView },
   // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
-  MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 360, minH: 220 },
+  MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 430, minH: 295 },
   MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 560, minH: 260 },
   MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 560, minH: 260 },
   MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
@@ -146,8 +146,8 @@ function LabWindow({ type, entry }) {
     : {
         left: rect.x,
         top: rect.y,
-        width: Math.min(rect.w, window.innerWidth),
-        height: Math.min(rect.h, window.innerHeight),
+        width: Math.min(Math.max(rect.w, minW), window.innerWidth),
+        height: Math.min(Math.max(rect.h, minH), window.innerHeight),
       };
 
   return (
@@ -190,6 +190,11 @@ function LabWindow({ type, entry }) {
         <div className="flex-1 min-h-0 overflow-hidden overflow-x-hidden rounded-b-lg">
           {type.startsWith('MOD_') ? (
             <div className="p-4 flex flex-col gap-3 overflow-y-auto h-full">
+              <View />
+            </div>
+          ) : type === 'REVERB' ? (
+            // 04 REVERB LAB: symmetric 12px interior inset below the titlebar divider (left / top / right / bottom).
+            <div className="h-full box-border p-3 min-h-0 overflow-hidden" data-slot="reverb-lab-body">
               <View />
             </div>
           ) : (

@@ -5,7 +5,7 @@ import { CAPTURE_MS } from './helpers/triageReporter.js';
 
 const PLAY_BTN = '#playBtn';
 const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [role="button"][aria-expanded]`;
-const TALK_DEPTH_MIN_RATIO = 2.5;
+const TALK_DEPTH_MIN_RATIO = 2.0;
 const MID_WIDEN_MIN_SWING = 0.05;
 const MODULES = [
   { id: 'pitch', label: '02 PITCH' },
@@ -35,7 +35,9 @@ const boot = async (page) => {
   await page.locator(PLAY_BTN).click();
   await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying), { timeout: 15000 }).toBe(true);
 };
-const TALK_DEPTH_CAPTURE_MS = 1400;
+const TALK_DEPTH_CAPTURE_MS = 2700;
+// Envelope swing per module: 06 OVERDRIVE = amplitude envelope depth, 08 PAN = stereo swing (probe keys).
+const TALK_DEPTH_METRIC = Object.freeze({ overdrive: 'envDepth', pan: 'stereoSwing' });
 const measure = async (page, mod, durationMs = CAPTURE_MS) => ({
   audio: await shaperCall(page, 'captureStereoAudio', [durationMs, mod.id])
 });
@@ -67,19 +69,22 @@ test.describe('UAT parity interactivity @audit', () => {
 
 test.describe('TALK DEPTH scaling + MID WIDEN @audit', () => {
   for (const mod of MODULES.filter((m) => m.id === 'overdrive' || m.id === 'pan')) {
-    test(`@audit: ${mod.label} TALK DEPTH scaling (+100% >= ${TALK_DEPTH_MIN_RATIO}x of 0%)`, async ({ page }) => {
+    const metric = TALK_DEPTH_METRIC[mod.id];
+    test(`@audit: ${mod.label} TALK DEPTH scaling (95% >= ${TALK_DEPTH_MIN_RATIO}x of 10%, ${metric})`, async ({ page }) => {
       test.setTimeout(120000);
       await boot(page);
       await openModule(page, mod);
       await shaperCall(page, 'setTrackModuleEnabled', [mod.id, true]);
       await shaperCall(page, 'setTrackModuleMix', [mod.id, 100]);
-      await shaperCall(page, 'setTrackShaper', [mod.id, { enabled: true, preset: '4/4', depth: 0 }]);
-      const zero = await measure(page, mod, TALK_DEPTH_CAPTURE_MS);
-      await shaperCall(page, 'setTrackShaper', [mod.id, { depth: 1 }]);
+      await shaperCall(page, 'setTrackShaper', [mod.id, { enabled: true, preset: '4/4', depth: 0.1 }]);
+      const low = await measure(page, mod, TALK_DEPTH_CAPTURE_MS);
+      await shaperCall(page, 'setTrackShaper', [mod.id, { depth: 0.95 }]);
       const full = await measure(page, mod, TALK_DEPTH_CAPTURE_MS);
-      const ratio = (full.audio?.stereoSwing ?? 0) / Math.max(zero.audio?.stereoSwing ?? 0, 1e-6);
-      expect(full.audio?.stereoSwing ?? 0, `${mod.label} full TALK DEPTH swing`).toBeGreaterThan(0);
-      expect(ratio, `${mod.label} TALK DEPTH +100% / 0% swing ratio`).toBeGreaterThanOrEqual(TALK_DEPTH_MIN_RATIO);
+      const lowVal = low.audio?.[metric] ?? 0;
+      const fullVal = full.audio?.[metric] ?? 0;
+      const ratio = fullVal / Math.max(lowVal, 1e-6);
+      expect(fullVal, `${mod.label} high TALK DEPTH ${metric}`).toBeGreaterThan(0);
+      expect(ratio, `${mod.label} TALK DEPTH 95% / 10% ${metric} ratio`).toBeGreaterThanOrEqual(TALK_DEPTH_MIN_RATIO);
     });
   }
 

@@ -127,7 +127,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
     ['DECAY', `${Number(decay).toFixed(1)}s`, 'decay'],
     ['SIZE', `${Math.round(size)}%`, 'size'],
     ['LOCUT', `${Math.round(lowCut)}Hz`, 'lowCut'],
-    ['MIX', `${Math.round(mix)}%`, 'mix'],
+    ['DAMP', `${Math.round(Math.max(0, Math.min(100, ((Number(activeTrack?.mappingModules?.reverb?.damping) || 12000) - 1000) / 190)))}%`, 'damping'],
   ];
 
   const handleFileUpload = (file) => {

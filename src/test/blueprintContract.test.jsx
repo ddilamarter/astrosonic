@@ -434,7 +434,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
   it('reverb renders PRE, DECAY, SIZE, LOCUT and MIX values on the faceplate', () => {
     const { container } = render(<MappingDeck />);
     const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
-    expect(bySlot(strip, 'c2-readout-label').map((n) => n.textContent)).toEqual(['PRE', 'DECAY', 'SIZE', 'LOCUT', 'MIX']);
+    expect(bySlot(strip, 'c2-readout-label').map((n) => n.textContent)).toEqual(['PRE', 'DECAY', 'SIZE', 'LOCUT', 'DAMP']);
     const values = bySlot(strip, 'c2-readout-value').map((n) => n.textContent);
     expect(values.length).toBe(5);
     expect(values[0]).toMatch(/^\d+ms$/);
@@ -453,8 +453,9 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     const labWindow = document.querySelector('[data-lab-type="REVERB"]');
     expect(labWindow).not.toBeNull();
     expect(bySlot(labWindow, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
-      'preDelay', 'decay', 'size', 'lowCut', 'mix'
+      'preDelay', 'decay', 'size', 'lowCut', 'damping'
     ]);
+    expect(bySlot(labWindow, 'c2-module-mix').length).toBeGreaterThanOrEqual(1);
     expect(document.querySelector('[data-slot="c2-reverb-lab-btn"]')).toBeNull();
     act(() => useAppStore.getState().closeFloatingLab('REVERB'));
   });

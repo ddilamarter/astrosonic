@@ -315,6 +315,7 @@ export function MappingDeck() {
             badge={sculpt.invert ? 'INV' : (sculpt.slewEnabled ? 'SLEW' : 'OFF')}
             readouts={[
               ['SMOOTH', `${sculpt.slewAttack}/${sculpt.slewDecay}ms`, 'slewAttack'],
+              ['BITE', `${Math.round((Number(sculpt.bite) || 0) * 100)}%`, 'bite'],
               ['INVERT', sculpt.invert ? 'INV' : 'NORM', 'invert']
             ]}
             activeColor={activeColor}

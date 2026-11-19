@@ -22,7 +22,7 @@ const PRESET_SELECT = '[data-slot="c0-preset-select"]';
 const power = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [data-slot="c2-module-power"]`;
 const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [role="button"][aria-expanded]`;
 const REVERB_LAB = '[data-lab-type="REVERB"]';
-const MIX_FADER = `${REVERB_LAB} [data-slot="c2-drawer-fader"][data-param-key="mix"]`;
+const MIX_FADER = `${REVERB_LAB} [data-slot="c2-module-mix"] [data-slot="c2-module-mix-fader-cap"]`;
 
 // Non-zero live reverb wet / send gains (must be 0 while 04 REVERB is muted).
 const liveWetCount = (d) => [
@@ -55,7 +55,7 @@ test.describe('TRIAGE crawler (LISTEN + LOOK)', () => {
       const lab = page.locator(REVERB_LAB);
       if (!(await lab.isVisible().catch(() => false))) await page.locator(chassis('reverb')).first().click();
       await expect(lab).toBeVisible();
-      await page.locator(MIX_FADER).fill(String(CFG.reverbMix));
+      await page.evaluate((mix) => window.__EOSS_PROBE__.setTrackModuleMix('reverb', mix), CFG.reverbMix);
       return true;
     };
 

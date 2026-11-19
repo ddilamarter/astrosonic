@@ -1,503 +1,197 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useAppStore, computeAcousticSizeScale } from '../../store/useAppStore.js';
-import { getSharedIREngine, LAB_SPACES, buildAlgImpulse } from '../../dsp/ir-engine.js';
-import { listCustomIRs } from '../../store/customIrDb.js';
+import React, { useEffect, useRef } from 'react';
+import { useAppStore, createSoundShaper, normalizeModuleMix } from '../../store/useAppStore.js';
+import { VolcaShaperSplit, reverbTelemetryNorms } from '../Deck/VolcaShaperSplit.jsx';
+import { DrawerFader } from '../Deck/ModuleDrawerViews.jsx';
+import { REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S, REVERB_PRESET_NAMES, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ, resolveReverbMode, resolveReverbShaperTarget, buildReverbCircuitIR, decayFromNorm, normFromDecay } from '../../dsp/reverbCircuits.js';
+import { VOLCA_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
-import { ALG_PRESETS } from '../../constants/reverbPresets.js';
-import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 
-const DAMP_OPEN = 20000;
-const ALG_SR = 44100;
+// Compact 2-bay 04 REVERB (SPACE BLOOM). Pure presentation over mappingModules.reverb (the single canonical source).
+const PREVIEW_H = 28;
+const PREVIEW_COLS = 320;
 
-const PEAK_COLS = 760;
-
-const sectionCls = 'rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]/40 p-2.5 flex flex-col gap-2 min-w-0';
-const labelCls = 'text-[10px] font-mono font-bold tracking-wider text-[var(--text-muted,#94a3b8)]';
-const btnCls = 'btn-hw btn-hw-sm px-3';
-
-/** Per-column |peak| envelope of a buffer (max across channels). */
-function computePeaks(buf, cols) {
-  const peaks = new Float32Array(cols);
-  if (!buf) return peaks;
-  const step = Math.max(1, Math.floor(buf.length / cols));
-  for (let c = 0; c < buf.numberOfChannels; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < cols; i++) {
-      let m = 0;
-      const o = i * step;
-      for (let j = 0; j < step; j++) {
-        const a = Math.abs(d[o + j] || 0);
-        if (a > m) m = a;
-      }
-      if (m > peaks[i]) peaks[i] = m;
-    }
+/** Live 44px decay envelope: pre-delay gap, then the circuit's impulse envelope (same network as the audio). */
+function drawPreview(canvas, buf, preMs, color) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const total = buf.length || 1;
+  const preX = Math.min(w, (preMs / 1000) * buf.sampleRate / total * w);
+  if (preX > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, 0, preX, h);
   }
-  return peaks;
+  const d = buf.getChannelData(0);
+  const step = Math.max(1, Math.floor(total / PREVIEW_COLS));
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  for (let x = 0; x < PREVIEW_COLS; x++) {
+    let m = 0;
+    const o = Math.floor(x * total / PREVIEW_COLS);
+    for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(d[o + j] || 0));
+    const px = (x / PREVIEW_COLS) * w;
+    ctx.moveTo(px, h / 2 - m * h * 0.9);
+    ctx.lineTo(px, h / 2 + m * h * 0.9);
+  }
+  ctx.stroke();
 }
+
 
 export function ReverbLabView() {
   const tracks = useAppStore((s) => s.tracks);
   const selectedTrackId = useAppStore((s) => s.selectedTrackId);
   const updateTrackModule = useAppStore((s) => s.updateTrackModule);
-
-  const engine = useMemo(() => getSharedIREngine(), []);
-  // Always target the active/selected track
-  const target = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
   const rackBypassed = useAppStore((s) => s.rackBypassed);
+  const target = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
   const rev = target?.mappingModules?.reverb || {};
-  const isReverbEnabled = !rackBypassed && Boolean(target?.mappingModules?.reverb?.enabled);
   const color = target?.color || '#00e5ff';
+  const mixDefault = VOLCA_HEADER_MIX_DEFAULTS.reverb ?? 30;
+  const mix = normalizeModuleMix(rev.mix, mixDefault);
+  const mixDimmed = rev.enabled === false || rackBypassed;
+  const mode = resolveReverbMode(rev.mode);
+  const decay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(rev.decay) || 0.35));
+  const preDelay = Math.max(0, Math.min(250, Number(rev.preDelay ?? 6)));
+  const size = Math.max(0, Math.min(100, Number(rev.size ?? 12)));
+  const diffusion = Math.max(0, Math.min(100, Number(rev.diffusion ?? 25)));
+  const modulation = Math.max(0, Math.min(100, Number(rev.modulation ?? 0)));
+  const lowCut = Math.max(20, Math.min(400, Number(rev.lowCut ?? 110)));
+  const highDamp = Math.max(REVERB_HIGHDAMP_MIN_HZ, Math.min(REVERB_HIGHDAMP_MAX_HZ, Number(rev.highDamp ?? rev.damping ?? 9500)));
+  const presetName = rev.preset === 'Custom' || REVERB_PRESET_NAMES.includes(rev.preset) ? rev.preset : 'Custom';
+  const applyReverbPreset = useAppStore((s) => s.applyReverbPreset);
+  const shaper = { ...createSoundShaper(), ...(rev.soundShaper || {}) };
+  const canvasRef = useRef(null);
 
-  const [tab, setTab] = useState(rev.mode === 'alg' ? 'alg' : 'conv'); // 'conv' | 'alg'
-  const isPlaying = useAppStore((s) => s.isPlaying);
-
-  // Faders bind directly to the active track's mappingModules.reverb (bi-directional with the drawer)
-  const preDelay = Math.min(250, Number(rev.preDelay ?? 12));
-  const decay = Number(rev.decay ?? 1.4);
-  const size = Number(rev.size ?? 35);
-  const lowCut = Number(rev.lowCut ?? 150);
-  const mix = Number(rev.mix ?? 25);
   const setParam = (key, val) => {
     if (target) updateTrackModule(target.id, 'reverb', key, val);
   };
-  const algId = resolveAlgPresetKey(rev.preset);
-  const algPreset = ALG_PRESETS.find((p) => p.id === algId) || ALG_PRESETS[0];
+  const handleMixChange = (v) => setParam('mix', normalizeModuleMix(v, mixDefault));
 
-  // Draft (uncommitted) workbench state, seeded from the target track's committed reverb module
-  const [irId, setIrId] = useState(rev.irId || 'deep_space');
-  const [irName, setIrName] = useState(rev.irName || '');
-  const [damp, setDamp] = useState(Number(rev.irDamp) || DAMP_OPEN);
-  const [algDamp, setAlgDamp] = useState(Number(rev.damping) > 100 ? Math.min(DAMP_OPEN, Number(rev.damping)) : 6000);
-  const [reverse, setReverse] = useState(Boolean(rev.irReverse));
-  const [customs, setCustoms] = useState([]); // [{ id, name }]
-  const [bufRev, setBufRev] = useState(0);    // bumps when an async buffer lands in the cache
-  const [dragOver, setDragOver] = useState(false);
-  const [status, setStatus] = useState('');
-
-  const canvasRef = useRef(null);
-  const fileRef = useRef(null);
-  const auditionRef = useRef(null); // { src, ctx, startedAt }
-  const peaksRef = useRef({ peaks: new Float32Array(PEAK_COLS), duration: 1 });
-  const liveRef = useRef({ preDelay: 0, color });
-
-  // Algorithmic impulse (synthesized from the active preset + decay/size)
-  const algBuffer = useMemo(
-    () => buildAlgImpulse(algPreset, decay, size),
-    [algPreset, decay, size]
-  );
-
-  // Audition buffer: reverse applied here; damping is applied live by the lowpass node (no double filtering)
-  const convAuditionBuffer = useMemo(
-    () => engine.getShapedBuffer(irId, { damp: DAMP_OPEN, reverse, decay, size }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [engine, irId, reverse, decay, size, bufRev]
-  );
-  const auditionBuffer = tab === 'alg' ? algBuffer : convAuditionBuffer;
-  const auditionBufferRef = useRef(auditionBuffer);
-  auditionBufferRef.current = auditionBuffer;
-
-  // Restore persisted custom IRs from the vault
+  // Live 44px preview: the same circuit IR the convolver plays, redrawn when any shaping control changes.
   useEffect(() => {
-    let alive = true;
-    listCustomIRs().then((list) => { if (alive) setCustoms(list); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
+    const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, modulation, sampleRate: 44100 });
+    drawPreview(canvasRef.current, ir, preDelay, color);
+  }, [mode, decay, highDamp, preDelay, lowCut, size, diffusion, modulation, color]);
 
-  // Make sure the draft IR is in the cache (custom ids may need a vault restore)
+  // Always-live in-situ audition (SynthEngine.createLabAudition): while the transport plays, the track-sum bus is
+  // streamed through the same circuit IR (wet tail only). Live knobs push through handle.update() without a rebuild.
+  const auditionRef = useRef(null);
+  const auditionParamsRef = useRef({});
+  auditionParamsRef.current = { preDelay, damp: highDamp, lowCut, mix, enabled: rev.enabled !== false && !rackBypassed };
+  const isPlaying = useAppStore((s) => s.isPlaying);
   useEffect(() => {
-    let alive = true;
-    engine.ensureBuffer(irId).then(() => { if (alive) setBufRev((n) => n + 1); });
-    return () => { alive = false; };
-  }, [engine, irId]);
-
-  // Shaped preview buffer (cached inside the engine)
-  const convBuffer = useMemo(
-    () => engine.getShapedBuffer(irId, { damp, reverse, decay, size }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [engine, irId, damp, reverse, decay, size, bufRev]
-  );
-  const buffer = tab === 'alg' ? algBuffer : convBuffer;
-
-  const telemetry = useMemo(() => {
-    if (!buffer) return null;
-    let peak = 0;
-    for (let c = 0; c < buffer.numberOfChannels; c++) {
-      const d = buffer.getChannelData(c);
-      for (let i = 0; i < d.length; i++) {
-        const a = Math.abs(d[i]);
-        if (a > peak) peak = a;
-      }
-    }
-    return { duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels, peak };
-  }, [buffer]);
-
-  useEffect(() => {
-    peaksRef.current = { peaks: computePeaks(buffer, PEAK_COLS), duration: buffer?.duration || 1 };
-  }, [buffer]);
-  const dampEff = tab === 'alg' ? algDamp : damp;
-  liveRef.current = { preDelay, color, damp: dampEff, mix, lowCut, enabled: isReverbEnabled };
-
-  // Push fader changes into a running audition graph immediately
-  useEffect(() => {
-    const a = auditionRef.current;
-    if (a?.handle) a.handle.update({ preDelay, damp: dampEff, mix, lowCut, enabled: isReverbEnabled });
-  }, [preDelay, dampEff, mix, lowCut, isReverbEnabled]);
-
-  // Swap the convolver impulse instantly when the space/preset changes (no commit required)
-  useEffect(() => {
-    const a = auditionRef.current;
-    if (a?.handle && auditionBuffer) a.handle.setBuffer(auditionBuffer);
-  }, [auditionBuffer]);
-
-  // 60 FPS canvas: IR decay envelope + predelay gap + audition playhead
-  useEffect(() => {
-    let raf = 0;
-    const draw = () => {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        const w = canvas.width;
-        const h = canvas.height;
-        const { peaks, duration } = peaksRef.current;
-        const { preDelay: pd, color: col } = liveRef.current;
-        const total = duration + pd / 1000;
-        const pdX = (pd / 1000 / total) * w;
-        let norm = 0.0001;
-        for (let i = 0; i < peaks.length; i++) if (peaks[i] > norm) norm = peaks[i];
-        ctx.clearRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, h / 2);
-        ctx.lineTo(w, h / 2);
-        for (let s = 0; s <= Math.ceil(total); s++) {
-          const x = (s / total) * w;
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, h);
-        }
-        ctx.stroke();
-        if (pdX > 0) {
-          ctx.fillStyle = 'rgba(255,255,255,0.06)';
-          ctx.fillRect(0, 0, pdX, h);
-        }
-        ctx.strokeStyle = col;
-        ctx.beginPath();
-        const span = Math.max(1, w - pdX);
-        for (let x = 0; x < span; x++) {
-          const p = peaks[Math.min(peaks.length - 1, Math.floor((x / span) * peaks.length))] / norm;
-          ctx.moveTo(pdX + x, h / 2 - p * (h * 0.46));
-          ctx.lineTo(pdX + x, h / 2 + p * (h * 0.46));
-        }
-        ctx.stroke();
-        const a = auditionRef.current;
-        if (a) {
-          const t = a.ctx.currentTime - a.startedAt;
-          if (t >= 0 && t / total <= 1) {
-            ctx.strokeStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo((t / total) * w, 0);
-            ctx.lineTo((t / total) * w, h);
-            ctx.stroke();
-          }
-        }
-      }
-      raf = requestAnimationFrame(draw);
+    const stop = () => {
+      const a = auditionRef.current;
+      if (a) { try { a.handle.stop(); } catch (e) { /* noop */ } auditionRef.current = null; }
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  // ---- Always-live in-situ audition (SynthEngine.createLabAudition) ----
-  // While the lab is open and the transport is playing, the synth track-sum bus is tapped and streamed
-  // through the active space in real time (wet tail only; dry keeps its normal path).
-  function stopAudition() {
-    const a = auditionRef.current;
-    if (a) {
-      try { a.handle.stop(); } catch (e) { /* noop */ }
-      auditionRef.current = null;
-    }
-  }
-
-  useEffect(() => {
-    if (!isPlaying) { stopAudition(); return undefined; }
+    if (!isPlaying) { stop(); return undefined; }
     let cancelled = false;
     (async () => {
-      const irBuf = auditionBufferRef.current;
-      if (!irBuf) return;
       const synth = getActiveSynthEngine();
-      if (!synth) { setStatus('Audio engine not ready.'); return; }
+      if (!synth) return;
       synth.initAudioContext();
       if (synth.audioCtx.state === 'suspended') await synth.audioCtx.resume();
       if (cancelled) return;
-      stopAudition();
-      const handle = synth.createLabAudition({ buffer: auditionBufferRef.current || irBuf, ...liveRef.current });
-      if (!handle) return;
-      auditionRef.current = { handle, ctx: handle.ctx, startedAt: handle.startedAt };
+      stop();
+      const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, modulation, sampleRate: 44100 });
+      const handle = synth.createLabAudition({ buffer: ir, ...auditionParamsRef.current });
+      if (handle) auditionRef.current = { handle };
     })();
-    return () => { cancelled = true; stopAudition(); };
+    return () => { cancelled = true; stop(); };
   }, [isPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- Custom WAV ingest ----
-  const ingestFile = async (file) => {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.wav')) {
-      setStatus('Please select a valid .wav impulse response.');
-      return;
-    }
-    setStatus('Decoding...');
-    try {
-      const { id, name } = await engine.registerCustomIr(await file.arrayBuffer(), file.name);
-      setCustoms((list) => [...list, { id, name }]);
-      setIrId(id);
-      setIrName(name);
-      // Persist immediately (no commit step) so the custom IR survives reloads
-      try {
-        await engine.persistCustomIr(id, name);
-      } catch (perr) {
-        console.warn('[ReverbLab] Could not persist custom IR:', perr);
-      }
-      writeConv({ irId: id, irName: name });
-      setStatus(`Loaded ${name}`);
-    } catch (err) {
-      console.error('[ReverbLab] IR decode failed:', err);
-      setStatus('Error decoding file.');
-    }
-  };
+  useEffect(() => {
+    const a = auditionRef.current;
+    if (a?.handle) a.handle.update(auditionParamsRef.current);
+  }, [preDelay, highDamp, lowCut, mix, rev.enabled, rackBypassed]);
 
-  // ---- Pure in-situ WYSIWYG: every interaction writes straight to the active track's reverb module.
-  // irRev forces the render pipeline to regenerate just that track. ----
-  const writeConv = (extra = {}) => {
-    if (!target) return;
-    const w = (k, v) => updateTrackModule(target.id, 'reverb', k, v);
-    w('mode', 'conv');
-    Object.entries(extra).forEach(([k, v]) => w(k, v));
-    w('irRev', Date.now());
-  };
-
-  const pickFactory = (space) => {
-    const name = `${space.name} (${space.duration}s)`;
-    setIrId(space.id);
-    setIrName(name);
-    writeConv({ irId: space.id, irName: name });
-  };
-
-  const pickCustom = (c) => {
-    setIrId(c.id);
-    setIrName(c.name);
-    writeConv({ irId: c.id, irName: c.name });
-  };
-
-  const pickAlg = (p) => {
-    if (!target) return;
-    updateTrackModule(target.id, 'reverb', 'mode', 'alg');
-    updateTrackModule(target.id, 'reverb', 'preset', p.id);
-  };
-
-  const switchTab = (id) => {
-    setTab(id);
-    if (!target) return;
-    if (id === 'alg') {
-      updateTrackModule(target.id, 'reverb', 'mode', 'alg');
-      updateTrackModule(target.id, 'reverb', 'preset', algPreset.id);
-    } else {
-      writeConv({ irId, irName: irName || rev.irName || '' });
-    }
-  };
-
-  const toggleReverse = () => {
-    const next = !reverse;
-    setReverse(next);
-    writeConv({ irReverse: next, reverse: next });
-  };
-
-  const changeDamp = (hz) => {
-    if (tab === 'alg') {
-      setAlgDamp(hz);
-      if (target) {
-        updateTrackModule(target.id, 'reverb', 'mode', 'alg');
-        updateTrackModule(target.id, 'reverb', 'damping', hz);
-      }
-    } else {
-      setDamp(hz);
-      writeConv({ irDamp: hz });
-    }
-  };
-
-  const readouts = [
-    ['DURATION', telemetry ? `${telemetry.duration.toFixed(2)} s` : '\u2014'],
-    ['SAMPLE RATE', telemetry ? `${(telemetry.sampleRate / 1000).toFixed(1)} kHz` : '\u2014'],
-    ['DYNAMIC PEAK', telemetry ? `${(20 * Math.log10(Math.max(telemetry.peak, 1e-6))).toFixed(1)} dB` : '\u2014'],
-    ['CHANNELS', telemetry ? (telemetry.channels === 1 ? 'Mono' : 'Stereo') : '\u2014'],
-  ];
-
+  const shaperTarget = resolveReverbShaperTarget(useAppStore((s) => s.reverbShaperTarget));
+  const diffTel = reverbTelemetryNorms(diffusion, shaper, 'diffusion');
+  // DAMP telemetry runs on the 0..100 % track of the HIGH DAMP range (500 Hz..18 kHz), so the Hz value is normalised before the pip math.
+  const highDampPct = Math.round(((highDamp - REVERB_HIGHDAMP_MIN_HZ) / (REVERB_HIGHDAMP_MAX_HZ - REVERB_HIGHDAMP_MIN_HZ)) * 100);
+  const sizeTel = reverbTelemetryNorms(size, shaper, 'size');
+  const dampTel = reverbTelemetryNorms(highDampPct, shaper, 'highDamp');
   const faders = [
-    { key: 'preDelay', label: 'PRE-DELAY', min: 0, max: 250, step: 1, value: preDelay, fmt: (v) => `${Math.round(v)} ms` },
-    { key: 'decay', label: 'DECAY', min: 0.5, max: 10, step: 0.1, value: decay, fmt: (v) => `${Number(v).toFixed(1)} s` },
-    { key: 'size', label: 'SIZE', min: 0, max: 100, step: 1, value: size, fmt: (v) => `${Math.round(v)}%` },
-    { key: 'lowCut', label: 'LOW CUT', min: 20, max: 1000, step: 5, value: lowCut, fmt: (v) => `${Math.round(v)} Hz` },
-    { key: 'mix', label: 'MIX', min: 0, max: 100, step: 1, value: mix, fmt: (v) => `${Math.round(v)}%` },
+    { key: 'preDelay', label: 'PRE-DELAY', min: 0, max: 250, step: 1, value: preDelay, unit: ' ms', defaultValue: 6 },
+    { key: 'decay', label: 'DECAY', min: 0, max: 100, step: 1, value: Math.round(normFromDecay(mode, decay) * 100), displayValue: `${decay.toFixed(2)} s`, unit: '', defaultValue: Math.round(normFromDecay(mode, 0.35) * 100) },
+    { key: 'size', label: 'SIZE', min: 0, max: 100, step: 1, value: size, unit: '%', defaultValue: 12 },
+    { key: 'diffusion', label: 'DIFFUSION', min: 0, max: 100, step: 1, value: diffusion, unit: '%', defaultValue: 25 },
+    { key: 'modulation', label: 'MODULATION', min: 0, max: 100, step: 1, value: modulation, unit: '%', defaultValue: 0 },
+    { key: 'lowCut', label: 'LOW CUT', min: 20, max: 400, step: 1, value: lowCut, unit: ' Hz', defaultValue: 110 },
+    { key: 'highDamp', label: 'HIGH DAMP', min: REVERB_HIGHDAMP_MIN_HZ, max: REVERB_HIGHDAMP_MAX_HZ, step: 100, value: highDamp, displayValue: `${(highDamp / 1000).toFixed(1)} kHz`, unit: '', defaultValue: 9500 },
   ];
+  // Corridor telemetry only for the active TARGET (SIZE / DIFFUSION / HIGH DAMP; WET rides DRY/WET). Finite-guarded via reverbTelemetryNorms.
+  const telemetryFor = (key) => (key === 'size' ? sizeTel : key === 'diffusion' ? diffTel : key === 'highDamp' ? dampTel : null);
+  const telemetryOn = (key) => Boolean(shaper.enabled && telemetryFor(key) && shaperTarget === key);
+  const renderFader = (f) => (
+    <DrawerFader
+      key={f.key}
+      paramKey={f.key}
+      label={f.label}
+      value={f.value}
+      displayValue={f.displayValue}
+      min={f.min}
+      max={f.max}
+      step={f.step}
+      unit={f.unit}
+      defaultValue={f.defaultValue}
+      onChange={(v) => setFader(f.key, v)}
+      anchorNorm={telemetryOn(f.key) ? telemetryFor(f.key).anchorNorm : null}
+      targetNorm={telemetryOn(f.key) ? telemetryFor(f.key).targetNorm : null}
+    />
+  );
+  const setFader = (key, v) => {
+    if (key === 'decay') setParam('decay', decayFromNorm(mode, Number(v) / 100));
+    else if (key === 'highDamp') setParam('highDamp', Number(v));
+    else setParam(key, Number(v));
+  };
 
-  const tabCls = (active) => `btn-hw btn-hw-sm${active ? ' is-active' : ''}`;
 
   return (
-    <div className="h-full flex flex-col min-h-0 text-[var(--text-main)]">
-      {/* Zone 1: Header + engine tabs */}
-      <div className="flex items-center gap-3 shrink-0 select-none px-3 pt-3 pb-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <path d="M3 12h2l2-6 3 12 3-9 2 5 2-2h4" />
-        </svg>
-        <span className="text-[13px] font-bold tracking-wide">REVERB LAB : ACOUSTIC BENCH &amp; SPACE DESIGNER</span>
-      </div>
-      <div className="flex items-center gap-1.5 shrink-0 select-none px-3 pb-2" role="tablist">
-        {[['conv', 'CONVOLUTION'], ['alg', 'ALGORITHMIC']].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => switchTab(id)}
-            className={tabCls(tab === id)}
-          >
-            [ {label} ]
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 grid grid-cols-2 grid-rows-1 gap-3 scrollbar-thin">
-        {tab === 'conv' ? (
-          /* Zone 2: IR Library & Ingest */
-          <div className={sectionCls}>
-            <span className={labelCls}>IR LIBRARY</span>
-            <div className="grid grid-cols-1 gap-1.5">
-              {LAB_SPACES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={irId === s.id}
-                  onClick={() => pickFactory(s)}
-                  className={`btn-hw btn-hw-sm justify-between px-2.5 w-full${irId === s.id ? ' is-active' : ''}`}
-                >
-                  <span>{s.icon} {s.name}</span>
-                  <span className="opacity-70">({s.duration}s)</span>
-                </button>
-              ))}
-              {customs.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-pressed={irId === c.id}
-                  onClick={() => pickCustom(c)}
-                  className={`btn-hw btn-hw-sm px-2.5 w-full truncate${irId === c.id ? ' is-active' : ''}`}
-                >
-                  {'\u{1F4C1}'} {c.name}
-                </button>
-              ))}
-            </div>
-            <div
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => { e.preventDefault(); setDragOver(false); ingestFile(e.dataTransfer.files?.[0]); }}
-              onClick={() => fileRef.current?.click()}
-              className="border-2 border-dashed rounded-md px-3 py-3 text-center cursor-pointer flex flex-col items-center justify-center gap-1"
-              style={{ borderColor: dragOver ? color : `${color}80`, backgroundColor: dragOver ? `${color}22` : `${color}0a`, minHeight: 64 }}
+    <div className="contents" data-slot="reverb-lab-root">
+      <VolcaShaperSplit moduleName="reverb">
+        <div className="flex flex-col gap-1.5 min-w-0 pb-3" data-slot="reverb-left-controls">
+          <div className="mode-dropdown-bar">
+            <span className="mode-dropdown-label">PRESET</span>
+            <select
+              data-slot="reverb-preset"
+              aria-label="Reverb preset"
+              value={presetName}
+              onChange={(e) => (e.target.value === 'Custom' ? null : applyReverbPreset(target?.id, e.target.value))}
+              className="pr-7"
             >
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".wav,audio/wav"
-                className="hidden"
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => { ingestFile(e.target.files?.[0]); e.target.value = ''; }}
-              />
-              <span className="text-[10px] font-mono font-bold">{dragOver ? 'RELEASE TO LOAD' : 'DROP CUSTOM .WAV IMPULSE RESPONSE OR CLICK'}</span>
-              {status && <span className="text-[10px] font-mono text-[var(--text-muted,#94a3b8)]">{status}</span>}
-            </div>
-          </div>
-        ) : (
-          /* Zone 2 (ALG): Algorithmic presets, same card styling as the IR library */
-          <div className={sectionCls}>
-            <span className={labelCls}>PRESETS</span>
-            <div className="grid grid-cols-1 gap-1.5">
-              {ALG_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={algPreset.id === p.id}
-                  onClick={() => pickAlg(p)}
-                  className={`btn-hw btn-hw-sm justify-between px-2.5 w-full${algPreset.id === p.id ? ' is-active' : ''}`}
-                >
-                  <span>{p.name}</span>
-                  <span className="opacity-70">({p.preDelayMs}ms)</span>
-                </button>
+              {REVERB_PRESET_NAMES.map((name) => (
+                <option key={name} value={name}>{name}</option>
               ))}
-            </div>
+              <option value="Custom" disabled>Custom</option>
+            </select>
           </div>
-        )}
-
-        <div className="flex flex-col gap-2 min-w-0">
-          {/* Zone 3: Impulse Inspector */}
-          <div className={sectionCls}>
-            <span className={labelCls}>IMPULSE INSPECTOR</span>
-            <canvas
-              ref={canvasRef}
-              width={PEAK_COLS}
-              height={110}
-              style={{ height: '110px' }}
-              className="w-full h-[110px] rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]"
-            />
-            <div className="grid grid-cols-4 gap-1.5">
-              {readouts.map(([k, v]) => (
-                <div key={k} className="flex flex-col items-center rounded border border-[var(--border)] px-1 py-1.5">
-                  <span className="text-[8px] font-mono tracking-wider text-[var(--text-muted,#94a3b8)]">{k}</span>
-                  <span className="text-[11px] font-mono font-bold">{v}</span>
-                </div>
-              ))}
-            </div>
-            {/* Track-synced faders (same store keys as the drawer) */}
-            <div className="flex flex-col gap-1.5">
-              {faders.map(({ key, label, min, max, step, value, fmt }) => (
-                <div key={key} className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono w-20">{label}</span>
-                  <input
-                    type="range"
-                    data-slot="c2-drawer-fader"
-                    data-param-key={key}
-                    min={min}
-                    max={max}
-                    step={step}
-                    value={value}
-                    style={{ accentColor: color }}
-                    onChange={(e) => setParam(key, Number(e.target.value))}
-                    className="flex-1 h-1.5 cursor-pointer"
-                  />
-                  <span className="text-[10px] font-mono w-14 text-right">{fmt(value)}</span>
-                </div>
-              ))}
-            </div>
+          <canvas
+            ref={canvasRef}
+            data-slot="reverb-decay-preview"
+            width={PREVIEW_COLS}
+            height={PREVIEW_H}
+            style={{ height: `${PREVIEW_H}px` }}
+            className="w-full rounded border border-[var(--border)] bg-[var(--bg-color,#0d0f12)]"
+          />
+          {renderFader(faders[0])}
+          {renderFader(faders[1])}
+          {renderFader(faders[2])}
+          <div className="grid grid-cols-2 gap-3" data-slot="reverb-diff-mod-row">
+            {renderFader(faders[3])}
+            {renderFader(faders[4])}
           </div>
-
-          {/* Zone 4: Acoustic Shaping */}
-          <div className={sectionCls}>
-            <span className={labelCls}>ACOUSTIC SHAPING</span>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono w-20">DAMPING</span>
-              <input type="range" data-slot="lab-damping" min="1000" max={DAMP_OPEN} step="250" value={dampEff} style={{ accentColor: color }}
-                onChange={(e) => changeDamp(Number(e.target.value))} className="flex-1 h-1.5 cursor-pointer" />
-              <span className="text-[10px] font-mono w-14 text-right">{dampEff >= DAMP_OPEN ? 'OPEN' : `${(dampEff / 1000).toFixed(1)}k`}</span>
-            </div>
-            {tab === 'conv' && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <button type="button" role="switch" aria-checked={reverse} onClick={toggleReverse} className={`${btnCls}${reverse ? ' is-active' : ''}`}>
-                  [ REVERSE IR: {reverse ? 'ON' : 'OFF'} ]
-                </button>
-              </div>
-            )}
+          <div className="grid grid-cols-2 gap-3" data-slot="reverb-filter-row">
+            {renderFader(faders[5])}
+            {renderFader(faders[6])}
           </div>
         </div>
-      </div>
+      </VolcaShaperSplit>
     </div>
   );
 }
 
 export default ReverbLabView;
+
+

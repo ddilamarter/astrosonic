@@ -8,7 +8,7 @@ const REVERB_STRIP = '[data-slot="c2-module-strip"][data-module-id="reverb"]';
 const REVERB_CHASSIS = `${REVERB_STRIP} [role="button"][aria-expanded]`;
 const POWER_JEWEL = `${REVERB_STRIP} [data-slot="c2-module-power"]`;
 const REVERB_LAB = '[data-lab-type="REVERB"]';
-const MIX_FADER = `${REVERB_LAB} [data-slot="c2-drawer-fader"][data-param-key="mix"]`;
+const MIX_FADER = `${REVERB_LAB} [data-slot="c2-module-mix"] [data-slot="c2-module-mix-fader-cap"]`;
 
 const readDiagnostics = (page) => page.evaluate(() => window.__EOSS_PROBE__.getReverbDiagnostics());
 
@@ -42,8 +42,8 @@ test.describe('04 REVERB mute bleed (Failure-First probe)', () => {
       await chassis.click();
       await expect(page.locator(REVERB_LAB)).toBeVisible();
       await expect.poll(async () => (await readDiagnostics(page)).labAuditions.length, { timeout: 15000 }).toBeGreaterThan(0);
-      await page.locator(MIX_FADER).fill('100');
-      await expect(page.locator(MIX_FADER)).toHaveValue('100');
+      await page.evaluate(() => window.__EOSS_PROBE__.setTrackModuleMix('reverb', 100));
+      await expect(page.locator(MIX_FADER)).toHaveAttribute('aria-valuenow', '100');
     });
 
     await test.step('probe: zero live reverb wet gain and no reverb-baked render while muted', async () => {

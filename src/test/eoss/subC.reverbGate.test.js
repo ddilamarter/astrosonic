@@ -48,8 +48,8 @@ describe('Sub-C EOSS: 04 REVERB strict mute gate', () => {
     const { synth } = createEossSynth();
     stubLiveGraph(synth, 1, 0);
     synth.updateLiveReverb({ enabled: true, mix: 40, decay: 1.4, damping: 6000, preDelay: 0 });
-    expect(synth.wetGainNode.gain.calls.at(-1)).toBeCloseTo(0.4, 6);
-    expect(synth.dryGainNode.gain.calls.at(-1)).toBeCloseTo(0.6, 6);
+    expect(synth.wetGainNode.gain.calls.at(-1)).toBeCloseTo(Math.pow(0.4, 1.35), 4);
+    expect(synth.dryGainNode.gain.calls.at(-1)).toBeCloseTo(1 - Math.pow(0.4, 1.35), 4);
   });
 
   it('offline path: enableReverb follows reverb.enabled and ignores mix', () => {

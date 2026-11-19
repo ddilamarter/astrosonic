@@ -59,7 +59,7 @@ export const FLAGSHIP_PRESET = {
       mappingModules: {
         filter: { enabled: true, mode: 'bandpass', cutoff: 650, resonance: 3.5 },
         density: { enabled: true, rate: 2 },
-        reverb: { enabled: true, mode: 'conv', irId: 'nebula', preDelay: 20, decay: 2.4, size: 65, lowCut: 150, mix: 45 },
+        reverb: { enabled: true, mode: 'conv', irId: 'nebula', preset: 'Tight Studio Room', preDelay: 6, decay: 0.35, size: 12, diffusion: 25, modulation: 0, lowCut: 110, highDamp: 9500, damping: 9500, mix: 45 },
         delay: { enabled: true, time: '1/8D', feedback: 35, mix: 30 },
       },
       modulationMatrix: matrix({

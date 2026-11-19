@@ -15,6 +15,28 @@ const ENABLE_GATED_MIX_MODULES = ['overdrive', 'filter', 'density', 'delay'];
 const LIVE_SHAPER_MODULES = ['overdrive', 'delay', 'pan'];
 // Trailing debounce for offline buffer regen while a DRY/WET fader is dragged or wheel-scrolled.
 const MIX_REGEN_DEBOUNCE_MS = 120;
+// 04 REVERB: live-only path. Maps the active track's reverb module (plus shaper state) onto the live
+// ConvolverNode bus; never triggers a full-track PCM rebuild.
+const liveReverbParams = (state) => {
+  const t = (state.tracks || []).find((tr) => tr.id === state.selectedTrackId) || (state.tracks || [])[0];
+  const r = t?.mappingModules?.reverb || {};
+  return {
+    enabled: state.rackBypassed ? false : (r.enabled ?? false),
+    mix: Number(r.mix ?? 30),
+    decay: Number(r.decay ?? 2.0),
+    damping: Number(r.damping ?? 6000),
+    preDelay: Number(r.preDelay ?? 0),
+    size: Number(r.size ?? 35),
+    diffusion: Number(r.diffusion ?? 50),
+    modulation: Number(r.modulation ?? 25),
+    lowCut: Number(r.lowCut ?? 150),
+    highDamp: Number(r.highDamp ?? r.damping ?? 12000),
+    mode: r.mode || 'freeverb',
+    preset: r.preset || 'station',
+    shaper: r.soundShaper || null,
+    shaperTarget: state.reverbShaperTarget,
+  };
+};
 
 export function useSynthEngine() {
   const synthRef = useRef(null);
@@ -39,6 +61,7 @@ export function useSynthEngine() {
   const getConfigSnapshot = useAppStore((s) => s.getConfigSnapshot);
   const tracks = useAppStore((s) => s.tracks);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
+  const reverbShaperTarget = useAppStore((s) => s.reverbShaperTarget);
 
   // Full-regeneration key: the SET of track ids only (add / remove). Every per-track edit (dataset,
   // sculpting, reverb and the pitch / velocity / filter / overdrive / density / pan PCM modules)
@@ -160,17 +183,8 @@ export function useSynthEngine() {
   });
   useEffect(() => {
     if (!synthRef.current) return;
-    const r = trackReverb || {};
-    synthRef.current.updateLiveReverb({
-      enabled: rackBypassed ? false : (r.enabled ?? false),
-      mix: Number(r.mix ?? 30),
-      decay: Number(r.decay ?? 2.0),
-      damping: Number(r.damping ?? 6000),
-      preDelay: Number(r.preDelay ?? 0),
-      mode: r.mode || 'freeverb',
-      preset: r.preset || 'station',
-    });
-  }, [trackReverb, rackBypassed]);
+    synthRef.current.updateLiveReverb(liveReverbParams(useAppStore.getState()));
+  }, [trackReverb, rackBypassed, reverbShaperTarget]);
 
   // 2c-bis. Global Rack Bypass: immediate relay flip (dry/wet gains) + CV depth zeroing + pan restore.
   // The full PCM regeneration below (rackBypassed is a trigger dependency) applies RAW / FX to buffers.
@@ -253,7 +267,7 @@ export function useSynthEngine() {
       eq: { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api' },
       pan: { offset: 0 }
     };
-    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'reverb', 'delay', 'eq'];
+    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'delay', 'eq'];
     const PAN_REGEN_KEYS = ['enabled', 'mode', 'panLeft', 'panRight', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
@@ -319,6 +333,7 @@ export function useSynthEngine() {
       }, MIX_REGEN_DEBOUNCE_MS));
     };
 
+
     const unsubscribe = useAppStore.subscribe((state, prevState) => {
       // Stage 3: a (re)registered custom dataset re-renders only the tracks bound to it (rAF-debounced).
       // flushRegen -> regenerateTrackBuffer hot-swaps the PCM behind a 20 ms micro-fade; no synth.start().
@@ -380,9 +395,10 @@ export function useSynthEngine() {
             scheduleMixRegen(track.id);
             return;
           }
-          // 04 REVERB mute: zero the live per-voice wet send immediately; the regen below re-bakes voice.buffer dry.
-          if (moduleName === 'reverb' && changedKeys.includes('enabled') && next.enabled === false) {
-            synth.updateLiveParam(track.id, 'reverb', 'enabled', false);
+          // 04 REVERB: live-only (ConvolverNode bus). Mute, mix, IR shape and shaper edits never rebuild PCM.
+          if (moduleName === 'reverb') {
+            synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
+            return;
           }
           if (REGEN_MODULES.includes(moduleName)) {
             pendingRegen.add(track.id);
@@ -429,6 +445,7 @@ export function useSynthEngine() {
     sculpt,
     reverb,
     rackBypassed, // Global RAW / FX bypass regenerates every track
+    // 04 REVERB shaper target (WET / SIZE / DAMP) is live-only: routed via updateLiveReverb, never regenerates PCM
     trackRenderKey // Track set changes (add / remove) only
   ]);
 
@@ -507,7 +524,7 @@ export function useSynthEngine() {
     document.body.removeChild(link);
   }, [synth, getConfigSnapshot]);
 
-  const exportWav = useCallback(() => {
+  const exportWav = useCallback(async () => {
     const state = useAppStore.getState();
     const metric = computeMetricBar(state.bpm, state.totalBars);
     const size = synth.audioDataSize || metric.bufferSamples;
@@ -516,6 +533,17 @@ export function useSynthEngine() {
     const all = state.tracks || [];
     const soloed = all.filter((t) => synth._isTrackSolo(t));
     const audible = soloed.length > 0 ? soloed : all.filter((t) => !synth._isTrackMuted(t));
+
+    // Live buffers are skipReverb renders (per-voice convolver only). Re-render reverb-enabled audible tracks
+    // through the full offline applyReverb tail so the exported .wav preserves the complete reverb tail.
+    const exportConfig = getConfigSnapshot();
+    exportConfig.irEngineInstance = irEngine;
+    exportConfig.selectedTrackId = state.selectedTrackId;
+    for (const t of audible) {
+      if (t.mappingModules?.reverb?.enabled) {
+        await synth.generateTrackBuffer(t, exportConfig, { skipReverb: false });
+      }
+    }
 
     const entries = audible.map((t) => {
       const st = synth._renderStates.get(t.id);
@@ -557,7 +585,7 @@ export function useSynthEngine() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  }, [synth, getConfigSnapshot]);
+  }, [synth, getConfigSnapshot, irEngine]);
 
   return {
     synth,
