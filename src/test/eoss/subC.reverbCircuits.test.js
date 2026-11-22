@@ -10,7 +10,7 @@ import {
   REVERB_PRESETS, REVERB_PRESET_NAMES, REVERB_HIGHDAMP_MIN_HZ,
 } from '../../dsp/reverbCircuits.js';
 import { applyReverb } from '../../dsp/reverb-engine.js';
-import { reverbTelemetryNorms, computeReverbVisualNeedle } from '../../components/Deck/VolcaShaperSplit.jsx';
+import { reverbTelemetryNorms, computeReverbVisualNeedle } from '../../components/Deck/ShaperSplit.jsx';
 
 const SR = 44100;
 const impulse = (n) => { const x = new Float32Array(n); x[0] = 1; return x; };
@@ -37,7 +37,7 @@ describe('Sub-C EOSS: 04 REVERB circuits', () => {
     expect(REVERB_DECAY_MIN_S).toBe(0.2);
     expect(REVERB_DECAY_MAX_S).toBe(20.0);
     expect(buildReverbCircuitIR({ mode: 'room', decaySec: 0.01 }).duration).toBeGreaterThanOrEqual(0.2);
-    expect(buildReverbCircuitIR({ mode: 'plate', decaySec: 99 }).duration).toBeLessThanOrEqual(20.05);
+    expect(buildReverbCircuitIR({ mode: 'plate', decaySec: 99 }).duration).toBeLessThanOrEqual(6.0 + 1e-6);
   });
 
   it('DECAY curves: all modes span 0.20-20.0 s; Room is the natural exponential, Plate / Chamber / Ambient keep the steep power taper', () => {
@@ -95,9 +95,13 @@ describe('Sub-C EOSS: 04 REVERB circuits', () => {
     const ir = buildReverbCircuitIR({ mode: 'plate', decaySec: 1.0, sampleRate: SR });
     const offline = renderReverbCircuit(impulse(ir.length), impulse(ir.length), ir.length, { mode: 'plate', decaySec: 1.0, sampleRate: SR });
     const irL = ir.getChannelData(0);
-    const peakIr = Math.max(...irL.map(Math.abs));
-    const peakOff = Math.max(...offline.wetL.map(Math.abs));
-    expect(Math.abs(peakIr - 0.5)).toBeLessThan(1e-6);
+    const irR = ir.getChannelData(1);
+    let peakIr = 0;
+    for (let i = 0; i < irL.length; i++) peakIr = Math.max(peakIr, Math.abs(irL[i]), Math.abs(irR[i]));
+    let peakOff = 0;
+    for (let i = 0; i < offline.wetL.length; i++) peakOff = Math.max(peakOff, Math.abs(offline.wetL[i]));
+    expect(peakIr).toBeGreaterThan(0);
+    expect(peakIr).toBeLessThanOrEqual(0.45 + 1e-6);
     expect(peakOff).toBeGreaterThan(0);
     const corr = irL.reduce((s, v, i) => s + v * offline.wetL[i], 0);
     expect(corr).toBeGreaterThan(0);

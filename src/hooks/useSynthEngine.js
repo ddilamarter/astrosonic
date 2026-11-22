@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { SynthEngine } from '../dsp/synth-engine.js';
-import { VOLCA_HEADER_MIX_MODULES, VOLCA_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
+import { SHAPER_HEADER_MIX_MODULES, SHAPER_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { updateEQTopology } from '../dsp/eq-engine.js';
 import { getSharedIREngine } from '../dsp/ir-engine.js';
 import { useAppStore, selectMetricBar, computeMetricBar } from '../store/useAppStore.js';
@@ -54,7 +54,6 @@ export function useSynthEngine() {
   const scale = useAppStore((s) => s.scale);
   const masterVolume = useAppStore((s) => s.masterVolume);
   const selectedTrackId = useAppStore((s) => s.selectedTrackId);
-  const sculpt = useAppStore((s) => s.sculpt);
   const spatial = useAppStore((s) => s.spatial);
   const reverb = useAppStore((s) => s.reverb);
   const eq = useAppStore((s) => s.eq);
@@ -392,19 +391,27 @@ export function useSynthEngine() {
             synth.updateLiveDelay(track.id, next);
             return;
           }
-          // DRY/WET header mix: live dry/wet tap gains glide immediately; offline buffer re-renders via regen below.
-          if (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && (changedKeys.includes('mix') || (ENABLE_GATED_MIX_MODULES.includes(moduleName) && changedKeys.includes('enabled')))) {
-            const mixOff = ENABLE_GATED_MIX_MODULES.includes(moduleName) && next.enabled === false;
-            synth.updateLiveParam(track.id, moduleName, 'mix', mixOff ? 0 : (next.mix ?? VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100));
-          }
-          // DRY/WET-only edit: the live taps above already glided; defer the offline re-render (trailing debounce).
-          if (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && changedKeys.length === 1 && changedKeys[0] === 'mix') {
-            scheduleMixRegen(track.id);
+          // 04 REVERB: live-only (ConvolverNode bus). Mute, mix, IR shape and shaper edits never rebuild PCM.
+          // Placed above the SHAPER_HEADER_MIX_MODULES regen path so DRY/WET (mix) never reaches scheduleMixRegen.
+          if (moduleName === 'reverb') {
+            // Disabling 04 REVERB on a track whose last PCM render baked the reverb tail must rebuild that buffer
+            // (regen without the tail); live-only toggling would leave the baked tail audible in voice.buffer.
+            const reverbDisabled = next.enabled === false && prev?.enabled !== false;
+            if (reverbDisabled && synth._renderStates?.get(track.id)?.reverbState?.baked) {
+              pendingRegen.add(track.id);
+              if (frame === null) frame = requestAnimationFrame(flushRegen);
+            }
+            synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
             return;
           }
-          // 04 REVERB: live-only (ConvolverNode bus). Mute, mix, IR shape and shaper edits never rebuild PCM.
-          if (moduleName === 'reverb') {
-            synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
+          // DRY/WET header mix: live dry/wet tap gains glide immediately; offline buffer re-renders via regen below.
+          if (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && (changedKeys.includes('mix') || (ENABLE_GATED_MIX_MODULES.includes(moduleName) && changedKeys.includes('enabled')))) {
+            const mixOff = ENABLE_GATED_MIX_MODULES.includes(moduleName) && next.enabled === false;
+            synth.updateLiveParam(track.id, moduleName, 'mix', mixOff ? 0 : (next.mix ?? SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100));
+          }
+          // DRY/WET-only edit: the live taps above already glided; defer the offline re-render (trailing debounce).
+          if (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && changedKeys.length === 1 && changedKeys[0] === 'mix') {
+            scheduleMixRegen(track.id);
             return;
           }
           if (REGEN_MODULES.includes(moduleName)) {
@@ -449,7 +456,6 @@ export function useSynthEngine() {
     bpm,
     totalBars,
     scale,
-    sculpt,
     reverb,
     rackBypassed, // Global RAW / FX bypass regenerates every track
     // 04 REVERB shaper target (WET / SIZE / DAMP) is live-only: routed via updateLiveReverb, never regenerates PCM

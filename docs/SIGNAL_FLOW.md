@@ -33,16 +33,15 @@ L1 Archive / Sanitizer
   → Archetype Tiling (Pulse / Wavetable / Sweep)
   → [RAW Early Exit: renderRawLoopBuffer]
      ||
-  → [FX: C2-02 Pitch/Scale → C2-01 Sculpt Slew/Invert/Bite → C2-03 Dynamics → Velocity/Density → Offline Saturation/Makeup → Stereo Pan]
+  → [FX: C2-02 Pitch/Scale → C2-03 Dynamics → Velocity/Density → Offline Saturation/Makeup → Stereo Pan]
 ```
 - **RAW Path:** Bypasses all C2 modules, renders pure L1 telemetry with C0 conductorScale tonic via `renderRawLoopBuffer`.
-- **FX Path:** Applies C2 pitch transposition, velocity dynamics (via `applyDynCompPCM`), density gating, sculpt slew/invert/bite, offline saturation, and stereo pan.
+- **FX Path:** Applies C2 pitch transposition, velocity dynamics (via `applyDynCompPCM`), density gating, offline saturation, and stereo pan.
 
-### **Sub-C: C2 Module Mapping Table (10 Modules)**
+### **Sub-C: C2 Module Mapping Table (9 Modules)**
 
 | Module | ID | Title | Key | Offline PCM | Live Strip | Amalgamation CV | RAW Bypass |
 |--------|----|----|-----|-------------|------------|-----------------|------------|
-| C2-01 | 01 | Sculpting | `sculpt` | Slew/Invert/Bite | - | ✓ (Transient) | ✓ |
 | C2-02 | 02 | Pitch | `pitch` | Archetype+Scale | - | ✓ (Detune) | ✓ |
 | C2-03 | 03 | Dynamics | `velocity` | `applyDynCompPCM` | - | - | ✓ |
 | C2-04 | 04 | Filter | `filter` | Bypassed | BiquadFilter | ✓ (Cutoff) | ✓ |
@@ -55,7 +54,8 @@ L1 Archive / Sanitizer
 
 **Notes:**
 - **Legacy ID Resolution:** `getStockSamples` now calls `resolveDatasetId` internally, so `pulsar-vela` → `psr-vela` automatically.
-- **Dynamics Wiring:** `mm.velocity.enabled` maps to `cfg.dynComp`, applied post-EQ via `applyDynCompPCM` (4:1 ratio, -12 dBFS threshold).
+- **Dynamics Wiring:** `mm.velocity.enabled` maps to `cfg.dynComp`, applied post-EQ via `applyDynCompPCM` (4:1 ratio, -12 dBFS threshold). In the live graph `eqHigh.connect(dynComp)`: the 5-Band EQ high shelf feeds the Dynamics compressor directly.
+- **Retired Module (01 Sculpting):** the `sculpt` store slice, `sculptSlew` / `sculptInvert` flags and the Sculpt Bite/VCA stage have been removed from the signal chain. Remaining module IDs are not renumbered.
 - **RAW Early Exit:** When `cfg.isBypassed === true` and samples exist, `_renderTrackPCM` calls `renderRawLoopBuffer` and returns immediately, skipping all DSP.
 
 ### **Stage B — Live Web Audio Graph**
@@ -65,8 +65,8 @@ BufferSource
   → [Dry Bypass Relay (RAW: dryGain=1.0, wetGain=0.0)]
      ||
   → [Wet Chain:
-      C2-01 Filter → C2-02 Drive → C2-03 5-Band EQ → C2-04 Sculpt Bite/VCA →
-      C2-05 Dynamics Comp → C2-06 Delay (LIVE-ONLY DelayNode echo, feedback loop) →
+      C2-01 Filter → C2-02 Drive → C2-03 5-Band EQ (eqHigh) → Dynamics Comp (dynComp) →
+      C2-06 Delay (LIVE-ONLY DelayNode echo, feedback loop) →
       C2-07 Reverb → C2-08 Gate → C2-09 Panner → wetGain (RAW: 0.0)]
   → C1 Track Fader/Mute
   → C3 Master Sum
@@ -82,7 +82,7 @@ Telemetry Curve → User-Selected C2 AudioParams (Filter Cutoff / Drive / EQ / G
 - **Bypass Conditions:** Gated off when:
   1. Amalgamation is `[ BYPASS ]` (user disables Amalgamation Lab globally), OR
   2. C2 is `[ RAW ]` (`rackBypassed === true`).
-- **Zero-CV Enforcement:** When RAW is engaged, ALL CV modulation depths (pitch detune, filter CV, sculpt transient CV) are immediately zeroed via `_isRackBypassed()` gate.
+- **Zero-CV Enforcement:** When RAW is engaged, ALL CV modulation depths (pitch detune, filter CV) are immediately zeroed via `_isRackBypassed()` gate.
 
 **Layer Breakdown:**
 - **L1**: Telemetry Archive (1024-point datasets, provenance metadata)

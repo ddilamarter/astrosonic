@@ -36,8 +36,10 @@ const boot = async (page) => {
   await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying), { timeout: 15000 }).toBe(true);
 };
 const TALK_DEPTH_CAPTURE_MS = 2700;
-// Envelope swing per module: 06 OVERDRIVE = amplitude envelope depth, 08 PAN = stereo swing (probe keys).
-const TALK_DEPTH_METRIC = Object.freeze({ overdrive: 'envDepth', pan: 'stereoSwing' });
+// Live DSP trajectory span per module (applied modulator target, the value TALK DEPTH drives):
+// 06 OVERDRIVE = targetDrive (GRIT PULSE), 08 PAN = targetOffset (ORBIT excursion). Audio-derived envDepth/stereoSwing
+// saturate or follow program flux, so they cannot be used for a TALK DEPTH ratio.
+const TALK_DEPTH_METRIC = Object.freeze({ overdrive: 'dspSpan', pan: 'dspSpan' });
 const measure = async (page, mod, durationMs = CAPTURE_MS) => ({
   audio: await shaperCall(page, 'captureStereoAudio', [durationMs, mod.id])
 });
@@ -76,12 +78,13 @@ test.describe('TALK DEPTH scaling + MID WIDEN @audit', () => {
       await openModule(page, mod);
       await shaperCall(page, 'setTrackModuleEnabled', [mod.id, true]);
       await shaperCall(page, 'setTrackModuleMix', [mod.id, 100]);
+      if (mod.id === 'pan') await shaperCall(page, 'setTrackPanMode', ['orbit']);
       await shaperCall(page, 'setTrackShaper', [mod.id, { enabled: true, preset: '4/4', depth: 0.1 }]);
-      const low = await measure(page, mod, TALK_DEPTH_CAPTURE_MS);
+      const low = await shaperCall(page, 'captureLiveDspTrajectory', [mod.id, TALK_DEPTH_CAPTURE_MS]);
       await shaperCall(page, 'setTrackShaper', [mod.id, { depth: 0.95 }]);
-      const full = await measure(page, mod, TALK_DEPTH_CAPTURE_MS);
-      const lowVal = low.audio?.[metric] ?? 0;
-      const fullVal = full.audio?.[metric] ?? 0;
+      const full = await shaperCall(page, 'captureLiveDspTrajectory', [mod.id, TALK_DEPTH_CAPTURE_MS]);
+      const lowVal = low?.[metric] ?? 0;
+      const fullVal = full?.[metric] ?? 0;
       const ratio = fullVal / Math.max(lowVal, 1e-6);
       expect(fullVal, `${mod.label} high TALK DEPTH ${metric}`).toBeGreaterThan(0);
       expect(ratio, `${mod.label} TALK DEPTH 95% / 10% ${metric} ratio`).toBeGreaterThanOrEqual(TALK_DEPTH_MIN_RATIO);

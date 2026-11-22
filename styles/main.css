@@ -364,6 +364,10 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
 /* Pinned Visualizer Deck */
 .visualizer-deck {
     flex-shrink: 0;
+    height: 160px;
+    min-height: 160px;
+    max-height: 160px;
+    box-sizing: border-box;
     background: var(--panel-sheen), var(--panel-bg);
     border: 1px solid var(--panel-border);
     border-radius: var(--panel-radius);
@@ -379,7 +383,9 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: nowrap;
     gap: 15px;
+    min-height: 26px;
 }
 
 .deck-title-group {
@@ -410,6 +416,8 @@ details[open] summary.dataset-category::after { transform: rotate(180deg); }
     cursor: pointer;
     transition: 0.2s;
     user-select: none;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .blurb-toggle-btn:hover {
     color: var(--accent);

@@ -4,8 +4,7 @@ import { SliderRow } from '../Common/SliderRow.jsx';
 import { LabLauncher } from '../Primitives/LabLauncher.jsx';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 import { EQ_TOPOLOGY_LABELS, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
-import { VolcaShaperSplit, pitchTelemetryNorms } from './VolcaShaperSplit.jsx';
-import { L2Fader } from '../Primitives/L2Fader.jsx';
+import { ShaperSplit, pitchTelemetryNorms } from './ShaperSplit.jsx';
 
 // Drawer control wrapper: tags a SliderRow with the canonical MODULE_BOM parameter key (layout-neutral).
 export function DrawerFader({ paramKey, ...props }) {
@@ -22,46 +21,10 @@ export function useModuleDrawerState() {
     (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
   );
   const activeColor = activeTrack?.color || TRACK_PALETTE[0];
-  const sculpt = useAppStore((s) => s.sculpt);
-  const updateSculpt = useAppStore((s) => s.updateSculpt);
   const updateTrackModule = useAppStore((s) => s.updateTrackModule);
   const mm = activeTrack?.mappingModules || {};
   const set = (mod, param, v) => updateTrackModule(activeTrack?.id, mod, param, v);
-  return { activeTrack, activeColor, sculpt, updateSculpt, mm, set };
-}
-
-export function SculptDrawerView() {
-  const { sculpt, updateSculpt } = useModuleDrawerState();
-  const sculptMix = Math.max(0, Math.min(100, Math.round(Number(sculpt.mix ?? 100))));
-  const sculptBite = Math.max(0, Math.min(100, Math.round((Number(sculpt.bite) || 0) * 100)));
-  return (
-    <>
-      <div className="flex flex-nowrap items-center gap-2 min-w-0 h-7 overflow-hidden" data-slot="c2-module-mix-row">
-        <span className="mode-dropdown-label whitespace-nowrap shrink-0">DRY/WET</span>
-        <div
-          className="min-w-0 shrink-0"
-          data-slot="c2-module-mix"
-          data-module-id="sculpt"
-          data-param="sculpt.mix"
-          data-param-key="mix"
-          onDoubleClick={() => updateSculpt({ mix: 100 })}
-        >
-          <L2Fader orientation="horizontal" size="compact" length={96} min={0} max={100} step={1} value={sculptMix} onChange={(v) => updateSculpt({ mix: Math.round(Math.max(0, Math.min(100, Number(v)))) })} dataSlot="c2-module-mix-fader" hideReadout />
-        </div>
-        <span className="font-mono text-[10px] font-bold whitespace-nowrap min-w-[3.5rem] pr-1 text-right tabular-nums shrink-0 text-cyan-300">{`${sculptMix}%`}</span>
-      </div>
-      <DrawerFader paramKey="slewAttack" label="Attack Smoothing" value={sculpt.slewAttack} min={0} max={2000} step={10} defaultValue={100} unit=" ms" onChange={(slewAttack) => updateSculpt({ slewAttack })} />
-      <SliderRow label="Decay Smoothing" value={sculpt.slewDecay} min={0} max={4000} step={10} defaultValue={500} unit=" ms" onChange={(slewDecay) => updateSculpt({ slewDecay })} />
-      <DrawerFader paramKey="bite" label="Bite / Contrast" value={sculptBite} min={0} max={100} step={1} defaultValue={0} unit="%" onChange={(v) => updateSculpt({ bite: Math.max(0, Math.min(1, Number(v) / 100)) })} />
-      <div className="mode-dropdown-bar" style={{ marginTop: '12px' }}>
-        <span className="mode-dropdown-label">Invert Curve</span>
-        <button type="button" className={`btn-hw btn-hw-sm${sculpt.invert ? ' is-active' : ''}`} role="switch" data-slot="c2-drawer-fader" data-param-key="invert" aria-checked={sculpt.invert} onClick={() => updateSculpt({ invert: !sculpt.invert })}>
-          {sculpt.invert ? 'INVERTED' : 'NORMAL'}
-        </button>
-      </div>
-      <span className="param-desc">Flip data upside-down to create rhythmic ducking effects.</span>
-    </>
-  );
+  return { activeTrack, activeColor, mm, set };
 }
 
 function PitchControls() {
@@ -97,13 +60,13 @@ function PitchControls() {
 }
 
 export function PitchDrawerView() {
-  return <VolcaShaperSplit moduleName="pitch"><PitchControls /></VolcaShaperSplit>;
+  return <ShaperSplit moduleName="pitch"><PitchControls /></ShaperSplit>;
 }
 
 
 export { FilterDrawerView } from './drawers/FilterDrawerView';
 export { OverdriveDrawerView } from './drawers/OverdriveDrawerView';
-export { PanDrawerView } from './drawers/PanDrawerView';
+export { StereoFieldView } from './drawers/StereoFieldView';
 export { DensityDrawerView } from './drawers/DensityDrawerView';
 export { DelayDrawerView } from './drawers/DelayDrawerView';
 

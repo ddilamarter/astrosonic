@@ -1,4 +1,4 @@
-import { isStockTargetId, getStockSamples } from '../data/telemetryLoader.js';
+import { getStockSamples } from '../data/telemetryLoader.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 const SPEC_COL_WIDTH = 2;
@@ -97,6 +97,7 @@ export class SpectralVisualizer {
     if (this.trackId !== trackId) {
       this.trackId = trackId;
       this._peakBuffer = null; // force peak rebuild for the new track
+      this._peakLayerKey = ''; // force offscreen static peak layer repaint for the new track
     }
     this._resetSpectrogram();
   }
@@ -516,23 +517,6 @@ export class SpectralVisualizer {
       if (min > max) { min = 0; max = 0; }
       peaks[i * 2] = min;
       peaks[i * 2 + 1] = max;
-    }
-    // Registry / custom datasets render as a constant-amplitude sine (the data drives pitch), so raw PCM peaks
-    // look identical for every dataset. Scale each column by the track's normalized data profile instead.
-    const st = synth._renderStates && synth._renderStates.get(this.trackId);
-    const profile = st && st.telemetryData;
-    const dt = String((st && st.currentDataType) || '');
-    if (profile && profile.length > 1 && (dt.startsWith('custom_') || dt.startsWith('custom-') || isStockTargetId(dt))) {
-      const last = profile.length - 1;
-      for (let i = 0; i < w; i++) {
-        const lo = Math.floor((i / w) * profile.length);
-        const hi = Math.max(lo, Math.min(last, Math.floor(((i + 1) / w) * profile.length) - 1));
-        let env = 0;
-        for (let j = lo; j <= hi; j++) if (profile[j] > env) env = profile[j];
-        const g = 0.08 + 0.92 * Math.max(0, Math.min(1, env));
-        peaks[i * 2] *= g;
-        peaks[i * 2 + 1] *= g;
-      }
     }
     this._peakBuffer = data;
     this._peakStamp = (this._peakStamp || 0) + 1; // invalidates the offscreen peak layer

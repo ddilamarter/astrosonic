@@ -20,7 +20,6 @@ import {
 } from '../utils/eossHarness.js';
 
 const RACK_MODULES = Object.freeze({
-  sculpt: { enabled: true, mix: 100, bite: 0.6, slewEnabled: true, slewAttack: 100, slewDecay: 500, invert: false },
   pitch: { enabled: true, register: 1, snap: 0, depth: 60, glide: 0, coarse: 0, fine: 0 },
   reverb: { enabled: true, mode: 'room', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 60 },
   filter: { enabled: true, cutoff: 2500, resonance: 1.5, mix: 100 },
@@ -31,7 +30,7 @@ const RACK_MODULES = Object.freeze({
 });
 
 // Baseline = every TRACK_FLAG_MODULES entry individually disabled (resolveTrackFlags source of truth).
-const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'sculpt'];
+const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan'];
 const allDisabled = () => Object.fromEntries(
   TRACK_FLAG_MODULES.map((k) => [k, { ...(RACK_MODULES[k] || {}), enabled: false }])
 );

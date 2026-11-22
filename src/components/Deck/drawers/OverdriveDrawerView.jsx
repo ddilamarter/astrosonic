@@ -2,11 +2,11 @@ import React from 'react';
 import { OVERDRIVE_MODES, DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../../constants/overdrivePresets.js';
 import { OVERDRIVE_DISPLAY } from '../../../constants/moduleRegistry.js';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
-import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
+import { ShaperSplit } from '../ShaperSplit.jsx';
 import { L2CorridorSlider, corridorTargetNorms } from '../../Primitives/L2CorridorSlider.jsx';
 
 export function OverdriveDrawerView() {
-  return <VolcaShaperSplit moduleName="overdrive"><OverdriveControls /></VolcaShaperSplit>;
+  return <ShaperSplit moduleName="overdrive"><OverdriveControls /></ShaperSplit>;
 }
 
 function OverdriveControls() {

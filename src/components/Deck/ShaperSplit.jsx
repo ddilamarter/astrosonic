@@ -4,7 +4,7 @@ import { SliderRow } from '../Common/SliderRow.jsx';
 import { Tooltip } from '../Common/Tooltip.jsx';
 import { L2Fader } from '../Primitives/L2Fader.jsx';
 import { normalizeModuleMix } from '../../store/useAppStore.js';
-import { VOLCA_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
+import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 import {
   computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel,
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
@@ -227,7 +227,7 @@ function pinTrail(el, bay, anchor, fromNorm, toNorm) {
   el.style.opacity = String(Math.min(0.55, Math.abs(to - from) * 4));
 }
 
-export function VolcaShaperSplit({ moduleName, children }) {
+export function ShaperSplit({ moduleName, children }) {
   const macro = SHAPER_MACROS[moduleName];
   const isVocalWah = macro?.macroName === 'VOCAL WAH';
   const track = useAppStore((s) => (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]);
@@ -257,7 +257,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
   // Single mutually exclusive mode: FREE WAVE shows SWEEP RATE only; SYNCED shows the 1/2 | 1/4 | 1/8 division row only.
   const isFreeWave = preset === 'free';
   // DRY/WET header mix (02 PITCH / 05 FILTER / 08 PAN / 09 RHYTHM): dims when the module or the rack is bypassed.
-  const mixDefault = VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100;
+  const mixDefault = SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100;
   const mixValue = normalizeModuleMix(track?.mappingModules?.[moduleName]?.mix, mixDefault);
   const mixModuleOn = track?.mappingModules?.[moduleName]?.enabled !== false;
   const mixDimmed = !mixModuleOn || rackBypassed;
@@ -584,7 +584,7 @@ export function VolcaShaperSplit({ moduleName, children }) {
           <div className="flex items-center gap-1 min-w-0">
             <span className="whitespace-nowrap truncate text-[10px] font-mono font-bold tracking-wider uppercase text-cyan-300">SOUND SHAPER // {macro.macroName}</span>
 
-            <Tooltip tip="Solid handle = your static anchor value. Glowing ghost needle = live modulated value driven by Sound Shaper. Unipolar Sweep (02 PITCH, 05 FILTER, 06 OVERDRIVE, 09 RHYTHM, 10 DELAY): the needle sweeps upward from the resting floor to the TALK DEPTH target hairline, and PLUCK/SWELL jump and decay back to the handle. Bipolar Pendulum (08 PAN): the needle oscillates symmetrically left and right around the midpoint anchor dot. Negative TALK DEPTH sweeps below the anchor." />
+            <Tooltip tip="Solid handle = your static anchor value. Glowing ghost needle = live modulated value driven by Sound Shaper. Unipolar Sweep (02 PITCH, 05 FILTER, 06 OVERDRIVE, 09 RHYTHM, 10 DELAY): the needle sweeps upward from the resting floor to the TALK DEPTH target hairline, and PLUCK/SWELL jump and decay back to the handle. Bipolar Pendulum (Stereo Field): the needle oscillates symmetrically left and right around the midpoint anchor dot. Negative TALK DEPTH sweeps below the anchor." />
           </div>
           <button
             type="button"

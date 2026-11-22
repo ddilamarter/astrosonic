@@ -318,7 +318,7 @@ export function installEossProbe({ getVaultBuffer, getTrackBuffer, getReverbDiag
 }
 
 // Read-only 04 REVERB snapshot for the live SynthEngine: per-track flags, every live reverb wet / send gain,
-// and whether each track's last render baked reverb (render state reverbState.enable === enableReverb).
+// and whether each track's last render baked reverb (render state reverbState.baked, set in _renderTrackPCM as enableReverb && !skipReverb).
 export function summarizeReverbDiagnostics(synth, tracks = [], selectedTrackId = null) {
   const gainOf = (node) => (node && node.gain ? node.gain.value : null);
   const trackRows = (tracks || []).map((t) => {
@@ -333,7 +333,7 @@ export function summarizeReverbDiagnostics(synth, tracks = [], selectedTrackId =
       voiceReverbEnabled: voice ? voice.reverbEnabled === true : null,
       voiceReverbGain: gainOf(voice?.reverbGain),
       hasVoiceBuffer: Boolean(voice?.buffer),
-      renderedWithReverb: st ? st.reverbState?.enable === true : null
+      renderedWithReverb: st ? st.reverbState?.baked === true : null
     };
   });
   const labAuditions = Array.from(synth?._labAuditions || []).map((e) => ({

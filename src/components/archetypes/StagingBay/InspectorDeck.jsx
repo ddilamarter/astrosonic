@@ -65,7 +65,7 @@ function ActionDeck({ asset, title, editable, auditioning, onAudition, onEdit, o
           {auditioning ? '[ ◼ STOP ]' : '[ ▶ PLAY ]'}
         </button>
         <button type="button" data-slot="btn-edit-prep" disabled={!editable} title={editable ? 'Open in Sanitizer bench' : 'Factory assets are read-only'} onClick={() => onEdit(asset.id)} className={btnClass()} style={{ ...actionBtn, ...lock }}>
-          [ ⚙ EDIT PREP ]
+          [ ⚙ DATA SET CONDITIONING ]
         </button>
       </div>
       <button

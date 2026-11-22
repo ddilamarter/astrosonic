@@ -1,10 +1,10 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
-import { VolcaShaperSplit, delayTelemetryNorms } from '../VolcaShaperSplit.jsx';
+import { ShaperSplit, delayTelemetryNorms } from '../ShaperSplit.jsx';
 import { createSoundShaper } from '../../../store/useAppStore.js';
 
 export function DelayDrawerView() {
-  return <VolcaShaperSplit moduleName="delay"><DelayControls /></VolcaShaperSplit>;
+  return <ShaperSplit moduleName="delay"><DelayControls /></ShaperSplit>;
 }
 
 function DelayControls() {

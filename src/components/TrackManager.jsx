@@ -59,7 +59,6 @@ export default function TrackManager() {
   const renameTrack = useAppStore((state) => state.renameTrack);
   const overwriteTrack = useAppStore((state) => state.overwriteTrack);
   const customDatasets = useAppStore((s) => s.customDatasets || []);
-  const openFloatingLab = useAppStore((s) => s.openFloatingLab);
 
   // Dataset picker popover state. Rendered in a portal so the track list's
   // overflow-y-auto and Column 1's overflow-hidden cannot clip it.
@@ -120,18 +119,19 @@ export default function TrackManager() {
   };
 
   return (
-    <div className="cyber-panel col-sources flex flex-col flex-1 min-h-0 p-4">
+    <div data-slot="c1-track-manager" className="cyber-panel col-sources flex flex-col flex-1 min-h-0 p-4">
       {/* Module Header */}
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10 !border-b-white/10">
         <div className="flex items-center gap-2">
           <SectionHeader className="!border-b-0 !pb-0">
             Track Manager
           </SectionHeader>
-          <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-[var(--border,#2d3748)]">
+          <span data-slot="c1-track-count" className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] text-[var(--text-muted,#94a3b8)] border border-[var(--border,#2d3748)]">
             {tracks.length}
           </span>
         </div>
         <button
+          data-slot="c1-add-track-btn"
           onClick={addTrack}
           disabled={tracks.length >= MAX_TRACKS}
           className={`text-xs font-medium px-2 py-0.5 rounded bg-[var(--bg-color,#0d0f12)] border border-[var(--border,#2d3748)] transition-all flex items-center gap-1 ${
@@ -304,7 +304,7 @@ export default function TrackManager() {
                         e.stopPropagation();
                         removeTrack(track.id);
                       }}
-                      className="text-lg text-[var(--text-muted,#94a3b8)] hover:text-red-400 px-1 transition-colors leading-none"
+                      data-slot="c1-track-remove-btn" className="text-lg text-[var(--text-muted,#94a3b8)] hover:text-red-400 px-1 transition-colors leading-none"
                       title="Remove Track"
                     >
                       ×
@@ -314,7 +314,7 @@ export default function TrackManager() {
               </div>
 
 
-              {/* Row 2: Mixer Controls (M/S Buttons + VOL & PAN Sliders) */}
+              {/* Row 2: Mixer Controls (M/S Buttons + VOL & FIELD Sliders) */}
               <div className="grid grid-cols-[auto_1fr] gap-2 items-center pt-0.5 border-t border-white/10">
                 <div className="flex flex-col gap-0.5">
                   <button
@@ -527,12 +527,6 @@ export default function TrackManager() {
         title={'ASSIGN DATASET // TRACK ' + (pickerState?.trackId || '')}
         selectedId={pickerState?.dataType || null}
         position={pickerState ? { top: pickerState.rect.bottom + 6, left: pickerState.rect.left } : { top: 0, left: 0 }}
-        onNewDataset={() => {
-          openFloatingLab('OBSERVATORY', { view: 'sanitizer', mode: 'raw_intake', targetTrackId: pickerState?.trackId });
-        }}
-        onModifyDataset={() => {
-          openFloatingLab('OBSERVATORY', { view: 'sanitizer', mode: 'dsp_tuning', targetTrackId: pickerState?.trackId, sourceDatasetId: pickerState?.dataType });
-        }}
       />
     </div>
   );

@@ -8,7 +8,7 @@ import { useAppStore } from '../../store/useAppStore.js';
 export const WALKTHROUGH_STEPS = Object.freeze([
   { slot: 'conductorTransport', title: 'Conductor Bar', tip: 'Set tempo, key, and loop length in the C0 top bar. Presets live here too.' },
   { slot: 'launcher-observatory', title: 'Observatory', tip: 'Open the Observatory to pick a real astronomical dataset for the active track.' },
-  { slot: 'c2-module-strip', module: 'pitch', title: 'Pitch Module', tip: 'Open 02 PITCH, then engage [ SHAPER ON ] and try FREE WAVE versus 1/4.' },
+  { slot: 'c2-module-strip', module: 'pitch', title: 'Pitch Module', tip: 'Open PITCH, then engage [ SHAPER ON ] and try FREE WAVE versus 1/4.' },
   { slot: 'c2-mod-lab-launcher', title: 'Amalgamation Lab', tip: 'The Lab launcher opens the CV matrix for routing telemetry into modules.' },
   { slot: 'c3-master-rack', title: 'Master Rack & Export', tip: 'Shape the final mix with COMP / EQ / Limiter, then export via the c3 export dock.' },
 ]);

@@ -11,7 +11,6 @@ import {
 
 // Enabling payloads for each C2 module (store-default shapes, forced enabled).
 const MODULE_ENABLE = Object.freeze({
-  sculpt: { enabled: true },
   pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0 },
   velocity: { enabled: true, sensitivity: 80 },
   filter: { enabled: true, cutoff: 2500, resonance: 1.5 },

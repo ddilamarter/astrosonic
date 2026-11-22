@@ -8,7 +8,6 @@ import {
 } from '../store/customDatasetDb.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { ScratchpadSynthPlayer, renderPreviewLoop, resolvePreviewParams, RAW_PREVIEW_RECIPE } from '../dsp/scratchpad-synth.js';
-import { ZONE_INGEST_SLOTS } from '../constants/blueprintManifest.js';
 
 // Minimal in-memory IndexedDB stub (fake-indexeddb is not a project dependency).
 function createFakeIndexedDB() {
@@ -215,16 +214,5 @@ describe('True Raw bypass (auditionMode A) vs Mastered (B)', () => {
 
     const bell = capturePlayback({ timbre: 'bell', recipe: userRecipe, auditionMode: 'B' });
     expect(Array.from(bell)).toEqual(Array.from(renderPreviewLoop(data, 'bell', sr, userRecipe, null, 1)));
-  });
-});
-
-describe('EOSS manifest', () => {
-  it('registers only the live dataset picker slots (legacy Ingest Lab slots retired)', () => {
-    const vals = Object.values(ZONE_INGEST_SLOTS);
-    expect(vals).toHaveLength(2);
-    expect(vals).toContain('popover-new-dataset-btn');
-    expect(vals).toContain('popover-modify-dataset-btn');
-    expect(vals).not.toContain('ingest-raw-audition-btn');
-    expect(vals).not.toContain('ingest-induct-btn');
   });
 });

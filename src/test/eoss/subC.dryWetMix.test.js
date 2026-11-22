@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { useAppStore, normalizeModuleMix } from '../../store/useAppStore.js';
 import { installAudioStub, removeAudioStub, createEossSynth, makeTrack, renderStereo, EOSS_BPM, EOSS_BARS } from '../utils/eossHarness.js';
 import { dspMixWet, dspMixBlend, dspMixTaper, dspDensityTaper } from '../../dsp/synth-engine.js';
-import { VOLCA_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
+import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 
 const SHAPER_ON = { enabled: true, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 };
 const FILTER_BASE = { enabled: true, mode: 'lowpass', cutoff: 800, resonance: 2 };
@@ -151,9 +151,9 @@ describe('06 OVERDRIVE DRY/WET header mix (offline + live parity)', () => {
     expect(dry * dry + wet * wet).toBeCloseTo(1, 6);
   });
 
-  it('live: the header fader default is 50 for overdrive (VOLCA_HEADER_MIX_DEFAULTS)', () => {
-    expect(VOLCA_HEADER_MIX_DEFAULTS.overdrive).toBe(50);
-    expect(normalizeModuleMix(undefined, VOLCA_HEADER_MIX_DEFAULTS.overdrive)).toBe(50);
+  it('live: the header fader default is 50 for overdrive (SHAPER_HEADER_MIX_DEFAULTS)', () => {
+    expect(SHAPER_HEADER_MIX_DEFAULTS.overdrive).toBe(50);
+    expect(normalizeModuleMix(undefined, SHAPER_HEADER_MIX_DEFAULTS.overdrive)).toBe(50);
   });
 });
 

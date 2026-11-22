@@ -10,11 +10,11 @@ import { PEAK_GAIN, PREVIEW_BUFFER_PEAK, loopSecondsForBars, renderPreviewLoop, 
 import { conditionedValueToHz, tonicFreqForScale } from '../dsp/conditioning.js';
 
 describe('Audition Parity: gain, key/scale, and step timing', () => {
-  it('PEAK_GAIN is 0.256 (0.8 fader x 0.8 master x 0.2 pad = 0.128, divided by the 0.5 audition slider)', () => {
-    expect(PEAK_GAIN).toBeCloseTo(0.256, 9);
+  it('PEAK_GAIN is 1.088 (0.8 fader x 0.8 master x 0.85 pad = 0.544, divided by the 0.5 audition slider)', () => {
+    expect(PEAK_GAIN).toBeCloseTo(1.088, 9);
     expect(PREVIEW_BUFFER_PEAK).toBeCloseTo(0.25, 9);
-    // 50% audition: 0.25 * 0.256 * 0.5 = 0.032 (== 0.25 * 0.128, the track's post-fader/pad destination peak)
-    expect(previewOutputPeak(0.5)).toBeCloseTo(0.032, 6);
+    // 50% audition: 0.25 * 1.088 * 0.5 = 0.136 (== 0.25 * 0.544, the track's post-fader/pad destination peak)
+    expect(previewOutputPeak(0.5)).toBeCloseTo(0.136, 6);
   });
 
   it('Lab and track derive identical target frequencies for the same point and active key/scale', () => {
@@ -829,7 +829,6 @@ describe('Mechanical Verification: Track vs Lab destination RMS parity', () => {
           delay: { enabled: false },
           reverb: { enabled: false },
           pan: { enabled: false },
-          sculpt: { enabled: false },
         },
       };
       // Global snapshot shape (stereoWidth / monoBass are required by applyStereoPan; the app always supplies them)
@@ -892,7 +891,7 @@ describe('Filter choke regression: custom_ track level is independent of the Fil
       dataType: 'custom_choke_probe',
       mixer: { volume: 80, pan: 0, mute: false, solo: false },
       mappingModules: {
-        velocity: off, density: off, pitch: off, overdrive: off, eq: off, delay: off, reverb: off, pan: off, sculpt: off,
+        velocity: off, density: off, pitch: off, overdrive: off, eq: off, delay: off, reverb: off, pan: off,
         filter: { enabled: filterEnabled, cutoff: 2500, resonance: 1.5, mode: 'lowpass' },
       },
     };

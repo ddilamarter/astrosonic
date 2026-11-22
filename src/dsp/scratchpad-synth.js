@@ -17,10 +17,10 @@ export const PREVIEW_TIMBRES = Object.freeze(['sine', 'bell', 'click']);
 
 const LOOP_SECONDS = 4;
 // Mathematical parity (Track vs Lab): the Track chain attenuates its buffer by
-//   trackFader (0.8) x masterFader (0.8) x monitorPad (0.2) = 0.128
+//   trackFader (0.8) x masterFader (0.8) x monitorPad (0.85) = 0.544
 // The audition slider (0.5) is folded in so that, at equal buffer peaks,
-//   bufferPeak x PEAK_GAIN x 0.5 === bufferPeak x 0.128  =>  PEAK_GAIN = 0.256
-export const PEAK_GAIN = 0.256;
+//   bufferPeak x PEAK_GAIN x 0.5 === bufferPeak x 0.544  =>  PEAK_GAIN = 1.088
+export const PEAK_GAIN = 1.088;
 // Normalised peak of every preview loop and of the track neutral buffer (per channel, post pan-law).
 export const PREVIEW_BUFFER_PEAK = 0.25;
 const DEFAULT_PREVIEW_VOLUME = 0.5; // 50% amplitude (-6 dB baseline)

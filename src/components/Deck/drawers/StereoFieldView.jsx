@@ -1,13 +1,13 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
-import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
+import { ShaperSplit } from '../ShaperSplit.jsx';
 import { L2CorridorSlider, corridorTargetNorms } from '../../Primitives/L2CorridorSlider.jsx';
 
-export function PanDrawerView() {
-  return <VolcaShaperSplit moduleName="pan"><PanControls /></VolcaShaperSplit>;
+export function StereoFieldView() {
+  return <ShaperSplit moduleName="pan"><StereoFieldControls /></ShaperSplit>;
 }
 
-function PanControls() {
+function StereoFieldControls() {
   const { mm, set } = useModuleDrawerState();
   const p = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', ...(mm.pan || {}) };
   if (!['data', 'widen', 'orbit'].includes(p.mode)) p.mode = 'data';
@@ -32,9 +32,9 @@ function PanControls() {
         rangeMax={100}
         lowLabel="L"
         highLabel="R"
-        title="PAN CORRIDOR"
-        ariaLow="Pan corridor LEFT"
-        ariaHigh="Pan corridor RIGHT"
+        title="STEREO CORRIDOR"
+        ariaLow="Stereo corridor LEFT"
+        ariaHigh="Stereo corridor RIGHT"
         lowParamKey="panLeft"
         highParamKey="panRight"
         onLowChange={(v) => s('panLeft', Math.min(v, p.panRight))}

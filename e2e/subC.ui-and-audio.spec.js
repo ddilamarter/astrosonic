@@ -5,7 +5,7 @@ const SCROLL_SEL = '.cards-scroll-container';
 const STRIP_SEL = '[data-slot="c2-module-strip"]';
 const BYPASS_SEL = '.rack-bypass-btn';
 const PLAY_SEL = '#playBtn';
-const EXPECTED_STRIPS = 8;
+const EXPECTED_STRIPS = 7;
 const CANVAS_SEL = '#astroVisualizer';
 const DECK_SEL = '.visualizer-deck';
 
@@ -55,7 +55,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
-  test('layout geometry: no vertical scrollbar and 8 equal-height strips inside the panel', async ({ page }) => {
+  test('layout geometry: no vertical scrollbar and 7 equal-height strips inside the panel', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     const scroller = page.locator(SCROLL_SEL).first();
     await expect(scroller).toBeVisible();
@@ -76,7 +76,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
     }));
 
-    // All 8/8 C2 creative-module strips must share the same collapsed 46px height.
+    // All 7 C2 creative-module strips (4x2 grid minus Amalgamation Lab) must share the same collapsed 46px height.
     const cardHeights = await page.locator(STRIP_SEL).evaluateAll((nodes) => nodes
       .map((n) => n.getBoundingClientRect().height));
     expect(cardHeights.length).toBe(EXPECTED_STRIPS);
@@ -95,10 +95,10 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
     await expect(scroller).toBeVisible();
 
     const firstStrip = page.locator(STRIP_SEL).first();
-    await expect(firstStrip).toHaveAttribute('data-module-id', 'sculpt');
+    await expect(firstStrip).toHaveAttribute('data-module-id', 'density');
     const beforeX = await firstStrip.evaluate((n) => n.getBoundingClientRect().x);
 
-    const bottomStrip = page.locator(`${STRIP_SEL}[data-module-id="density"]`);
+    const bottomStrip = page.locator(`${STRIP_SEL}[data-module-id="pan"]`);
     const edit = bottomStrip.locator('button[aria-expanded]').first();
     await edit.scrollIntoViewIfNeeded();
     await edit.click();

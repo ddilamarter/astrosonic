@@ -1,9 +1,9 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
-import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
+import { ShaperSplit } from '../ShaperSplit.jsx';
 
 export function DensityDrawerView() {
-  return <VolcaShaperSplit moduleName="density"><DensityControls /></VolcaShaperSplit>;
+  return <ShaperSplit moduleName="density"><DensityControls /></ShaperSplit>;
 }
 
 function DensityControls() {

@@ -1,6 +1,4 @@
 export const MODULE_REGISTRY = {
-  // Canonical Module 01: consolidated Data Sculpting (Slew Limiting + Invert Curve)
-  sculpt: { id: '01', title: 'Sculpting', key: 'sculpt', hasMode: false },
   pitch: { id: '01', title: 'Pitch', key: 'pitch', hasMode: false },
   velocity: { id: '02', title: 'Dynamics', key: 'velocity', hasMode: true },
   reverb: { id: '03', title: 'Reverb', key: 'reverb', hasMode: true, routing: 'POST-FX' },
@@ -8,9 +6,9 @@ export const MODULE_REGISTRY = {
   overdrive: { id: '05', title: 'Overdrive', key: 'overdrive', hasMode: true },
   eq: { id: '06', title: '5-Band EQ', key: 'eq', hasMode: true },
   pan: { id: '07', title: 'Stereo Field', key: 'pan', hasMode: true },
-  density: { id: '08', title: 'Rhythm', key: 'density', hasMode: true },
-  delay: { id: '08', title: 'Delay', key: 'delay', hasMode: true },
-  // S1 Slew / S2 Invert are consolidated into 'sculpt'; S3 (Timeline Scale) lives in Header C0.5.
+  density: { id: '09', title: 'Rhythm', key: 'density', hasMode: true },
+  delay: { id: '10', title: 'Delay', key: 'delay', hasMode: true },
+  // S3 (Timeline Scale) lives in Header C0.5.
 };
 
 // Sanitized (non-trademarked) display labels. Internal ids stay untouched because the DSP consumes them.
@@ -22,22 +20,21 @@ export const EQ_TOPOLOGY_LABELS = Object.freeze({
 
 // 06 OVERDRIVE circuit display labels (Tweed / Octal / Fuzz). Legacy silicon/klone ids alias to tube.
 export const OVERDRIVE_DISPLAY = Object.freeze({
-  tube: { badge: 'TWED', name: 'Tweed' },
-  octal: { badge: 'OCTL', name: 'Octal' },
+  tube: { badge: 'TWEED', name: 'Tweed' },
+  octal: { badge: 'OCTAL', name: 'Octal' },
   germanium: { badge: 'FUZZ', name: 'Fuzz' }
 });
 
 // Static Signal Flow Ribbon (10 nodes, display only):
-// Sculpt -> Pitch -> Dyn -> Flt -> Drv -> EQ -> Dly -> Pan -> Rhythm -> [Rev] (post-fx)
+// Pitch -> Dyn -> Flt -> Drv -> EQ -> Dly -> Pan -> Rhythm -> [Rev] (post-fx)
 export const SIGNAL_FLOW_NODES = Object.freeze([
-  Object.freeze({ label: 'SCULPT' }),
   Object.freeze({ label: 'PITCH' }),
   Object.freeze({ label: 'DYN' }),
   Object.freeze({ label: 'FLT' }),
   Object.freeze({ label: 'DRV' }),
   Object.freeze({ label: 'EQ' }),
   Object.freeze({ label: 'DLY' }),
-  Object.freeze({ label: 'PAN' }),
+  Object.freeze({ label: 'FIELD' }),
   Object.freeze({ label: 'RHYTHM' }),
   Object.freeze({ label: '[REV]', post: true })
 ]);

@@ -82,11 +82,6 @@ export function generateStandaloneMidiUri(telemetryData, dataLength, config, tot
         }
         let telemetryVal = Math.max(0.0, Math.min(1.0, sum / windowSize));
 
-        // Invert polarity if sculpting invert is enabled
-        if (config.sculptInvert) {
-            telemetryVal = 1.0 - telemetryVal;
-        }
-
         // Density gating threshold check
         if (isDensityMapped && telemetryVal < dThresh) {
             pendingDelta += stepTicks;

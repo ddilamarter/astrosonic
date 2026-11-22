@@ -7,18 +7,19 @@ import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
 import { resolveDatasetId, getStockSamples } from '../../data/telemetryLoader.js';
 import { useAppStore } from '../../store/useAppStore.js';
 
-// C2-01..C2-10 in rack order (matches the bypass-matrix iteration order).
+// C2-01..C2-09 in rack order (matches the bypass-matrix iteration order). 01 SCULPT is retired.
 const C2_MODULES = Object.freeze([
-  ['C2-01', 'sculpt'], ['C2-02', 'pitch'], ['C2-03', 'velocity'], ['C2-04', 'filter'], ['C2-05', 'overdrive'],
-  ['C2-06', 'eq'], ['C2-07', 'pan'], ['C2-08', 'delay'], ['C2-09', 'density'], ['C2-10', 'reverb']
+  ['C2-01', 'pitch'], ['C2-02', 'velocity'], ['C2-03', 'filter'], ['C2-04', 'overdrive'],
+  ['C2-05', 'eq'], ['C2-06', 'pan'], ['C2-07', 'delay'], ['C2-08', 'density'], ['C2-09', 'reverb']
 ]);
 
 describe('Sub-C EOSS registry: C2 modules', () => {
-  it('registers exactly the 10 C2 module keys', () => {
+  it('registers exactly the 9 C2 module keys (sculpt retired)', () => {
     const keys = Object.keys(MODULE_REGISTRY).sort();
     const expected = C2_MODULES.map(([, key]) => key).sort();
     expect(keys).toEqual(expected);
-    expect(keys.length).toBe(10);
+    expect(keys.length).toBe(9);
+    expect(keys).not.toContain('sculpt');
   });
 
   it.each(C2_MODULES)('%s (%s) has a well-formed MODULE_REGISTRY entry', (_label, key) => {
@@ -34,7 +35,7 @@ describe('Sub-C EOSS registry: C2 modules', () => {
 
   it('is frozen (immutable single source of truth)', () => {
     expect(Object.isFrozen(MODULE_REGISTRY)).toBe(true);
-    expect(Object.isFrozen(MODULE_REGISTRY.sculpt)).toBe(true);
+    expect(Object.isFrozen(MODULE_REGISTRY.pitch)).toBe(true);
   });
 });
 

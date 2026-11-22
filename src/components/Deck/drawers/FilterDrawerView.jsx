@@ -1,6 +1,6 @@
 import React from 'react';
 import { DrawerFader, useModuleDrawerState } from '../ModuleDrawerViews';
-import { VolcaShaperSplit } from '../VolcaShaperSplit.jsx';
+import { ShaperSplit } from '../ShaperSplit.jsx';
 import { filterPipCount } from '../../../dsp/soundShaperEngine.js';
 import { L2CorridorSlider, corridorTargetNorms } from '../../Primitives/L2CorridorSlider.jsx';
 
@@ -43,7 +43,7 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
 
 
 export function FilterDrawerView() {
-  return <VolcaShaperSplit moduleName="filter"><FilterControls /></VolcaShaperSplit>;
+  return <ShaperSplit moduleName="filter"><FilterControls /></ShaperSplit>;
 }
 
 function FilterControls() {

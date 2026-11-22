@@ -92,7 +92,7 @@ export function Header({ triggerBufferUpdate } = {}) {
   return (
     <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-1.5 flex-nowrap w-full max-w-full">
       {/* C0.1 Brand Hub */}
-      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap -ml-1.5 mr-4">
+      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap -ml-1.5 mr-4" data-slot="c0-logo">
         <div className="logo text-base font-bold tracking-widest text-white">
           <div className="grid grid-cols-[auto_auto] items-baseline gap-x-1.5 leading-tight whitespace-nowrap text-left">
             <span aria-hidden="true">🪐</span>
@@ -335,6 +335,7 @@ export function Header({ triggerBufferUpdate } = {}) {
         </button>
         <div
           className="settings-link text-xs font-semibold cursor-pointer select-none"
+          data-slot="c0-settings-btn"
           onClick={() => setShowSettings(!showSettings)}
         >
           ⚙️ Settings

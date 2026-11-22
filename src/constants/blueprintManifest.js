@@ -1,6 +1,7 @@
 // Canonical element inventory (BOM) for the AstroSonic console.
 // Consumed by src/test/blueprintContract.test.jsx. Any UI drift (renamed/removed ids)
 // must be an intentional edit here.
+import { STOCK_TARGETS } from '../data/telemetryLoader.js';
 
 export const HEADER_ELEMENTS = Object.freeze([
   Object.freeze({ id: 'conductorTransport', tag: 'div' }),
@@ -18,11 +19,10 @@ export const HEADER_ELEMENTS = Object.freeze([
   Object.freeze({ id: 'saveSessionBtn', tag: 'button' })
 ]);
 
-export { getModulePhysicsNarrative, ARCHETYPE_DSP_MAPPING } from './moduleDspPhysics.js';
+export { ARCHETYPE_DSP_MAPPING } from './moduleDspPhysics.js';
 
 // Canonical processing modules (keys of MODULE_REGISTRY).
 export const MODULE_KEYS = Object.freeze([
-  'sculpt',
   'pitch',
   'velocity',
   'reverb',
@@ -36,14 +36,13 @@ export const MODULE_KEYS = Object.freeze([
 
 // Signal flow ribbon labels in order.
 export const SIGNAL_FLOW_LABELS = Object.freeze([
-  'SCULPT',
   'PITCH',
   'DYN',
   'FLT',
   'DRV',
   'EQ',
   'DLY',
-  'PAN',
+  'FIELD',
   'RHYTHM',
   '[REV]'
 ]);
@@ -54,16 +53,35 @@ export const SIGNAL_FLOW_LABELS = Object.freeze([
 // Zone C0: Header / Conductor transport. Cataloged by the real DOM ids in Header.jsx.
 export const ZONE_C0 = HEADER_ELEMENTS;
 
-// Zone C0 data-slot coordinates (Global Conductor preset controls).
+// Zone C0 data-slot coordinates (Global Conductor controls).
 export const ZONE_C0_SLOTS = Object.freeze({
+  logo: 'c0-logo',
   presetSelect: 'c0-preset-select',
-  presetSave: 'c0-preset-save'
+  presetSave: 'c0-preset-save',
+  help: 'c0-help-btn',
+  settings: 'c0-settings-btn'
 });
 
-// Track dataset picker controls (DatasetPickerPopover). The legacy Ingest Lab slots were retired with IngestLabView.jsx.
-export const ZONE_INGEST_SLOTS = Object.freeze({
-  popoverNewDataset: 'popover-new-dataset-btn',
-  popoverModifyDataset: 'popover-modify-dataset-btn'
+// Zone C0 canonical 10-feature hierarchy (HITL-verified). Feature keys map to live DOM hooks.
+// Control ids are the real Header.jsx ids; `hooks` lists every id/data-slot that must mount.
+export const ZONE_C0_HIERARCHY = Object.freeze({
+  sections: Object.freeze([
+    Object.freeze({
+      label: 'Global Conductor & Transport',
+      features: Object.freeze([
+        Object.freeze({ key: 'logo', label: 'Logo & Version Label', hooks: Object.freeze(['c0-logo']), text: ['ASTROSONIC', 'v1.0'] }),
+        Object.freeze({ key: 'playStop', label: 'Play / Stop', hooks: Object.freeze(['playBtn']) }),
+        Object.freeze({ key: 'tempo', label: 'Tempo', hooks: Object.freeze(['tempoInput', 'tapTempoBtn']) }),
+        Object.freeze({ key: 'keyControl', label: 'Key Control', hooks: Object.freeze(['scaleSelect']) }),
+        Object.freeze({ key: 'barsControl', label: 'Bars Control', hooks: Object.freeze(['loopLengthSelect', 'loopLengthBadge']) }),
+        Object.freeze({ key: 'globalVolume', label: 'Global Volume', hooks: Object.freeze(['masterVolSlider', 'masterVolBadge']) }),
+        Object.freeze({ key: 'presetManagement', label: 'Preset Management', hooks: Object.freeze(['c0-preset-select', 'c0-preset-save']) }),
+        Object.freeze({ key: 'sessionManagement', label: 'Session Management', hooks: Object.freeze(['openSessionBtn', 'saveSessionBtn']) }),
+        Object.freeze({ key: 'help', label: 'Help', hooks: Object.freeze(['c0-help-btn']) }),
+        Object.freeze({ key: 'settings', label: 'Settings', hooks: Object.freeze(['c0-settings-btn']) })
+      ])
+    })
+  ])
 });
 
 // Observatory slots (unified Sanitizer Vault / StagingBay workflow).
@@ -77,14 +95,14 @@ export const ZONE_C1_CLONE_SLOT = 'c1-track-clone-btn';
 // Zone C1 track-level TILT fader (Option A): center-detented, -100..+100 %.
 export const ZONE_C1_TILT_SLOT = 'c1-tilt-fader';
 
-// Volca Split header DRY/WET mix control family (slot `c2-module-mix`). Rendered inline in the left bay header
+// Shaper Split header DRY/WET mix control family (slot `c2-module-mix`). Rendered inline in the left bay header
 // of the 5 eligible modules (02 PITCH, 05 FILTER, 06 OVERDRIVE, 08 PAN, 09 RHYTHM, 10 DELAY). Deliberately NOT part of
 // MODULE_BOM, so C2_FACEPLATE_SCHEMA and its Tier 2 readouts are unchanged.
 export const ZONE_C2_MIX_SLOT = 'c2-module-mix';
-export const VOLCA_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
+export const SHAPER_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
 // Per-module DRY/WET default (and double-click reset). 06 OVERDRIVE defaults to 50% parallel grit; 10 DELAY keeps its
 // factory 30% send; all others 100%.
-export const VOLCA_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30, reverb: 30 });
+export const SHAPER_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30, reverb: 30 });
 
 // Canonical Module 10 (Delay) feedback ceiling (gain) and its percent-scale equivalent.
 export const DELAY_FEEDBACK_MAX = 0.88;
@@ -92,14 +110,16 @@ export const DELAY_FEEDBACK_MAX_PCT = 88;
 
 // The 10 canonical module destination prefixes (each must be reachable via LIVE_TARGET_DESTINATIONS).
 export const CANONICAL_DESTINATION_PREFIXES = Object.freeze([
-  '01 SCU', '02 PIT', '03 DYN', '04 RVB', '05 FLT', '06 OVD', '07 EQ', '08 PAN', '09 RHYTHM', '10 DLY'
+  '02 PIT', '03 DYN', '04 RVB', '05 FLT', '06 OVD', '07 EQ', '08 PAN', '09 RHYTHM', '10 DLY'
 ]);
 
 // Zone C1: Track Manager. Every rendered track strip must contain all required child slots.
 export const ZONE_C1 = Object.freeze({
   strip: 'c1-track-strip',
   children: Object.freeze([
+    'c1-track-title',
     'c1-dataset-trigger',
+    'c1-track-clone-btn',
     'c1-mute-btn',
     'c1-solo-btn',
     'c1-vol-fader',
@@ -108,10 +128,54 @@ export const ZONE_C1 = Object.freeze({
   ])
 });
 
+// Zone C1 canonical 2-feature hierarchy (HITL-verified). Feature keys map to live DOM hooks.
+// `hooks` lists every data-slot that must mount on the surface; `stripHooks` lists per-track-strip hooks
+// (`c1-track-remove-btn` is intentionally excluded because it only renders when tracks.length > 1).
+export const ZONE_C1_HIERARCHY = Object.freeze({
+  sections: Object.freeze([
+    Object.freeze({
+      label: 'Observatory & Track Manager',
+      features: Object.freeze([
+        Object.freeze({
+          key: 'observatory',
+          label: 'Observatory',
+          hooks: Object.freeze([
+            'c1-observatory',
+            'c1-dataset-count',
+            'c1-active-dataset',
+            'c1-observatory-launcher'
+          ]),
+          // Dynamic parity: c1-dataset-count renders `${stockDatasets.length} Sets` (canonical STOCK_TARGETS, 24 today).
+          countLabel: `${STOCK_TARGETS.length} Sets`,
+          text: ['Telemetry & Observatory', 'Active Dataset']
+        }),
+        Object.freeze({
+          key: 'trackManager',
+          label: 'Track Manager',
+          hooks: Object.freeze([
+            'c1-track-manager',
+            'c1-track-count',
+            'c1-add-track-btn'
+          ]),
+          stripHooks: Object.freeze(['c1-track-strip', 'c1-track-title', 'c1-dataset-trigger', 'c1-track-clone-btn', 'c1-mute-btn', 'c1-solo-btn', 'c1-vol-fader', 'c1-pan-fader', 'c1-tilt-fader']),
+          text: ['Track Manager', '+ Add Track'],
+          // Quick dataset picker (opened via c1-dataset-trigger). Assign-only: the header, close ×, and categorized list.
+          // [ + NEW DATA SET ] and [ ⚙ MODIFY CURRENT DATA ] are retired; dataset management lives in Observatory.
+          popover: Object.freeze({
+            trigger: 'c1-dataset-trigger',
+            slot: 'dataset-picker-popover',
+            title: 'ASSIGN DATASET // TRACK',
+            retiredButtons: Object.freeze(['[ + NEW DATA SET ]', '[ ⚙ MODIFY CURRENT DATA ]'])
+          })
+        })
+      ])
+    })
+  ])
+});
+
 // Zone C2 creative-module strips (Phase 2B declutter): 03 VELOCITY and 07 EQ are retired from the
 // faceplate. The DSP / CV-destination registry (MODULE_KEYS, MODULE_BOM) is intentionally unchanged.
 export const C2_STRIP_MODULE_KEYS = Object.freeze([
-  'sculpt',
   'pitch',
   'reverb',
   'filter',
@@ -131,6 +195,88 @@ export const ZONE_C2 = Object.freeze({
   modules: C2_STRIP_MODULE_KEYS
 });
 
+// Streamlined Zone C2 faceplate: every DSP card's Tier 2 renders ONE uniform live `WET <N>%` readout (this slot).
+// Multi-parameter faceplate readouts are retired; the full parameter set lives in the MODULE_BOM drawer windows.
+export const C2_WET_READOUT_SLOT = 'c2-wet-readout';
+
+// Canonical static Zone C2 `?` help copy, keyed by module id (8 entries, one per faceplate card).
+// Rendered verbatim by MappingDeck.jsx (7 strips + AMALGAMATION LAB) and CosmicReverbCard.jsx (Reverb).
+export const ZONE_C2_MODULE_TOOLTIPS = Object.freeze({
+  amalgamation: 'Routes track telemetry, LFO 1, LFO 2, and Macro Ramp modulation sources to multiple DSP targets across the track.',
+  pitch: 'Shifts octave register, scales pitch modulation depth, snaps notes to the active key, controls portamento glide or 5th/octave stepping, and shapes pitch contours with Vocal Glide.',
+  filter: 'Sculpts brightness and resonance using Lowpass, Bandpass, or Highpass modes across a bounded frequency corridor with rhythmic Vocal Wah sweeps.',
+  overdrive: 'Adds harmonic saturation and grit using Tweed, Octal, or Fuzz amp circuits with drive range, Mid Focus Sweep, Harmonic Warmth, and Grit Pulse shaping.',
+  density: 'Slices continuous telemetry into rhythmic patterns and gates using musical note divisions, ratchet depth, gate length, activity threshold, and Ratchet Pulse shaping.',
+  delay: 'Generates tempo-synced stereo echoes (1/16 to 1/2, including dotted eighths) with feedback control and rhythmic Dub Throw swells.',
+  reverb: 'Places the track inside a continuous morphable acoustic space—from tight studio rooms to infinite ambient clouds—with Pre-Delay, Decay, Size, Diffusion, Modulation, EQ damping, and Space Bloom shaping.',
+  pan: 'Shapes stereo width and left-right placement using raw telemetry (DATA), mono-safe mid/side widening (MID WIDEN), or rhythmic panning (ORBIT) within a bounded stereo corridor.'
+});
+
+// Zone C2 canonical 2-part surface hierarchy (HITL-verified). `hooks` must mount; `text` must render.
+// `grid` is the RULE THE COSMOS 4x2 card matrix in DOM (row-major) order: row 0-3 top-to-bottom, col 0 = left, 1 = right.
+// Column reading: Left Amalgamation Lab, Pitch, Filter, Overdrive | Right Rhythm, Delay, Reverb, Stereo Field.
+// `faceplate` is the streamlined 56px card spec: the 7 DSP cards carry a header mode/preset/octave pill (left of
+// EDIT) and a single bottom-row `WET <N>%` readout; the jewel LED is the only on/off indicator on AMALGAMATION LAB.
+export const ZONE_C2_HIERARCHY = Object.freeze({
+  sections: Object.freeze([
+    Object.freeze({
+      label: 'Visualizer',
+      features: Object.freeze([
+        Object.freeze({
+          key: 'visualizer',
+          label: 'Visualizer',
+          hooks: Object.freeze(['c2-visualizer', 'c2-vis-info-btn', 'c2-vis-loop-badge', 'c2-vis-toggle', 'c2-vis-source']),
+          text: Object.freeze(['Phrase Waveform', 'TRACK', 'MASTER'])
+        })
+      ])
+    }),
+    Object.freeze({
+      label: 'RULE THE COSMOS',
+      features: Object.freeze([
+        Object.freeze({
+          key: 'masterBypass',
+          label: 'Master FX Bypass',
+          hooks: Object.freeze(['c2-master-bypass']),
+          text: Object.freeze(['[ FX ACTIVE ]'])
+        }),
+        Object.freeze({
+          key: 'moduleGrid',
+          label: '8-Module 4x2 Grid',
+          hooks: Object.freeze(['c2-mod-lab-launcher', 'c2-module-strip', C2_WET_READOUT_SLOT]),
+          faceplate: Object.freeze({
+            height: 56,
+            powerLedSlot: 'c2-module-power',
+            amalgamationLedSlot: 'amalg-lab-power',
+            amalgamationStatusPill: false,
+            dspHeaderPill: Object.freeze({
+              pitch: 'octave',
+              filter: 'mode',
+              overdrive: 'circuit',
+              density: 'division',
+              delay: 'timeDivision',
+              reverb: 'presetName',
+              pan: 'spatialMode'
+            }),
+            bottomRow: 'WET {mix}%',
+            defaultMix: Object.freeze({ pitch: 100, filter: 100, overdrive: 50, density: 100, delay: 30, reverb: 30, pan: 100 }),
+            retiredReadouts: Object.freeze(['PRE', 'DECAY', 'SIZE', 'DIFF', 'MOD', 'LOCUT', 'DAMP', 'OCTAVE', 'SLEW', 'DEPTH', 'SNAP', 'CUTOFF', 'HIGH', 'RES', 'DRIVE MIN', 'DRIVE MAX', 'TONE', 'WARM', 'GATE', 'THRESH', 'FEEDBACK', 'FIELD L', 'FIELD R'])
+          }),
+          grid: Object.freeze([
+            Object.freeze({ row: 0, col: 0, label: 'Amalgamation Lab', moduleId: null }),
+            Object.freeze({ row: 0, col: 1, label: 'Rhythm', moduleId: 'density' }),
+            Object.freeze({ row: 1, col: 0, label: 'Pitch', moduleId: 'pitch' }),
+            Object.freeze({ row: 1, col: 1, label: 'Delay', moduleId: 'delay' }),
+            Object.freeze({ row: 2, col: 0, label: 'Filter', moduleId: 'filter' }),
+            Object.freeze({ row: 2, col: 1, label: 'Reverb', moduleId: 'reverb' }),
+            Object.freeze({ row: 3, col: 0, label: 'Overdrive', moduleId: 'overdrive' }),
+            Object.freeze({ row: 3, col: 1, label: 'Stereo Field', moduleId: 'pan' })
+          ])
+        })
+      ])
+    })
+  ])
+});
+
 // Zone C3: Master Bus Console (Chassis-Core archetype). Every control carries a stable data-slot.
 // `slots` are always mounted. `tabGatedSlots` mount only on their processor tab (COMP default / EQ).
 export const ZONE_C3 = Object.freeze({
@@ -148,9 +294,31 @@ export const ZONE_C3 = Object.freeze({
     'c3-export-wav',
     'c3-export-midi',
     'c3-bundle-manifest',
-    'c3-auto-manifest-toggle'
+    'c3-auto-manifest-toggle',
+    'c3-meter-mode',
+    'c3-comp-tab',
+    'c3-eq-tab',
+    'c3-comp-power',
+    'c3-eq-power',
+    'c3-spatial-power',
+    'c3-limiter-power'
   ]),
   tabGatedSlots: Object.freeze(['c3-eq-view', 'c3-eq-curve']),
+  // Canonical hierarchy: 2 sections / 6 features. MASTER BUS hosts 5 processor features; EXPORT & RENDER hosts 1.
+  hierarchy: Object.freeze({
+    sections: Object.freeze([
+      Object.freeze({ id: 'MASTER_BUS', label: 'Master Bus', features: Object.freeze(['BUS METER', 'Master COMP', 'Master EQ', 'SPATIAL', 'LIMITER']) }),
+      Object.freeze({ id: 'EXPORT_RENDER', label: 'Export & Render', features: Object.freeze(['EXPORT & RENDER']) })
+    ])
+  }),
+  // Processor bay tab selector (data-param hook shared by the COMP and EQ tabs).
+  bayTabParam: 'master-bay-tab',
+  // EQ knob set (mounts only on the Master EQ tab).
+  eqKnobSlots: Object.freeze(['master-eq-sub', 'master-eq-low', 'master-eq-mid', 'master-eq-air']),
+  spatialKnobSlots: Object.freeze(['c3-stereo-width', 'c3-mono-maker']),
+  limiterKnobSlots: Object.freeze(['master-limiter-push', 'master-limiter-ceil']),
+  limiterModeSlot: 'c3-limiter-mode',
+  exportControlSlots: Object.freeze(['c3-export-wav', 'c3-export-midi', 'c3-auto-manifest-toggle']),
   // Master COMP 2 x 3 grid: ATTACK | RELEASE | FILTER (top) / THRESHOLD | MAKEUP | RATIO (bottom).
   compKnobSlots: Object.freeze([
     'master-comp-attack',
@@ -168,11 +336,6 @@ export const ZONE_C3 = Object.freeze({
 // Tier 2 faceplate readouts and drawer faders must both expose exactly these keys.
 // Each entry also carries the EOSS manifest fields (dataSlot, bay, def, min, max) rendered by Help > Controls.
 export const MODULE_BOM = Object.freeze({
-  sculpt: Object.freeze([
-    Object.freeze({ key: 'slewAttack', label: 'SMOOTH', unit: 'ms' }),
-    Object.freeze({ key: 'bite', label: 'BITE', unit: '%' }),
-    Object.freeze({ key: 'invert', label: 'INVERT', unit: 'bool' })
-  ]),
   pitch: Object.freeze([
     Object.freeze({ key: 'register', label: 'OCTAVE', unit: 'int' }),
     Object.freeze({ key: 'glide', label: 'SLEW', unit: 'ms' }),
@@ -189,8 +352,10 @@ export const MODULE_BOM = Object.freeze({
     Object.freeze({ key: 'preDelay', label: 'PRE', unit: 'ms' }),
     Object.freeze({ key: 'decay', label: 'DECAY', unit: 's' }),
     Object.freeze({ key: 'size', label: 'SIZE', unit: '%' }),
+    Object.freeze({ key: 'diffusion', label: 'DIFF', unit: '%' }),
+    Object.freeze({ key: 'modulation', label: 'MOD', unit: '%' }),
     Object.freeze({ key: 'lowCut', label: 'LOCUT', unit: 'Hz' }),
-    Object.freeze({ key: 'damping', label: 'DAMP', unit: '%' })
+    Object.freeze({ key: 'highDamp', label: 'DAMP', unit: 'Hz' })
   ]),
   filter: Object.freeze([
     Object.freeze({
@@ -220,8 +385,8 @@ export const MODULE_BOM = Object.freeze({
     Object.freeze({ key: 'high', label: '12K', unit: 'dB' })
   ]),
   pan: Object.freeze([
-    Object.freeze({ key: 'panLeft', label: 'PAN L', unit: '%', min: -100, max: 100, default: -50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
-    Object.freeze({ key: 'panRight', label: 'PAN R', unit: '%', min: -100, max: 100, default: 50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' })
+    Object.freeze({ key: 'panLeft', label: 'FIELD L', unit: '%', min: -100, max: 100, default: -50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' }),
+    Object.freeze({ key: 'panRight', label: 'FIELD R', unit: '%', min: -100, max: 100, default: 50, step: 1, dataSlot: 'c2-drawer-fader', bay: 'Anchor' })
   ]),
   density: Object.freeze([
     Object.freeze({ key: 'depth', label: 'DEPTH', unit: '%' }),
@@ -233,8 +398,8 @@ export const MODULE_BOM = Object.freeze({
   ])
 });
 
-// Zone C2 faceplate schema: exact Tier 2 readout labels (in render order), derived from MODULE_BOM.
-// Enum params (e.g. filter `mode`) render as the faceplate badge, not as numeric readouts.
+// Zone C2 faceplate schema: exact drawer/BOM parameter labels per module (in order), derived from MODULE_BOM.
+// Enum params (e.g. filter `mode`) are excluded. NOT rendered on the faceplate since the WET readout streamlining.
 export const C2_FACEPLATE_SCHEMA = Object.freeze(
   Object.fromEntries(
     Object.entries(MODULE_BOM).map(([id, params]) => [

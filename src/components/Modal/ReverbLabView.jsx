@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore, createSoundShaper, normalizeModuleMix } from '../../store/useAppStore.js';
-import { VolcaShaperSplit, reverbTelemetryNorms } from '../Deck/VolcaShaperSplit.jsx';
+import { ShaperSplit, reverbTelemetryNorms } from '../Deck/ShaperSplit.jsx';
 import { DrawerFader } from '../Deck/ModuleDrawerViews.jsx';
 import { REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S, REVERB_PRESET_NAMES, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ, resolveReverbMode, resolveReverbShaperTarget, buildReverbCircuitIR, decayFromNorm, normFromDecay } from '../../dsp/reverbCircuits.js';
-import { VOLCA_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
+import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 
 // Compact 2-bay 04 REVERB (SPACE BLOOM). Pure presentation over mappingModules.reverb (the single canonical source).
@@ -47,7 +47,7 @@ export function ReverbLabView() {
   const target = (tracks || []).find((t) => t.id === selectedTrackId) || (tracks || [])[0];
   const rev = target?.mappingModules?.reverb || {};
   const color = target?.color || '#00e5ff';
-  const mixDefault = VOLCA_HEADER_MIX_DEFAULTS.reverb ?? 30;
+  const mixDefault = SHAPER_HEADER_MIX_DEFAULTS.reverb ?? 30;
   const mix = normalizeModuleMix(rev.mix, mixDefault);
   const mixDimmed = rev.enabled === false || rackBypassed;
   const mode = resolveReverbMode(rev.mode);
@@ -150,7 +150,7 @@ export function ReverbLabView() {
 
   return (
     <div className="contents" data-slot="reverb-lab-root">
-      <VolcaShaperSplit moduleName="reverb">
+      <ShaperSplit moduleName="reverb">
         <div className="flex flex-col gap-1.5 min-w-0 pb-3" data-slot="reverb-left-controls">
           <div className="mode-dropdown-bar">
             <span className="mode-dropdown-label">PRESET</span>
@@ -187,7 +187,7 @@ export function ReverbLabView() {
             {renderFader(faders[6])}
           </div>
         </div>
-      </VolcaShaperSplit>
+      </ShaperSplit>
     </div>
   );
 }

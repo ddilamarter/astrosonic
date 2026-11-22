@@ -1,9 +1,8 @@
 import React from 'react';
 import { useAppStore } from '../../store/useAppStore.js';
 
-// Floating lab key -> C2 module key. Sculpt is a global store slice (no per-track enabled flag).
+// Floating lab key -> C2 module key.
 const C2_WINDOW_MODULES = Object.freeze({
-  MOD_SCULPT: 'sculpt',
   MOD_PITCH: 'pitch',
   REVERB: 'reverb',
   MOD_FILTER: 'filter',
@@ -28,21 +27,13 @@ const MODULE_DEFAULT_ENABLED = Object.freeze({
 export function C2WindowPowerJewel({ labType }) {
   const moduleKey = C2_WINDOW_MODULES[labType];
   const track = useAppStore((s) => (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]);
-  const sculpt = useAppStore((s) => s.sculpt);
-  const updateSculpt = useAppStore((s) => s.updateSculpt);
   const updateTrackModule = useAppStore((s) => s.updateTrackModule);
   if (!moduleKey) return null;
 
   const stored = track?.mappingModules?.[moduleKey];
-  const enabled = moduleKey === 'sculpt'
-    ? Boolean(sculpt?.slewEnabled || sculpt?.invert)
-    : Boolean(stored && stored.enabled !== undefined ? stored.enabled : MODULE_DEFAULT_ENABLED[moduleKey]);
+  const enabled = Boolean(stored && stored.enabled !== undefined ? stored.enabled : MODULE_DEFAULT_ENABLED[moduleKey]);
 
   const toggle = () => {
-    if (moduleKey === 'sculpt') {
-      updateSculpt(enabled ? { slewEnabled: false, invert: false } : { slewEnabled: true });
-      return;
-    }
     updateTrackModule(track?.id, moduleKey, 'enabled', !enabled);
   };
 

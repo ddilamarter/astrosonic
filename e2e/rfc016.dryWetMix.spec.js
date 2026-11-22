@@ -1,4 +1,4 @@
-// RFC-016: compact DRY/WET header mix in the Volca Split window header on 02 PITCH, 05 FILTER, 06 OVERDRIVE,
+// RFC-016: compact DRY/WET header mix in the Shaper Split window header on 02 PITCH, 05 FILTER, 06 OVERDRIVE,
 // 08 PAN, 09 RHYTHM, 10 DELAY. Defaults: overdrive 50%, delay 30%, all others 100%.
 import { test, expect } from '@playwright/test';
 
@@ -6,7 +6,7 @@ const MIX_SEL = '[data-slot="c2-module-mix"]';
 const SPLIT_SEL = '[data-slot="c2-shaper-split"]';
 const MODULE_DEFAULTS = { pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30 };
 
-// Opens a C2 module's Volca Split window via its inner role="button" chassis, clearing any tooltip overlay first.
+// Opens a C2 module's Shaper Split window via its inner role="button" chassis, clearing any tooltip overlay first.
 const openModule = async (page, moduleName) => {
   await page.keyboard.press('Escape').catch(() => {});
   const chassis = page.locator(`[data-slot="c2-module-strip"][data-module-id="${moduleName}"] [role="button"][aria-expanded]`).first();
@@ -15,8 +15,8 @@ const openModule = async (page, moduleName) => {
   await page.locator(`${SPLIT_SEL}[data-module="${moduleName}"]`).first().waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
 };
 
-test.describe('RFC-016 DRY/WET header mix (Volca Split)', () => {
-  test('mix control renders on all 5 modules inside the Volca Split header with the canonical default', async ({ page }) => {
+test.describe('RFC-016 DRY/WET header mix (Shaper Split)', () => {
+  test('mix control renders on all 5 modules inside the Shaper Split header with the canonical default', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     for (const [moduleName, defaultMix] of Object.entries(MODULE_DEFAULTS)) {
       await openModule(page, moduleName);
@@ -28,7 +28,7 @@ test.describe('RFC-016 DRY/WET header mix (Volca Split)', () => {
     }
   });
 
-  test('Volca Split window has zero vertical scroll overflow (scrollHeight <= clientHeight)', async ({ page }) => {
+  test('Shaper Split window has zero vertical scroll overflow (scrollHeight <= clientHeight)', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     for (const moduleName of Object.keys(MODULE_DEFAULTS)) {
       await openModule(page, moduleName);

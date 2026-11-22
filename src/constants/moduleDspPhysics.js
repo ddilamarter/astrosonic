@@ -13,7 +13,6 @@ const DENSITY_UTILITY = 'Converts data spikes into rapid note rolls and arpeggio
 
 export const ARCHETYPE_DSP_MAPPING = Object.freeze({
   pulsar: freezeAll({
-    sculpt: { physics: 'Slew and smoothing shape raw relativistic pulse arrival trains into punchy metric transients.', utility: 'Tames jagged data steps into controllable attack and release contours.' },
     pitch: { physics: "Base pitch and glide lock directly to the collapsed star's sub-millisecond rotational clock.", utility: 'Maps spin-period energy onto a musical register with portamento control.' },
     velocity: { physics: 'Transient amplitude variance models magnetospheric flare spikes across rotation cycles.', utility: 'Turns data flux into strike force, punch, and dynamic expansion.' },
     reverb: { physics: 'Simulates interstellar plasma dispersion and wave reflections inside the supernova remnant.', utility: REVERB_UTILITY },
@@ -25,7 +24,6 @@ export const ARCHETYPE_DSP_MAPPING = Object.freeze({
     delay: { physics: 'Models microsecond dispersion delay as pulse trains traverse ionized galactic gas.', utility: DELAY_UTILITY }
   }),
   exoplanet: freezeAll({
-    sculpt: { physics: 'Cubic spline interpolation smooths optical photon count variances across the transit curve.', utility: 'Rounds noisy light-curve samples into ambient swells.' },
     pitch: { physics: 'Orbital period and transit duration scale cosmic time into musical pitch registers.', utility: 'Maps stellar flux depth onto melodic and bass registers.' },
     velocity: { physics: 'Stellar baseline flux establishes sustained RMS floor; transit ingress modulates dynamics.', utility: 'Sets a dynamic floor and ducks note strength during transits.' },
     reverb: { physics: 'Deep Space Void convolution IR simulates the acoustic vacuum of the host planetary system.', utility: REVERB_UTILITY },
@@ -37,7 +35,6 @@ export const ARCHETYPE_DSP_MAPPING = Object.freeze({
     delay: { physics: 'Ping-pong echoes model gravitational resonance reflections between orbiting sister planets.', utility: DELAY_UTILITY }
   }),
   high_energy: freezeAll({
-    sculpt: { physics: 'Fast-attack slew captures the impulsive rise and slow decay of ionizing radiation bursts.', utility: 'Shapes violent flux jumps into controllable swells and decays.' },
     pitch: { physics: 'Soft X-ray flux intensity scales logarithmically into pitch as coronal energy release builds.', utility: 'Converts energy peaks into lead melodies and basslines.' },
     velocity: { physics: 'Coronal mass ejection wavefront intensity drives strike force and transient punch.', utility: 'Turns extreme data flux into dynamic accents and expansion.' },
     reverb: { physics: 'Models shock-front reverberation as plasma rebounds through the heliospheric magnetic cavity.', utility: REVERB_UTILITY },
@@ -49,7 +46,6 @@ export const ARCHETYPE_DSP_MAPPING = Object.freeze({
     delay: { physics: 'Feedback echoes model the light-travel delay of radiation arriving after the initial burst.', utility: DELAY_UTILITY }
   }),
   gravitational: freezeAll({
-    sculpt: { physics: 'Smoothing conditions the relativistic spacetime strain (h) into a continuous, chirping waveform.', utility: 'Removes interferometer jitter while keeping the merger envelope.' },
     pitch: { physics: 'Chirping inspiral acceleration sweeps pitch upward as the binary orbit rapidly decays.', utility: 'Maps strain frequency onto a rising musical register.' },
     velocity: { physics: 'Strain amplitude growth toward coalescence drives dynamics, peaking at the merger.', utility: 'Turns strain growth into crescendo and impact.' },
     reverb: { physics: 'Event horizon ringdown is modeled as the decaying resonance of the settling remnant black hole.', utility: REVERB_UTILITY },
@@ -61,7 +57,6 @@ export const ARCHETYPE_DSP_MAPPING = Object.freeze({
     delay: { physics: 'Echo timing reflects the interferometer baseline delay between detector arrivals.', utility: DELAY_UTILITY }
   }),
   asteroseismology: freezeAll({
-    sculpt: { physics: 'Smoothing conditions the micro-magnitude brightness flicker of acoustic standing waves into a continuous oscillation envelope.', utility: 'Rounds noisy stellar flux samples into smooth, ringing swells.' },
     pitch: { physics: 'Large frequency separation of the radial p-mode comb scales the stellar acoustic cavity resonance into a musical register.', utility: 'Maps oscillation frequency onto a harmonic overtone series.' },
     velocity: { physics: 'Convective turbulence stochastically excites and damps each p-mode, so oscillation amplitude swells and fades like struck-bell strikes.', utility: 'Turns mode amplitude into soft strike force and dynamic bloom.' },
     reverb: { physics: 'Models sound waves refracting and reflecting inside the red giant interior, a resonant spherical acoustic cavity.', utility: REVERB_UTILITY },
@@ -74,20 +69,6 @@ export const ARCHETYPE_DSP_MAPPING = Object.freeze({
   })
 });
 
-
-const CUSTOM_PHYSICS_TEMPLATE = 'Sonifies raw user-ingested time-series sensor data through the {moduleTitle} DSP stage.';
-const CUSTOM_UTILITY = Object.freeze({
-  sculpt: 'Rounds jagged data spikes into controllable contours.',
-  pitch: 'Converts data energy into melodic and bass registers.',
-  velocity: 'Turns data flux into strike force and dynamic expansion.',
-  reverb: REVERB_UTILITY,
-  filter: 'Opens and closes brightness in step with data energy.',
-  overdrive: 'Adds analog-style harmonic grit and density.',
-  eq: EQ_UTILITY,
-  pan: PAN_UTILITY,
-  density: DENSITY_UTILITY,
-  delay: DELAY_UTILITY
-});
 
 // Flagship per-dataset overrides (take precedence over the archetype narrative).
 const VELA_PITCH = { physics: "Base pitch and glide lock to Vela's 89 ms rotation, the 11 Hz lighthouse sweep of a neutron star." };
@@ -144,52 +125,4 @@ export const TARGET_NAMES = Object.freeze({
   'transient-kic': 'Kepler Red Giant (KIC 11026764)'
 });
 
-function archetypeForStockId(id) {
-  const s = String(id || '').toLowerCase();
-  if (/transient-kic|^kic[-_]/.test(s)) return 'asteroseismology';
-  if (/pulsar|grs1915|vela|crab/.test(s)) return 'pulsar';
-  if (/^exo-|^kepler-|trappist|wasp|hd189/.test(s)) return 'exoplanet';
-  if (/^ligo|^gw\d/.test(s)) return 'gravitational';
-  if (/^sdo|^solar|flare|magnetar|^sgr|^frb|quasar|smbh|cme/.test(s)) return 'high_energy';
-  return null;
-}
 
-function humanize(id) {
-  return String(id || 'Dataset').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/**
- * Resolves the narrative for a module + dataset.
- * @returns {{ physics: string, utility: string, targetName: string }}
- */
-export function getModulePhysicsNarrative(moduleId, datasetId, customDatasets = []) {
-  const id = datasetId || 'vela-pulsar';
-  const moduleTitle = MODULE_REGISTRY?.[moduleId]?.title || String(moduleId || 'DSP').toUpperCase();
-  const isCustom = typeof id === 'string' && id.startsWith('custom_');
-
-  let archetype;
-  let targetName;
-  if (isCustom) {
-    const custom = (customDatasets || []).find((d) => d?.id === id);
-    archetype = 'custom';
-    targetName = custom?.title || custom?.metadata?.title || custom?.name || custom?.metadata?.name || 'Custom Dataset';
-  } else {
-    archetype = archetypeForStockId(id) || 'custom';
-    targetName = TARGET_NAMES[id] || humanize(id);
-  }
-
-  let physics;
-  let utility;
-  if (archetype !== 'custom') {
-    const entry = ARCHETYPE_DSP_MAPPING[archetype]?.[moduleId];
-    physics = entry?.physics;
-    utility = entry?.utility;
-    const override = FLAGSHIP_OVERRIDES[id]?.[moduleId];
-    if (override?.physics) physics = override.physics;
-    if (override?.utility) utility = override.utility;
-  }
-
-  if (!physics) physics = CUSTOM_PHYSICS_TEMPLATE.replace('{moduleTitle}', moduleTitle);
-  if (!utility) utility = CUSTOM_UTILITY[moduleId] || 'Shapes the sonified data stream in real time.';
-  return { physics, utility, targetName };
-}

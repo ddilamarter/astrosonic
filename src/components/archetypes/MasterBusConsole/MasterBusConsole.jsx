@@ -42,11 +42,12 @@ const ballistic = (prev, target, dtMs) => {
 };
 
 // Decoupled Jewel Power LED. stopPropagation keeps the click from switching tabs; reused by SPATIAL / LIMITER headers.
-function JewelPower({ on, onToggle, dataParam }) {
+function JewelPower({ on, onToggle, dataParam, dataSlot }) {
   return (
     <button
       type="button"
       data-param={dataParam}
+      data-slot={dataSlot}
       data-primitive="JewelPower"
       aria-pressed={on}
       onClick={(e) => {
@@ -188,6 +189,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
           <span style={labelStyle}>Bus Meter</span>
           <button
             type="button"
+            data-slot="c3-meter-mode"
             data-param="master-meter-mode"
             onClick={() => setMeterMode((m) => (m === 'gr' ? 'out' : 'gr'))}
             style={{ ...labelStyle, background: 'transparent', border: '1px solid var(--border)', borderRadius: 2, padding: '1px 4px', cursor: 'pointer', color: '#fbbf24' }}
@@ -212,6 +214,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
             <div
               key={t.id}
               role="tab"
+              data-slot={`c3-${t.id}-tab`}
               data-param="master-bay-tab"
               data-tab={t.id}
               aria-selected={tab === t.id}
@@ -225,7 +228,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
               }}
             >
               <span>{t.label}</span>
-              <JewelPower dataParam={t.param} on={t.on} onToggle={() => set(t.key, !p[t.key])} />
+              <JewelPower dataSlot={`c3-${t.id}-power`} dataParam={t.param} on={t.on} onToggle={() => set(t.key, !p[t.key])} />
               <Tooltip tip={t.id === 'comp' ? COMP_TIP : EQ_TIP} />
             </div>
           ))}
@@ -260,7 +263,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
         <div data-slot="c3-master-spatial" className={MACHINED} style={{ flex: 1, border: '1px solid var(--border)', padding: 4, overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={labelStyle}>Spatial</span>
-            <JewelPower dataParam="master-spatial-enabled" on={p.spatialEnabled !== false} onToggle={() => set('spatialEnabled', !(p.spatialEnabled !== false))} />
+            <JewelPower dataSlot="c3-spatial-power" dataParam="master-spatial-enabled" on={p.spatialEnabled !== false} onToggle={() => set('spatialEnabled', !(p.spatialEnabled !== false))} />
             <Tooltip tip={SPATIAL_TIP} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-around', marginTop: 2 }}>
@@ -271,7 +274,7 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
         <div data-slot="c3-master-limiter" className={MACHINED} style={{ flex: 1, border: '1px solid var(--border)', padding: 4, overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={labelStyle}>Limiter</span>
-            <JewelPower dataParam="master-limiter-enabled" on={p.limiterEnabled !== false} onToggle={() => set('limiterEnabled', !(p.limiterEnabled !== false))} />
+            <JewelPower dataSlot="c3-limiter-power" dataParam="master-limiter-enabled" on={p.limiterEnabled !== false} onToggle={() => set('limiterEnabled', !(p.limiterEnabled !== false))} />
             <Tooltip tip={LIMITER_TIP} />
             <button
               type="button"

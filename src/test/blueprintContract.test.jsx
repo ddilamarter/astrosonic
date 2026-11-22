@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import { Header } from '../components/Header/Header.jsx';
 import TrackManager from '../components/TrackManager.jsx';
@@ -9,7 +9,7 @@ import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { FloatingLabModal } from '../components/Modal/FloatingLabModal.jsx';
 import { MasterRack } from '../components/Rack/MasterRack.jsx';
 import { useAppStore, computeScrubSnap, computeMetricBar, MAX_TRACKS, DEV_MODE_STORAGE_KEY } from '../store/useAppStore.js';
-import { SynthEngine, applySculptBitePCM, applyKineticGatePCM, applyDynCompPCM, DELAY_FB_CEILING } from '../dsp/synth-engine.js';
+import { SynthEngine, applyKineticGatePCM, applyDynCompPCM, DELAY_FB_CEILING } from '../dsp/synth-engine.js';
 import { SpectralVisualizer } from '../ui/spectral-visualizer.js';
 import { buildManifestMarkdown } from '../export/manifest-export.js';
 import { ObservatoryModal } from '../components/Modal/ObservatoryModal.jsx';
@@ -18,6 +18,7 @@ import { DatasetLibrary } from '../components/Library/DatasetLibrary.jsx';
 import { SectionHeader } from '../components/Primitives/SectionHeader.jsx';
 import { Tooltip } from '../components/Common/Tooltip.jsx';
 import { installAudioStub, removeAudioStub } from './utils/eossHarness.js';
+import { STOCK_TARGETS } from '../data/telemetryLoader.js';
 
 import { serializeSessionBundle, parseSessionFile, float32ToBase64, base64ToFloat32 } from '../export/session-file.js';
 import { DATASET_PROVENANCE, getProvenanceForDataset, DEFAULT_SIZZLE } from '../constants/datasetProvenance.js';
@@ -28,13 +29,17 @@ import {
   SIGNAL_FLOW_LABELS,
   ZONE_C1,
   ZONE_C2,
+  ZONE_C2_HIERARCHY,
   ZONE_C3,
   C2_FACEPLATE_SCHEMA,
+  C2_WET_READOUT_SLOT,
+  ZONE_C2_MODULE_TOOLTIPS,
   MODULE_BOM,
-  getModulePhysicsNarrative,
   ARCHETYPE_DSP_MAPPING,
   ZONE_C0_SLOTS,
+  ZONE_C0_HIERARCHY,
   ZONE_C1_CLONE_SLOT,
+  ZONE_C1_HIERARCHY,
   DELAY_FEEDBACK_MAX,
   DELAY_FEEDBACK_MAX_PCT,
   CANONICAL_DESTINATION_PREFIXES,
@@ -67,6 +72,54 @@ describe('Blueprint contract: Header', () => {
     const { container } = render(<Header />);
     const ids = [...container.querySelectorAll('[id]')].map((n) => n.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('Zone C0: Global Conductor & Transport Canonical Inventory', () => {
+  const c0Features = ZONE_C0_HIERARCHY.sections.flatMap((s) => s.features);
+
+  it('declares the canonical 1-section / 10-feature hierarchy', () => {
+    expect(ZONE_C0_HIERARCHY.sections.map((s) => s.label)).toEqual(['Global Conductor & Transport']);
+    expect(c0Features.map((f) => f.label)).toEqual([
+      'Logo & Version Label',
+      'Play / Stop',
+      'Tempo',
+      'Key Control',
+      'Bars Control',
+      'Global Volume',
+      'Preset Management',
+      'Session Management',
+      'Help',
+      'Settings'
+    ]);
+    expect(c0Features.length).toBe(10);
+  });
+
+  it('mounts all 10 Zone C0 features with their DOM hooks', () => {
+    const { container } = render(<Header />);
+    for (const feature of c0Features) {
+      for (const hook of feature.hooks) {
+        const matches = container.querySelectorAll(`#${hook}, [data-slot="${hook}"]`);
+        expect(matches.length, `${feature.label}: missing #${hook}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it('renders the Logo & Version Label text (ASTROSONIC + v1.0)', () => {
+    const { container } = render(<Header />);
+    const logo = bySlot(container, 'c0-logo');
+    expect(logo.length).toBe(1);
+    expect(logo[0].textContent).toContain('ASTROSONIC');
+    expect(logo[0].textContent).toContain('v1.0');
+  });
+
+  it('mounts the Settings trigger and toggles the settings popover', () => {
+    const { container } = render(<Header />);
+    const trigger = bySlot(container, 'c0-settings-btn');
+    expect(trigger.length).toBe(1);
+    expect(container.querySelector('.settings-modal')).toBeNull();
+    act(() => { trigger[0].click(); });
+    expect(container.querySelector('.settings-modal')).not.toBeNull();
   });
 });
 
@@ -127,6 +180,85 @@ describe('Blueprint contract: Zone C1 Track Manager', () => {
   });
 });
 
+describe('Zone C1: Observatory & Track Manager Surface Inventory', () => {
+  const c1Features = ZONE_C1_HIERARCHY.sections.flatMap((s) => s.features);
+  const observatory = c1Features.find((f) => f.key === 'observatory');
+  const trackManager = c1Features.find((f) => f.key === 'trackManager');
+
+  const resetToSingleTrack = () => {
+    useAppStore.setState({ tracks: [useAppStore.getState().tracks[0]] });
+  };
+
+  it('declares the canonical 1-section / 2-feature hierarchy', () => {
+    expect(ZONE_C1_HIERARCHY.sections.map((s) => s.label)).toEqual(['Observatory & Track Manager']);
+    expect(c1Features.map((f) => f.label)).toEqual(['Observatory', 'Track Manager']);
+  });
+
+  it('mounts the Observatory feature (header, dataset count, active readout, launcher)', () => {
+    const { container } = render(<DatasetLibrary />);
+    for (const hook of observatory.hooks) {
+      expect(bySlot(container, hook).length, `Observatory: missing ${hook}`).toBe(1);
+    }
+    expect(bySlot(container, 'c1-observatory')[0].textContent).toContain('Telemetry & Observatory');
+    expect(bySlot(container, 'c1-dataset-count')[0].textContent).toBe(`${STOCK_TARGETS.length} Sets`);
+    expect(observatory.countLabel).toBe(`${STOCK_TARGETS.length} Sets`);
+    expect(bySlot(container, 'c1-active-dataset')[0]).toBeTruthy();
+    const launcher = bySlot(container, 'c1-observatory-launcher')[0];
+    expect(launcher.querySelector('[data-slot="launcher-observatory"]')).not.toBeNull();
+    expect(launcher.textContent).toContain('OBSERVATORY');
+  });
+
+  it('mounts the Track Manager feature (header, track count, add button) with per-strip controls', () => {
+    resetToSingleTrack();
+    const { container } = render(<TrackManager />);
+    for (const hook of trackManager.hooks) {
+      expect(bySlot(container, hook).length, `Track Manager: missing ${hook}`).toBe(1);
+    }
+    expect(bySlot(container, 'c1-track-manager')[0].textContent).toContain('Track Manager');
+    expect(bySlot(container, 'c1-track-count')[0].textContent).toBe('1');
+    expect(bySlot(container, 'c1-add-track-btn')[0].textContent).toContain('Add Track');
+    const strip = bySlot(container, ZONE_C1.strip)[0];
+    for (const hook of trackManager.stripHooks) {
+      const found = hook === ZONE_C1.strip ? [strip] : bySlot(strip, hook);
+      expect(found.length, `strip missing ${hook}`).toBe(1);
+    }
+  });
+
+  it('opens the ASSIGN DATASET // TRACK picker from c1-dataset-trigger without retired New/Modify buttons', () => {
+    resetToSingleTrack();
+    const { container } = render(<TrackManager />);
+    const picker = trackManager.popover;
+    expect(document.querySelector(`[data-slot="${picker.slot}"]`)).toBeNull();
+    act(() => { bySlot(container, picker.trigger)[0].click(); });
+    const popover = document.querySelector(`[data-slot="${picker.slot}"]`);
+    expect(popover).not.toBeNull();
+    expect(popover.textContent).toContain(`${picker.title} 1`);
+    expect(popover.querySelector('[data-slot="popover-new-dataset-btn"]')).toBeNull();
+    expect(popover.querySelector('[data-slot="popover-modify-dataset-btn"]')).toBeNull();
+    expect(popover.textContent).not.toContain('NEW DATA SET');
+    expect(popover.textContent).not.toContain('MODIFY CURRENT DATA');
+    expect(popover.textContent).toContain('Pulsars & Magnetars');
+    act(() => { fireEvent.click(popover.querySelector('[title="Close"]')); });
+    expect(document.querySelector(`[data-slot="${picker.slot}"]`)).toBeNull();
+  });
+
+  it('hides the remove × button on a single track', () => {
+    resetToSingleTrack();
+    const { container } = render(<TrackManager />);
+    expect(bySlot(container, 'c1-track-remove-btn').length).toBe(0);
+  });
+
+  it('+ Add Track adds a second track and reveals the remove × button on every strip', () => {
+    resetToSingleTrack();
+    const { container } = render(<TrackManager />);
+    act(() => { bySlot(container, 'c1-add-track-btn')[0].click(); });
+    expect(useAppStore.getState().tracks.length).toBe(2);
+    expect(bySlot(container, ZONE_C1.strip).length).toBe(2);
+    expect(bySlot(container, 'c1-track-count')[0].textContent).toBe('2');
+    expect(bySlot(container, 'c1-track-remove-btn').length).toBe(2);
+  });
+});
+
 describe('Blueprint contract: Zone C2 Center Column', () => {
   const realGetContext = HTMLCanvasElement.prototype.getContext;
   beforeAll(() => {
@@ -178,12 +310,13 @@ describe('Blueprint contract: Zone C2 Center Column', () => {
     const faceplate = bySlot(container, 'c2-mod-lab-launcher');
     expect(faceplate.length).toBe(1);
     expect(faceplate[0].textContent).toContain('AMALGAMATION LAB');
-    expect(faceplate[0].textContent).toContain('ACTIVE');
+    expect(faceplate[0].textContent).not.toContain('[ ACTIVE ]');
+    expect(faceplate[0].textContent).not.toContain('[ BYPASS ]');
     const led = faceplate[0].querySelector('[data-slot="amalg-lab-power"]');
     expect(led).toBeTruthy();
     act(() => led.click());
     expect(useAppStore.getState().amalgamationEnabled).toBe(false);
-    expect(faceplate[0].textContent).toContain('BYPASS');
+    expect(led.className).toContain('off');
     act(() => led.click());
     expect(useAppStore.getState().amalgamationEnabled).toBe(true);
   });
@@ -317,78 +450,73 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     }));
   });
 
-  const tier2Labels = (container, key) => {
-    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
+  const stripFor = (container, key) =>
+    bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
+  const wetText = (container, key) => {
+    const strip = stripFor(container, key);
     expect(strip, `missing strip ${key}`).toBeDefined();
-    return bySlot(strip, 'c2-readout-label').map((n) => n.textContent);
+    return bySlot(strip, C2_WET_READOUT_SLOT).map((n) => n.textContent);
   };
-
-  // Phase 2B declutter: only the 8 rendered creative strips carry a faceplate (03 VELOCITY / 07 EQ retired).
-  const RENDERED_FACEPLATE = Object.entries(C2_FACEPLATE_SCHEMA).filter(([k]) => ZONE_C2.modules.includes(k));
+  const DSP_FACEPLATE_MODULES = ZONE_C2.modules;
+  const DEFAULT_MIX = ZONE_C2_HIERARCHY.sections[1].features[1].faceplate.defaultMix;
 
   it('schema covers exactly the canonical modules', () => {
     expect(Object.keys(C2_FACEPLATE_SCHEMA)).toEqual([...MODULE_KEYS]);
-    expect(Object.keys(RENDERED_FACEPLATE).length).toBe(ZONE_C2.modules.length);
+    expect(DSP_FACEPLATE_MODULES.length).toBe(7);
   });
 
-  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
-    '%s renders its canonical Tier 2 labels in order',
-    (key, labels) => {
-      const { container } = render(<MappingDeck />);
-      expect(tier2Labels(container, key), `${key} Tier 2 labels`).toEqual([...labels]);
-    }
-  );
-
-  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
-    '%s Tier 2 labels are uppercase, trimmed and non-empty',
-    (key, labels) => {
-      const { container } = render(<MappingDeck />);
-      tier2Labels(container, key).forEach((text) => {
-        expect(text.length, `${key} empty label`).toBeGreaterThan(0);
-        expect(text, `${key} misformatted "${text}"`).toBe(text.trim().toUpperCase());
-      });
-      expect(labels.length).toBeGreaterThan(0);
-    }
-  );
-
-  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
-    '%s renders every MODULE_BOM parameter name with zero missing',
-    (key, labels) => {
-      const { container } = render(<MappingDeck />);
-      const rendered = tier2Labels(container, key);
-      const missing = [...labels].filter((l) => !rendered.includes(l));
-      expect(missing, `${key} missing labels`).toEqual([]);
-    }
-  );
-
-  it.each(RENDERED_FACEPLATE.map(([k, v]) => [k, v]))(
-    '%s Tier 2 labels bind var(--text-muted), stay visible, and readout opacity >= 0.75 when disabled',
+  it.each(DSP_FACEPLATE_MODULES.map((k) => [k]))(
+    '%s renders exactly one uniform live WET <N>%% readout in its bottom row',
     (key) => {
       const { container } = render(<MappingDeck />);
-      const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
-      const labelEls = bySlot(strip, 'c2-readout-label');
-      expect(labelEls.length).toBeGreaterThan(0);
-      labelEls.forEach((el) => {
-        expect(el.style.color, `${key} label color`).toContain('var(--text-muted)');
-        expect(el.style.display).not.toBe('none');
-        expect(el.style.visibility).not.toBe('hidden');
-        if (el.style.opacity !== '') expect(parseFloat(el.style.opacity)).toBeGreaterThanOrEqual(0.75);
-        let node = el.parentElement;
-        while (node && node !== strip) {
-          if (node.style.opacity !== '') {
-            expect(parseFloat(node.style.opacity), `${key} container opacity`).toBeGreaterThanOrEqual(0.75);
-          }
-          expect(node.style.display).not.toBe('none');
-          expect(node.style.visibility).not.toBe('hidden');
-          node = node.parentElement;
+      const labels = wetText(container, key);
+      expect(labels.length, `${key} WET readout count`).toBe(1);
+      expect(labels[0], `${key} WET text`).toMatch(/^WET \d+%$/);
+    }
+  );
+
+  it.each(DSP_FACEPLATE_MODULES.map((k) => [k, DEFAULT_MIX[k]]))(
+    '%s WET readout reads the live track mix (canonical default %s%% when unset)',
+    (key, defaultMix) => {
+      const s = useAppStore.getState();
+      const track = (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0];
+      const raw = track?.mappingModules?.[key]?.mix;
+      const expected = raw === undefined ? defaultMix : Math.round(Math.max(0, Math.min(100, Number(raw))));
+      const { container } = render(<MappingDeck />);
+      expect(wetText(container, key)[0]).toBe(`WET ${expected}%`);
+    }
+  );
+
+  it.each(DSP_FACEPLATE_MODULES.map((k) => [k]))(
+    '%s WET readout stays visible and keeps opacity >= 0.75 when the module is disabled',
+    (key) => {
+      const { container } = render(<MappingDeck />);
+      const strip = stripFor(container, key);
+      const wetEls = bySlot(strip, C2_WET_READOUT_SLOT);
+      expect(wetEls.length).toBe(1);
+      let node = wetEls[0];
+      while (node && node !== strip) {
+        if (node.style.opacity !== '') {
+          expect(parseFloat(node.style.opacity), `${key} container opacity`).toBeGreaterThanOrEqual(0.75);
         }
-      });
+        expect(node.style.display).not.toBe('none');
+        expect(node.style.visibility).not.toBe('hidden');
+        node = node.parentElement;
+      }
+    }
+  );
+
+  it.each(DSP_FACEPLATE_MODULES.map((k) => [k]))(
+    '%s faceplate no longer renders any c2-readout-label / c2-readout-value nodes',
+    (key) => {
+      const { container } = render(<MappingDeck />);
+      const strip = stripFor(container, key);
+      expect(bySlot(strip, 'c2-readout-label').length).toBe(0);
+      expect(bySlot(strip, 'c2-readout-value').length).toBe(0);
     }
   );
 
   describe('bidirectional drawer <-> faceplate parameter parity', () => {
-    const stripFor = (container, key) =>
-      bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
     const sortedKeys = (nodes) => [...new Set(nodes.map((n) => n.getAttribute('data-param-key')))].sort();
 
     it('MODULE_BOM covers exactly the canonical modules with unique keys per module', () => {
@@ -400,51 +528,59 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     });
 
     it.each(Object.entries(MODULE_BOM).filter(([id]) => ZONE_C2.modules.includes(id)).map(([id, params]) => [id, params]))(
-      '%s drawer parameter keys exactly equal Tier 2 faceplate keys (and the BOM)',
+      '%s drawer parameter keys exactly equal the BOM; faceplate carries the WET readout',
       (id, params) => {
         const { container } = renderWithFloatingWindow(id);
-        const strip = stripFor(container, id);
-
-        const faceplate = [
-          ...bySlot(strip, 'c2-readout-label'),
-          ...bySlot(strip, 'c2-readout-value')
-        ];
         const drawerRoot = floatingWindowFor(container, id);
         const drawerFaders = bySlot(drawerRoot, 'c2-drawer-fader');
         const drawerModes = bySlot(drawerRoot, 'c2-drawer-mode');
-        const drawer = [...drawerFaders, ...drawerModes];
-        const bomKeys = params.map((p) => p.key).sort();
-        // Enum params (mode) bind to the drawer mode select + faceplate badge; numeric params to faders + readouts
+        // Enum params (mode) bind to the drawer mode select; numeric params bind to drawer faders.
         const numericKeys = params.filter((p) => p.type !== 'enum').map((p) => p.key).sort();
         const enumKeys = params.filter((p) => p.type === 'enum').map((p) => p.key).sort();
 
-        faceplate.forEach((n) => expect(n.getAttribute('data-param-key'), `${id} faceplate node missing data-param-key`).toBeTruthy());
-        drawer.forEach((n) => expect(n.getAttribute('data-param-key'), `${id} drawer control missing data-param-key`).toBeTruthy());
-
-        const faceKeys = sortedKeys(faceplate);
+        [...drawerFaders, ...drawerModes].forEach((n) => expect(n.getAttribute('data-param-key'), `${id} drawer control missing data-param-key`).toBeTruthy());
         expect(sortedKeys(drawerFaders), `${id} drawer faders vs numeric BOM`).toEqual(numericKeys);
         expect(sortedKeys(drawerModes), `${id} drawer mode select vs enum BOM`).toEqual(enumKeys);
-        expect(sortedKeys(drawer), `${id} drawer vs BOM`).toEqual(bomKeys);
-        expect(faceKeys, `${id} faceplate vs numeric BOM`).toEqual(numericKeys);
-        expect(new Set(faceKeys), `${id} drawer faders vs faceplate`).toEqual(new Set(sortedKeys(drawerFaders)));
+        expect(sortedKeys([...drawerFaders, ...drawerModes]), `${id} drawer vs BOM`).toEqual(params.map((p) => p.key).sort());
+        expect(wetText(container, id).length, `${id} faceplate WET readout`).toBe(1);
       }
     );
   });
 
-  it('reverb renders PRE, DECAY, SIZE, LOCUT and MIX values on the faceplate', () => {
+  it('reverb faceplate renders the WET readout only (retired PRE/DECAY/SIZE/DIFF/MOD/LOCUT/DAMP removed)', () => {
     const { container } = render(<MappingDeck />);
-    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
-    expect(bySlot(strip, 'c2-readout-label').map((n) => n.textContent)).toEqual(['PRE', 'DECAY', 'SIZE', 'LOCUT', 'DAMP']);
-    const values = bySlot(strip, 'c2-readout-value').map((n) => n.textContent);
-    expect(values.length).toBe(5);
-    expect(values[0]).toMatch(/^\d+ms$/);
-    expect(values[1]).toMatch(/^\d+(\.\d)?s$/);
-    expect(values[2]).toMatch(/^\d+%$/);
-    expect(values[3]).toMatch(/^\d+Hz$/);
-    expect(values[4]).toMatch(/^\d+%$/);
+    expect(wetText(container, 'reverb').length).toBe(1);
+    expect(bySlot(stripFor(container, 'reverb'), 'c2-readout-label').length).toBe(0);
   });
 
-  it('04 REVERB header opens the unified Reverb Lab window with all 5 canonical faders', () => {
+  it('Reverb header pill shows the active PRESET name (Custom when unmatched)', () => {
+    const prevTracks = useAppStore.getState().tracks;
+    const s0 = useAppStore.getState();
+    const activeId = (prevTracks.find((t) => t.id === s0.selectedTrackId) || prevTracks[0]).id;
+    act(() => useAppStore.setState({
+      tracks: prevTracks.map((t) => (t.id === activeId
+        ? { ...t, mappingModules: { ...(t.mappingModules || {}), reverb: { ...(t.mappingModules?.reverb || {}), preset: 'Warm Chamber' } } }
+        : t)),
+    }));
+    const { container } = render(<MappingDeck />);
+    const pill = stripFor(container, 'reverb').querySelector('.cyber-badge');
+    expect(pill.textContent).toBe('Warm Chamber');
+    expect(pill.className).toContain('truncate');
+    expect(pill.className).toContain('max-w-[130px]');
+    act(() => useAppStore.setState({ tracks: prevTracks }));
+  });
+
+  it('header pill sits left of EDIT on all 7 DSP faceplates (not in the bottom row)', () => {
+    const { container } = render(<MappingDeck />);
+    DSP_FACEPLATE_MODULES.forEach((key) => {
+      const strip = stripFor(container, key);
+      const edit = [...strip.querySelectorAll('button[aria-expanded]')][0];
+      expect(edit.textContent, `${key} EDIT control`).toMatch(/EDIT|CLOSE/);
+      expect(strip.querySelectorAll('.cyber-badge').length, `${key} header pills`).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('Reverb header opens the unified Reverb Lab window with all 7 live drawer faders', () => {
     act(() => useAppStore.getState().closeFloatingLab('REVERB'));
     const { container } = render(<><MappingDeck /><FloatingLabModal /></>);
     const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
@@ -453,8 +589,13 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     const labWindow = document.querySelector('[data-lab-type="REVERB"]');
     expect(labWindow).not.toBeNull();
     expect(bySlot(labWindow, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
-      'preDelay', 'decay', 'size', 'lowCut', 'damping'
+      'preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut', 'highDamp'
     ]);
+    const labText = labWindow.textContent;
+    ['PRE-DELAY', 'DECAY', 'SIZE', 'DIFFUSION', 'MODULATION', 'LOW CUT', 'HIGH DAMP'].forEach((t) => {
+      expect(labText, `drawer label ${t}`).toContain(t);
+    });
+    expect(bySlot(container, 'c2-module-strip').find((s) => s.getAttribute('data-module-id') === 'reverb').textContent).not.toMatch(/CONV|ALG|POST-FX/);
     expect(bySlot(labWindow, 'c2-module-mix').length).toBeGreaterThanOrEqual(1);
     expect(document.querySelector('[data-slot="c2-reverb-lab-btn"]')).toBeNull();
     act(() => useAppStore.getState().closeFloatingLab('REVERB'));
@@ -482,6 +623,84 @@ describe('Blueprint contract: Zone C3 Master Bus', () => {
     act(() => box.click());
     expect(useAppStore.getState().bundleManifest).toBe(true);
     useAppStore.getState().setBundleManifest(false);
+  });
+});
+
+describe('Zone C3: Master Bus & Export & Render Canonical Inventory', () => {
+  const switchBayTab = (container, tabId) => {
+    const tab = container.querySelector(`[role="tab"][data-tab="${tabId}"]`);
+    expect(tab).not.toBeNull();
+    act(() => { tab.click(); });
+  };
+
+  it('declares the canonical 2-section / 6-feature hierarchy', () => {
+    const sections = ZONE_C3.hierarchy.sections;
+    expect(sections.map((s) => s.label)).toEqual(['Master Bus', 'Export & Render']);
+    expect(sections[0].features).toEqual(['BUS METER', 'Master COMP', 'Master EQ', 'SPATIAL', 'LIMITER']);
+    expect(sections[1].features).toEqual(['EXPORT & RENDER']);
+    expect(sections.flatMap((s) => s.features).length).toBe(6);
+  });
+
+  it('mounts all 6 feature headers / tabs with their labels', () => {
+    const { container } = render(<MasterRack />);
+    const text = container.textContent.toLowerCase();
+    expect(bySlot(container, 'c3-master-meter').length).toBe(1);
+    expect(text).toContain('bus meter');
+    expect(bySlot(container, 'c3-comp-tab').length).toBe(1);
+    expect(bySlot(container, 'c3-eq-tab').length).toBe(1);
+    expect(text).toContain('master comp');
+    expect(text).toContain('master eq');
+    expect(bySlot(container, 'c3-master-spatial').length).toBe(1);
+    expect(text).toContain('spatial');
+    expect(bySlot(container, 'c3-master-limiter').length).toBe(1);
+    expect(text).toContain('limiter');
+    expect(text).toContain('export & render');
+    expect(bySlot(container, 'c3-export-dock').length).toBe(1);
+  });
+
+  it('mounts the bay tab selector and both processor power LEDs', () => {
+    const { container } = render(<MasterRack />);
+    expect(container.querySelectorAll(`[data-param="${ZONE_C3.bayTabParam}"]`).length).toBe(2);
+    expect(bySlot(container, 'c3-comp-power').length).toBe(1);
+    expect(bySlot(container, 'c3-eq-power').length).toBe(1);
+    expect(bySlot(container, 'c3-spatial-power').length).toBe(1);
+    expect(bySlot(container, 'c3-limiter-power').length).toBe(1);
+  });
+
+  it('mounts every Master COMP knob on the default COMP tab', () => {
+    const { container } = render(<MasterRack />);
+    for (const slot of ZONE_C3.compKnobSlots) {
+      expect(bySlot(container, slot).length).toBe(1);
+    }
+    expect(ZONE_C3.compKnobSlots.length).toBe(6);
+  });
+
+  it('mounts every Master EQ knob after switching to the EQ tab', () => {
+    const { container } = render(<MasterRack />);
+    switchBayTab(container, 'eq');
+    for (const slot of ZONE_C3.eqKnobSlots) {
+      expect(bySlot(container, slot).length).toBe(1);
+    }
+    expect(ZONE_C3.eqKnobSlots.length).toBe(4);
+    expect(bySlot(container, 'c3-eq-curve').length).toBe(1);
+  });
+
+  it('mounts SPATIAL WIDTH / MONO and LIMITER PUSH / CEIL / CLN-WRM-BRK mode pill', () => {
+    const { container } = render(<MasterRack />);
+    for (const slot of [...ZONE_C3.spatialKnobSlots, ...ZONE_C3.limiterKnobSlots, ZONE_C3.limiterModeSlot]) {
+      expect(bySlot(container, slot).length).toBe(1);
+    }
+  });
+
+  it('mounts the 3 EXPORT & RENDER controls', () => {
+    const { container } = render(<MasterRack />);
+    expect(bySlot(container, 'c3-export-wav')[0].textContent).toContain('Export Audio [.wav]');
+    expect(bySlot(container, 'c3-export-midi')[0].textContent).toContain('Export MIDI [.mid]');
+    const manifestToggle = bySlot(container, 'c3-auto-manifest-toggle')[0];
+    expect(manifestToggle.tagName).toBe('INPUT');
+    expect(manifestToggle.type).toBe('checkbox');
+    expect(bySlot(container, 'c3-bundle-manifest')[0].textContent).toContain('Auto-bundle with WAV');
+    expect(ZONE_C3.exportControlSlots.length).toBe(3);
   });
 });
 
@@ -537,8 +756,8 @@ describe('EOSS Layer 2: unified SectionHeader typography armor (C1 & C3)', () =>
     });
   });
 });
-describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, waveform shrink', () => {
-  it('Reverb module title uses the exact same text primitive classes/size as Delay and Sculpt', () => {
+describe('EOSS Zone C2 cleanup: Reverb label parity and waveform shrink', () => {
+  it('Reverb module title uses the exact same text primitive classes/size as Delay', () => {
     const { container } = render(<MappingDeck />);
     const reverbStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
     const delayStrip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'delay');
@@ -551,15 +770,6 @@ describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, wave
     expect(reverbTitle.style.fontSize).toBe('0.75rem');
   });
 
-  it('removes the redundant internal Slew Limiting ON/OFF toggle from the Sculpt drawer', () => {
-    const { container } = renderWithFloatingWindow('sculpt');
-    const sculptWindow = floatingWindowFor(container, 'sculpt');
-    const labels = [...sculptWindow.querySelectorAll('.mode-dropdown-label')].map((n) => n.textContent);
-    expect(labels).not.toContain('Slew Limiting');
-    expect(labels).toContain('Invert Curve');
-    expect(sculptWindow.querySelector('[data-param-key="invert"]')).not.toBeNull();
-  });
-
   it('C2 waveform canvas height is shrunk by 15-20% from the prior 150px baseline', () => {
     const { container } = render(<VisualizerDeck synth={null} />);
     const panel = container.querySelector('[data-slot="c2-visualizer"]');
@@ -568,6 +778,142 @@ describe('EOSS Zone C2 cleanup: Reverb label parity, Sculpt toggle removal, wave
     // Verify it's less than the old 150px baseline
     expect(160).toBeLessThanOrEqual(150 * 1.2); // flexible tolerance
   });
+});
+
+describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () => {
+  const realGetContext = HTMLCanvasElement.prototype.getContext;
+  const C2_HIERARCHY_FEATURES = ZONE_C2_HIERARCHY.sections.flatMap((s) => s.features);
+  const bypassBtn = (root) => bySlot(root, 'c2-master-bypass')[0];
+  const surfaceCards = (root) =>
+    [...root.querySelectorAll('[data-slot="c2-mod-lab-launcher"], [data-slot="c2-module-strip"]')];
+  const cardLabel = (node) =>
+    node.getAttribute('data-slot') === 'c2-mod-lab-launcher'
+      ? 'Amalgamation Lab'
+      : MODULE_REGISTRY[node.getAttribute('data-module-id')].title;
+
+  beforeAll(() => {
+    HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+    installAudioStub();
+  });
+  afterAll(() => {
+    HTMLCanvasElement.prototype.getContext = realGetContext;
+    removeAudioStub();
+    useAppStore.setState({ rackBypassed: false });
+  });
+  beforeEach(() => {
+    act(() => useAppStore.setState({ rackBypassed: false, amalgamationEnabled: true }));
+  });
+
+  it.each(C2_HIERARCHY_FEATURES.flatMap((f) => f.hooks.map((h) => [f.label, h])))(
+    '%s mounts hook %s',
+    (_label, hook) => {
+      const { container } = render(<><VisualizerDeck synth={null} /><MappingDeck /></>);
+      expect(bySlot(container, hook).length, `${hook} mount`).toBeGreaterThanOrEqual(1);
+    }
+  );
+
+  it('Visualizer: info button, loop badge, Phrase Waveform toggle and TRACK | MASTER source render', () => {
+    const { container } = render(<VisualizerDeck synth={null} />);
+    const info = bySlot(container, 'c2-vis-info-btn');
+    expect(info.length).toBe(1);
+    expect(info[0].textContent).toContain('Info');
+    const loop = bySlot(container, 'c2-vis-loop-badge');
+    expect(loop.length).toBe(1);
+    expect(loop[0].textContent).toMatch(/Loop:/);
+    const toggle = bySlot(container, 'c2-vis-toggle');
+    expect(toggle.length).toBe(1);
+    expect(toggle[0].getAttribute('role')).toBe('switch');
+    expect(toggle[0].textContent).toContain('Phrase Waveform');
+    const source = bySlot(container, ZONE_C2.visualizerSourceToggle);
+    expect(source.length).toBe(1);
+    expect([...source[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['TRACK', 'MASTER']);
+  });
+
+  it('RULE THE COSMOS: [ FX ACTIVE ] bypass toggles to [ RAW ] and back', () => {
+    const { container } = render(<MappingDeck />);
+    expect(bySlot(container, 'c2-master-bypass').length).toBe(1);
+    expect(bypassBtn(container).textContent).toBe('[ FX ACTIVE ]');
+    expect(bypassBtn(container).getAttribute('aria-checked')).toBe('true');
+    act(() => bypassBtn(container).click());
+    expect(bypassBtn(container).textContent).toBe('[ RAW ]');
+    act(() => bypassBtn(container).click());
+    expect(bypassBtn(container).textContent).toBe('[ FX ACTIVE ]');
+  });
+
+  it('8-module 4x2 grid: exact card order, row-major DOM sequence and registry titles', () => {
+    const { container } = render(<MappingDeck />);
+    const cells = ZONE_C2_HIERARCHY.sections[1].features[1].grid;
+    const expected = ['Amalgamation Lab', 'Rhythm', 'Pitch', 'Delay', 'Filter', 'Reverb', 'Overdrive', 'Stereo Field'];
+    const cards = surfaceCards(container);
+    expect(cards.length).toBe(8);
+    expect(cards.map(cardLabel)).toEqual(expected);
+    expect(cells.map((c) => c.label)).toEqual(expected);
+    expect(cells.filter((c) => c.col === 0).map((c) => c.label)).toEqual(['Amalgamation Lab', 'Pitch', 'Filter', 'Overdrive']);
+    expect(cells.filter((c) => c.col === 1).map((c) => c.label)).toEqual(['Rhythm', 'Delay', 'Reverb', 'Stereo Field']);
+    cells.forEach((cell, i) => {
+      expect(cell.row, `${cell.label} row`).toBe(Math.floor(i / 2));
+      expect(cell.col, `${cell.label} col`).toBe(i % 2);
+      if (cell.moduleId) expect(MODULE_REGISTRY[cell.moduleId].title, `${cell.label} title`).toBe(cell.label);
+    });
+    expect(cells.filter((c) => c.moduleId).map((c) => c.moduleId).sort()).toEqual([...ZONE_C2.modules].sort());
+    expect(cards.map((n) => n.getAttribute('data-module-id')).filter(Boolean).sort()).toEqual([...ZONE_C2.modules].sort());
+  });
+
+  it('Stereo Field canonical naming: FIELD L/R drawer params, WET faceplate, STEREO CORRIDOR header, PAN C1 slider label', () => {
+    const { container } = render(<MappingDeck />);
+    expect(bySlot(container, 'c2-readout-label').length).toBe(0);
+    expect(bySlot(container, C2_WET_READOUT_SLOT).some((el) => /^WET \d+%$/.test(el.textContent))).toBe(true);
+    expect(MODULE_REGISTRY.pan.title).toBe('Stereo Field');
+    expect(SIGNAL_FLOW_LABELS).toContain('FIELD');
+    expect(SIGNAL_FLOW_LABELS).not.toContain('PAN');
+    const bom = MODULE_BOM.pan.map((p) => p.label);
+    expect(bom).toEqual(['FIELD L', 'FIELD R']);
+    const { container: c1 } = render(<TrackManager />);
+    const fieldLabels = [...c1.querySelectorAll('span')].map((s) => s.textContent.trim());
+    expect(fieldLabels).toContain('PAN');
+    expect(fieldLabels).not.toContain('FIELD');
+    const { container: win } = renderWithFloatingWindow('pan');
+    const drawerRoot = floatingWindowFor(win, 'pan');
+    expect(drawerRoot.getAttribute('aria-label')).toBe('Stereo Field');
+    const corridorTitles = [...drawerRoot.querySelectorAll('*')].map((n) => n.textContent.trim());
+    expect(corridorTitles).toContain('STEREO CORRIDOR');
+    expect(corridorTitles).not.toContain('PAN CORRIDOR');
+  });
+describe('Zone C2 faceplate polish: AMALGAMATION LAB, Overdrive badge, module ? tooltips', () => {
+  const C2_ALL_IDS = ['amalgamation', 'pitch', 'filter', 'overdrive', 'density', 'delay', 'reverb', 'pan'];
+
+  it('all 8 Zone C2 cards render a c2-module-help ? mapped to a non-empty ZONE_C2_MODULE_TOOLTIPS entry', () => {
+    const { container } = render(<MappingDeck />);
+    const helps = bySlot(container, 'c2-module-help');
+    expect(helps.length).toBe(8);
+    expect(helps.map((h) => h.getAttribute('data-module-id')).sort()).toEqual([...C2_ALL_IDS].sort());
+    C2_ALL_IDS.forEach((id) => {
+      const entry = ZONE_C2_MODULE_TOOLTIPS[id];
+      expect(typeof entry, `${id} entry`).toBe('string');
+      expect(entry.trim().length, `${id} copy`).toBeGreaterThan(0);
+    });
+  });
+
+  it('AMALGAMATION LAB renders EDIT ▼ and MATRIX BUS without KINETIC TELEMETRY CV', () => {
+    const { container } = render(<MappingDeck />);
+    const launcher = bySlot(container, 'c2-mod-lab-launcher')[0];
+    expect(launcher.textContent).toContain('EDIT ▼');
+    expect(launcher.textContent).toContain('Matrix Bus');
+    expect(launcher.textContent).not.toContain('KINETIC TELEMETRY CV');
+  });
+
+  it('Overdrive mode badge renders full TWEED (not TWED)', () => {
+    const { tracks, selectedTrackId } = useAppStore.getState();
+    const active = tracks.find((t) => t.id === selectedTrackId) || tracks[0];
+    act(() => useAppStore.getState().updateTrackModule(active.id, 'overdrive', 'mode', 'tube'));
+    const { container } = render(<MappingDeck />);
+    const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'overdrive');
+    expect(strip.textContent).toContain('TWEED');
+    expect(strip.textContent).not.toMatch(/\bTWED\b/);
+  });
+});
+
+
 });
 
 describe('EOSS Layer 5: dynamic Tooltip contract (no static fallback overrides dynamic dataset strings)', () => {
@@ -731,62 +1077,34 @@ describe('DSP provenance telemetry (Item 6)', () => {
     HTMLCanvasElement.prototype.getContext = realGetContext;
   });
 
-  const customList = [{ id: 'custom_x', title: 'My Sensor Log', format: 'csv' }];
-  const datasets = [
-    ['vela-pulsar', []],
-    ['kepler-186f', []],
-    ['custom_x', customList]
-  ];
-
-  it.each(datasets)('every module has distinct, non-empty narratives for %s', (id, custom) => {
-    const seen = new Set();
-    MODULE_KEYS.forEach((key) => {
-      const n = getModulePhysicsNarrative(key, id, custom);
-      expect(n.physics.trim().length, `physics ${key}`).toBeGreaterThan(0);
-      expect(n.utility.trim().length, `utility ${key}`).toBeGreaterThan(0);
-      expect(n.targetName.trim().length).toBeGreaterThan(0);
-      expect(n.physics).not.toBe(n.utility);
-      seen.add(n.physics);
-    });
-    expect(seen.size).toBe(MODULE_KEYS.length);
-  });
-
   it('archetype mapping covers all 10 modules for each stock archetype', () => {
     ['pulsar', 'exoplanet', 'high_energy', 'gravitational'].forEach((a) => {
       expect(Object.keys(ARCHETYPE_DSP_MAPPING[a]).sort()).toEqual([...MODULE_KEYS].sort());
     });
   });
 
-  it('custom datasets resolve their title and the module-title template', () => {
-    const n = getModulePhysicsNarrative('filter', 'custom_x', customList);
-    expect(n.targetName).toBe('My Sensor Log');
-    expect(n.physics).toContain(MODULE_REGISTRY.filter.title);
-    expect(getModulePhysicsNarrative('filter', 'custom_missing', []).targetName).toBe('Custom Dataset');
-  });
-
-  it('transient-kic resolves to the Kepler Red Giant name and asteroseismology narrative', () => {
-    const n = getModulePhysicsNarrative('reverb', 'transient-kic', []);
-    expect(n.targetName).toBe('Kepler Red Giant (KIC 11026764)');
-    expect(n.physics).toMatch(/acoustic cavity/i);
-    expect(n.physics).not.toMatch(/transit|exoplanet/i);
-    expect(getModulePhysicsNarrative('velocity', 'transient-kic', []).physics).toMatch(/convective turbulence/i);
-    expect(ARCHETYPE_DSP_MAPPING.asteroseismology).toBeDefined();
-    expect(Object.keys(ARCHETYPE_DSP_MAPPING.asteroseismology).sort()).toEqual([...MODULE_KEYS].sort());
-  });
-
-  it('differs between archetypes (dataset-aware)', () => {
-    expect(getModulePhysicsNarrative('delay', 'vela-pulsar').physics).not.toBe(
-      getModulePhysicsNarrative('delay', 'kepler-186f').physics
-    );
-  });
-
-  it.each([
-    ['vela-pulsar', 'Vela Pulsar'],
-    ['kepler-186f', 'Kepler-186f']
-  ])('all 8 rendered module tooltips render the active target name for %s', (id, name) => {
+  it('Zone C2 tooltips are static: they do not vary with the active dataset', () => {
     const { tracks, selectedTrackId } = useAppStore.getState();
     const active = tracks.find((t) => t.id === selectedTrackId) || tracks[0];
-    useAppStore.getState().setTrackDataType(active.id, id);
+    useAppStore.getState().setTrackDataType(active.id, 'kepler-186f');
+    const { container: b, unmount: ub } = render(<MappingDeck />);
+    ZONE_C2.modules.forEach((key) => {
+      const strip = bySlot(b, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
+      const hint = strip.querySelector('.tooltip-hint');
+      act(() => {
+        fireEvent.mouseEnter(hint);
+      });
+      const bubble = document.body.querySelector('.tooltip-floating');
+      expect(bubble.textContent).not.toContain('[Kepler-186f]');
+      expect(bubble.textContent).toContain(ZONE_C2_MODULE_TOOLTIPS[key]);
+      act(() => {
+        fireEvent.mouseLeave(hint);
+      });
+    });
+    ub();
+  });
+
+  it('all 8 Zone C2 ? tooltips render their exact static ZONE_C2_MODULE_TOOLTIPS paragraph', () => {
     const { container, unmount } = render(<MappingDeck />);
     ZONE_C2.modules.forEach((key) => {
       const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === key);
@@ -797,10 +1115,7 @@ describe('DSP provenance telemetry (Item 6)', () => {
       });
       const bubble = document.body.querySelector('.tooltip-floating');
       expect(bubble, `bubble for ${key}`).not.toBeNull();
-      const expected = getModulePhysicsNarrative(key, id, []);
-      expect(bubble.textContent).toContain(`[${name}]`);
-      expect(bubble.textContent).toContain(expected.physics);
-      expect(bubble.textContent).toContain(expected.utility);
+      expect(bubble.textContent.trim(), `exact copy for ${key}`).toBe(ZONE_C2_MODULE_TOOLTIPS[key]);
       act(() => {
         fireEvent.mouseLeave(hint);
       });
@@ -985,13 +1300,13 @@ describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE dest
     CANONICAL_DESTINATION_PREFIXES.forEach((prefix) => {
       expect(values.some((v) => v.startsWith(prefix)), `missing destination ${prefix}`).toBe(true);
     });
-    expect(CANONICAL_DESTINATION_PREFIXES.length).toBe(10);
+    expect(CANONICAL_DESTINATION_PREFIXES.length).toBe(9);
   });
 
   it('every LIVE destination resolves to a live AudioParam (assignable)', () => {
     const p = () => ({ gain: {}, detune: {}, Q: {}, pan: {}, threshold: {}, delayTime: {} });
     const voice = {
-      sculptVca: p(), dynComp: p(), filterNode: p(), pannerNode: p(), gateNode: p(), preDriveGain: p(),
+      dynComp: p(), filterNode: p(), pannerNode: p(), gateNode: p(), preDriveGain: p(),
       delayNode: p(), delayFeedback: p(), sourceNode: p(), reverbGain: p(), eqMid: p()
     };
     const synth = new SynthEngine();
@@ -1148,11 +1463,11 @@ describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE dest
   it('copyModulationMatrix immutably clones the full 10-module rack and preserves target identity', () => {
     if (useAppStore.getState().tracks.length < 2) useAppStore.getState().addTrack();
     const [t1, t2] = useAppStore.getState().tracks;
-    const RACK = ['sculpt', 'pitch', 'velocity', 'reverb', 'filter', 'overdrive', 'eq', 'pan', 'density', 'delay'];
+    const RACK = ['pitch', 'velocity', 'reverb', 'filter', 'overdrive', 'eq', 'pan', 'density', 'delay'];
     useAppStore.setState({
       tracks: useAppStore.getState().tracks.map((t) => {
         if (t.id !== t1.id) return t;
-        const mm = { ...t.mappingModules, sculpt: { slewEnabled: true, slewAttack: 11, invert: true } };
+        const mm = { ...t.mappingModules };
         RACK.forEach((k) => { mm[k] = { ...mm[k], marker: `src-${k}` }; });
         return { ...t, mappingModules: mm };
       }),
@@ -1165,7 +1480,7 @@ describe('Blueprint contract: Phase 1 hardening (C0 presets, C1 clone, LIVE dest
     const dst = tracksAfter.find((t) => t.id === t2.id);
     expect(tracksAfter).not.toBe(tracksBefore);
     expect(dst).not.toBe(before);
-    expect(RACK).toHaveLength(10);
+    expect(RACK).toHaveLength(9);
     RACK.forEach((k) => {
       expect(dst.mappingModules[k]).toEqual(src.mappingModules[k]);
       expect(dst.mappingModules[k]).not.toBe(src.mappingModules[k]);
@@ -1220,7 +1535,7 @@ describe('Blueprint contract: Phase 3 PCM live-strip parity (delay clamp, gate, 
 
   it('_renderTrackPCM completes with every parity stage active and emits no NaN / Infinity', async () => {
     const { st } = await renderWith({
-      sculptBite: 0.8, kineticGate: true, dynComp: true, enableDelay: true, delayMix: 0.5, delayFeedback: 5, enableReverb: false
+      kineticGate: true, dynComp: true, enableDelay: true, delayMix: 0.5, delayFeedback: 5, enableReverb: false
     });
     expect(st.audioDataL.length).toBe(SIZE);
     expect(finiteAll(st.audioDataL)).toBe(true);
@@ -1237,29 +1552,16 @@ describe('Blueprint contract: Phase 3 PCM live-strip parity (delay clamp, gate, 
 
   it('bypassed parity stages are identity pass-through (rack bypass forces them off)', () => {
     const synth = new SynthEngine();
-    const track = { id: 'b', mappingModules: { sculpt: { enabled: true, bite: 1 }, density: { enabled: true, kineticGate: true }, velocity: { enabled: true } } };
+    const track = { id: 'b', mappingModules: { density: { enabled: true, kineticGate: true }, velocity: { enabled: true } } };
     const on = synth._buildTrackConfig(track, {});
-    expect(on.sculptBite).toBe(1);
     expect(on.kineticGate).toBe(true);
     expect(on.dynComp).toBe(true);
     const off = synth._buildTrackConfig(track, { rackBypassed: true });
-    expect(off.sculptBite).toBe(0);
     expect(off.kineticGate).toBe(false);
     expect(off.dynComp).toBe(false);
     const dflt = synth._buildTrackConfig({ id: 'd', mappingModules: {} }, {});
-    expect(dflt.sculptBite).toBe(0);
     expect(dflt.kineticGate).toBe(false);
     expect(dflt.dynComp).toBe(false);
-  });
-
-  it('bite = 0 leaves the buffer untouched', () => {
-    const buf = Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i / 7) * 0.5);
-    const copy = Float32Array.from(buf);
-    applySculptBitePCM(buf, buf.length, 0);
-    expect([...buf]).toEqual([...copy]);
-    applySculptBitePCM(buf, buf.length, 1);
-    expect(finiteAll(buf)).toBe(true);
-    expect(buf.some((v, i) => v !== copy[i])).toBe(true);
   });
 
   it('kinetic gate: 8th-note 50% duty, floor 0.3, ceiling 1.0, 4 ms slew', () => {

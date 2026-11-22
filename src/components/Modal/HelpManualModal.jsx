@@ -4,9 +4,9 @@ import { MODULE_BOM } from '../../constants/blueprintManifest.js';
 
 // EOSS Control Manifest: read-only matrix over MODULE_BOM for 05 FILTER, 06 OVERDRIVE and 08 PAN.
 const MANIFEST_MODULES = Object.freeze([
-  { id: 'filter', name: '05 FILTER' },
-  { id: 'overdrive', name: '06 OVERDRIVE' },
-  { id: 'pan', name: '08 PAN' },
+  { id: 'filter', name: 'FILTER' },
+  { id: 'overdrive', name: 'OVERDRIVE' },
+  { id: 'pan', name: 'Stereo Field' },
 ]);
 const MANIFEST_HEAD = ['Module', 'Control (UI Label)', 'data-slot', 'Bay', 'Default', 'Min', 'Max'];
 const MANIFEST_CELL = { padding: '4px 8px', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'top' };
@@ -39,23 +39,22 @@ function QuickstartTab() {
       <ul style={LIST}>
         <li>
           <strong>Turn a Cosmic 808 into a Floating Pad:</strong> load <code>06 Event Horizon 808</code>,
-          raise Octave in <code>02 PITCH</code>, soften Attack and reduce Bite in <code>01 SCULPT</code>,
-          then raise Mix in <code>04 REVERB</code>.
+          raise Octave in <code>PITCH</code>, then raise Mix in <code>REVERB</code>.
         </li>
         <li>
           <strong>Turn a Melodic Pad into a Snappy Drum Beat:</strong> load <code>17 Orion Nebula Pad</code>
-          (or <code>01 Celestial Bird</code>), raise Bite in <code>01 SCULPT</code>, engage{' '}
-          <code>09 RHYTHM</code> (<code>RATCHET PULSE</code> at <code>1/8</code>), and add{' '}
-          <code>06 OVERDRIVE</code> grit.
+          (or <code>01 Celestial Bird</code>), engage{' '}
+          <code>RHYTHM</code> (<code>RATCHET PULSE</code> at <code>1/8</code>), and add{' '}
+          <code>OVERDRIVE</code> grit.
         </li>
       </ul>
       <p style={SECTION_TITLE}>2-Minute Quickstart</p>
       <ol style={LIST}>
         <li>Start with <code>01 Celestial Bird</code> (or click <code>S</code> to solo one track on a multi-track preset).</li>
-        <li>Open <code>02 PITCH</code>.</li>
+        <li>Open <code>PITCH</code>.</li>
         <li>Engage <code>[ SHAPER ON ]</code> on the right.</li>
         <li>Toggle <code>FREE WAVE</code> versus <code>1/2</code> / <code>1/4</code> / <code>1/8</code>.</li>
-        <li>Repeat on <code>05 FILTER</code> and <code>09 RHYTHM</code>.</li>
+        <li>Repeat on <code>FILTER</code> and <code>RHYTHM</code>.</li>
       </ol>
     </div>
   );
@@ -66,7 +65,7 @@ function CockpitTab() {
     <div data-slot="help-tab-cockpit">
       <ul style={LIST}>
         <li><strong>Zone C0 (Top Bar):</strong> Timing (BPM / TAP), Key, Bars, Presets, and Session Save.</li>
-        <li><strong>Zone C1 (Observatory):</strong> 30+ datasets, custom CSV/FITS intake, and up to 4 tracks with Vol/Pan plus square-handle Tilt EQ.</li>
+        <li><strong>Zone C1 (Observatory):</strong> 30+ datasets, custom CSV/FITS intake, and up to 4 tracks with Vol/Field plus square-handle Tilt EQ.</li>
         <li><strong>Zone C2 (Deck):</strong> Waveform visualizer, Amalgamation Lab CV matrix, <code>[ FX ACTIVE ] / [ RAW ]</code>, and 8 modular processors.</li>
         <li><strong>Zone C3 (Master Rack):</strong> Meter Bridge, Master COMP, 4-Band EQ, Spatial, Limiter, and <code>.wav</code> / <code>.mid</code> / <code>.md</code> export.</li>
       </ul>

@@ -7,11 +7,10 @@ import { ModulationLabView } from './ModulationLabView.jsx';
 import { StagingBay } from '../archetypes/StagingBay/StagingBay.jsx';
 import { useLiveVault } from '../archetypes/StagingBay/useLiveVault.js';
 import {
-  SculptDrawerView,
   PitchDrawerView,
   FilterDrawerView,
   OverdriveDrawerView,
-  PanDrawerView,
+  StereoFieldView,
   DensityDrawerView,
   DelayDrawerView
 } from '../Deck/ModuleDrawerViews';
@@ -46,13 +45,12 @@ const LAB_REGISTRY = {
   OBSERVATORY: { title: 'OBSERVATORY', icon: '🔭', View: ObservatoryVaultFloatingView },
   MODULATION: { title: 'Amalgamation Lab', icon: '∿', View: ModulationLabView },
   // C2 module drawers (lifted 1:1 into independent windows). Order mirrors MODULE_KEYS (01-10).
-  MOD_SCULPT: { title: '01 SCULPT', icon: '∿', View: SculptDrawerView, minW: 430, minH: 295 },
-  MOD_PITCH: { title: '02 PITCH', icon: '∿', View: PitchDrawerView, minW: 560, minH: 260 },
-  MOD_FILTER: { title: '05 FILTER', icon: '∿', View: FilterDrawerView, minW: 560, minH: 260 },
-  MOD_OVERDRIVE: { title: '06 OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
-  MOD_PAN: { title: '08 PAN', icon: '∿', View: PanDrawerView, minW: 560, minH: 260 },
-  MOD_DENSITY: { title: '09 RHYTHM', icon: '∿', View: DensityDrawerView, minW: 560, minH: 260 },
-  MOD_DELAY: { title: '10 DELAY', icon: '∿', View: DelayDrawerView, minW: 560, minH: 260 }
+  MOD_PITCH: { title: 'PITCH', icon: '∿', View: PitchDrawerView, minW: 560, minH: 260 },
+  MOD_FILTER: { title: 'FILTER', icon: '∿', View: FilterDrawerView, minW: 560, minH: 260 },
+  MOD_OVERDRIVE: { title: 'OVERDRIVE', icon: '∿', View: OverdriveDrawerView, minW: 560, minH: 260 },
+  MOD_PAN: { title: 'Stereo Field', icon: '∿', View: StereoFieldView, minW: 560, minH: 260 },
+  MOD_DENSITY: { title: 'RHYTHM', icon: '∿', View: DensityDrawerView, minW: 560, minH: 260 },
+  MOD_DELAY: { title: 'DELAY', icon: '∿', View: DelayDrawerView, minW: 560, minH: 260 }
 };
 
 // Edge / corner resize handles: dx/dy are the axes this handle moves (-1 = leading edge)

@@ -162,14 +162,15 @@ export function VisualizerDeck({ synth }) {
   };
 
   return (
-    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[160px] overflow-hidden">
+    <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[160px] overflow-hidden" style={{ height: '160px', minHeight: '160px', maxHeight: '160px' }}>
       <div className="deck-top-row">
         <div className="deck-title-group min-w-0 flex-1 flex items-center gap-2">
-          <div className="visualizer-label min-w-0 truncate" title={currentTitle}>
+          <div className="visualizer-label min-w-0 max-w-[320px] truncate" title={currentTitle}>
             Visualizing: <span>{currentTitle}</span>
           </div>
           {showWarning && (
             <span
+              className="shrink-0"
               style={{
                 fontSize: '0.72rem',
                 background: 'rgba(255, 165, 0, 0.18)',
@@ -185,7 +186,7 @@ export function VisualizerDeck({ synth }) {
               ⚠️ Pitch Mapping Required
             </span>
           )}
-          <button className="blurb-toggle-btn" onClick={toggleInfoBlurb}>
+          <button data-slot="c2-vis-info-btn" className="blurb-toggle-btn shrink-0 whitespace-nowrap" onClick={toggleInfoBlurb}>
             {infoBlurbOpen ? '✕ Close' : 'ℹ️ Info'}
           </button>
         </div>
@@ -193,6 +194,7 @@ export function VisualizerDeck({ synth }) {
         <div className="deck-controls">
           <span
             id="loopSyncBadge"
+            data-slot="c2-vis-loop-badge"
             className="audio-status-badge shrink-0 whitespace-nowrap"
           >
             ⏱ Loop: {totalBars} Bar{totalBars !== 1 ? 's' : ''} @ {bpm} BPM

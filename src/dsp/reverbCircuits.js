@@ -1,11 +1,10 @@
 /**
- * 04 REVERB Unified Morphable Engine: one 8-channel modulated Hadamard FDN preceded by a 4-stage cascaded allpass diffuser.
- * Controls: size (line scale), decay (RT60-compensated loop gain), diffusion (input allpass coefficient), modulation
- * (quadrature LFO depth), lowCut (in-loop HPF per line), highDamp (in-loop LPF per line), preDelay (onset separation).
- * The live convolver IR (impulse response of the network) and the offline render run the same code.
- * Legacy mode keys (room / plate / chamber / ambient) resolve to this single engine.
+ * 04 REVERB stereo acoustic IR engine. Each channel is an independent, deterministic PRNG noise stream (no delay
+ * lines, no feedback loops, no LFO sweeps) shaped by: PRE-DELAY (onset offset), DIFFUSION (onset bloom and noise
+ * smear), SIZE (early-reflection spread and gain), DECAY (exact RT60 exponential envelope, buffer capped at 6.0 s),
+ * HIGH DAMP (progressive air absorption across the tail) and LOW CUT (1-pole high-pass).
+ * The live convolver IR and the offline render share this code. Legacy mode keys resolve to this single engine.
  */
-
 import { evaluateSoundShaper } from './soundShaperEngine.js';
 
 export const REVERB_MODES = Object.freeze(['room', 'plate', 'chamber', 'ambient']);
@@ -67,12 +66,6 @@ export const AMBIENT_FDN = Object.freeze({
   bloomMsMin: 18,
   bloomMsMax: 45,
 });
-/** Orthogonal +/-1 output tap sign patterns (rows of an 8x8 Hadamard matrix): L . R = 0, so the two ears are decorrelated. */
-const AMBIENT_TAP_L = Object.freeze([1, 1, -1, -1, 1, 1, -1, -1]);
-const AMBIENT_TAP_R = Object.freeze([1, -1, 1, -1, -1, 1, -1, 1]);
-
-/* Legacy Room / Plate / Chamber networks removed: every mode renders the unified FDN (AMBIENT_FDN). */
-
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 /** DECAY fader norm (0..1) -> seconds on the mode's curve (Room: natural exponential; others: steep power taper). */
@@ -112,7 +105,7 @@ export function circuitParams({ mode, decaySec, dampHz, highDampHz, preDelayMs, 
     dampCoef: Math.exp((-2 * Math.PI * high) / sampleRate),
     preSamples: Math.floor((clamp(Number(preDelayMs) || 0, 0, REVERB_PREDELAY_MAX_MS) / 1000) * sampleRate),
     lowCutCoef: 1 - Math.exp((-2 * Math.PI * lowCut) / sampleRate),
-    diffGain: AMBIENT_FDN.diffuserCoefMax * diff,
+    diffNorm: diff,
     depthMs: AMBIENT_FDN.modDepthMsMax * mod,
     wetTrim: 0.6 + 0.4 * sizeNorm,
     sizeK,
@@ -122,19 +115,6 @@ export function circuitParams({ mode, decaySec, dampHz, highDampHz, preDelayMs, 
   };
 }
 
-const isPrime = (n) => {
-  if (n < 2) return false;
-  for (let d = 2; d * d <= n; d++) if (n % d === 0) return false;
-  return true;
-};
-/** Smallest prime strictly greater than `floor` and >= n (keeps all 8 FDN delay lengths mutually prime and distinct). */
-function primeAtLeast(n, floor) {
-  let p = Math.max(n, floor + 1);
-  while (!isPrime(p)) p++;
-  return p;
-}
-
-/** Per-channel quadrature LFO set: slow rates 0.12..0.78 Hz, staggered phases, depth shrinking as rate grows (bounded pitch drift). */
 export function ambientChannelModulation(depthMsMax = AMBIENT_FDN.modDepthMsMax) {
   const { channels, lfoHzMin, lfoHzMax } = AMBIENT_FDN;
   return Array.from({ length: channels }, (_, k) => {
@@ -148,174 +128,204 @@ export function ambientChannelModulation(depthMsMax = AMBIENT_FDN.modDepthMsMax)
   });
 }
 
-/** In-place 8-point fast Walsh-Hadamard transform scaled by 1/sqrt(8): an orthogonal (energy-preserving) feedback matrix. */
-const INV_SQRT8 = 1 / Math.sqrt(8);
-function hadamard8(v) {
-  for (let h = 1; h < 8; h <<= 1) {
-    for (let i = 0; i < 8; i += h << 1) {
-      for (let j = i; j < i + h; j++) {
-        const a = v[j];
-        const b = v[j + h];
-        v[j] = a + b;
-        v[j + h] = a - b;
+/** Deterministic per-channel PRNG (mulberry32 style). The channel index seeds an independent noise stream for L and R. */
+function makeRng(channel) {
+  let s = (0x9e3779b9 ^ Math.imul(channel + 1, 0x85ebca6b)) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Acoustic IR calibration and shaping constants (time-domain noise envelope, no delay lines). */
+const ACOUSTIC = Object.freeze({
+  maxDurSec: 6.0, // IR buffer ceiling (main-thread safety for long DECAY presets)
+  peakCeil: 0.45, // hard headroom ceiling for the calibrated IR
+  l2Base: 0.65, // target per-channel L2 energy norm before the ceiling (~-3.5 dB wet energy)
+  sizeGainSpan: 0.25, // SIZE scales the L2 target smoothly: 0.57 at 0% ... 0.73 at 100%
+  tailFadeSec: 0.05, // raised-cosine fade at buffer end (no truncation click)
+  earlyMsBase: 6, // early-reflection window: 6 ms at SIZE 0% ...
+  earlyMsSpan: 50, // ... widening to 56 ms at SIZE 100%
+  bloomMsBase: 0.5, // DIFFUSION onset bloom: 0.5 ms at 0% ...
+  bloomMsSpan: 30, // ... 30.5 ms at 100%
+  smearHzMax: 12000, // noise smear cutoff: 12 kHz at DIFFUSION 0% ...
+  smearHzMin: 3000, // ... 3 kHz at DIFFUSION 100%
+  airDepth: 0.6, // HIGH DAMP closes by 60% across one RT60 (progressive air absorption)
+  airUpdateSamples: 128, // air-filter coefficient refresh interval
+});
+
+const smoothstep01 = (t) => t * t * (3 - 2 * t);
+
+/** One channel: pre-delayed PRNG noise x diffusion bloom x early gate x exact RT60 envelope, then air LP and LOW CUT HP. */
+function renderChannelNoise(channel, n, P) {
+  const sr = P.sampleRate;
+  const rnd = makeRng(channel);
+  const out = new Float32Array(n);
+  const pre = P.preSamples;
+  const bloomN = Math.max(1, Math.round(((ACOUSTIC.bloomMsBase + ACOUSTIC.bloomMsSpan * P.diffNorm) / 1000) * sr));
+  const earlyN = Math.max(1, Math.round(((ACOUSTIC.earlyMsBase + ACOUSTIC.earlyMsSpan * P.sizeNorm) / 1000) * sr));
+  const rt60N = P.decaySec * sr;
+  const smearHz = ACOUSTIC.smearHzMax - (ACOUSTIC.smearHzMax - ACOUSTIC.smearHzMin) * P.diffNorm;
+  const smearCoef = 1 - Math.exp((-2 * Math.PI * smearHz) / sr);
+  const decayStep = Math.pow(10, -3 / rt60N); // amplitude falls 60 dB over exactly DECAY seconds
+  const fadeN = Math.max(1, Math.round(ACOUSTIC.tailFadeSec * sr));
+  let env = 1;
+  let smear = 0;
+  let lp1 = 0;
+  let lp2 = 0;
+  let hp = 0;
+  let lpCoef = 0;
+  for (let i = pre; i < n; i++) {
+    const k = i - pre;
+    if (k % ACOUSTIC.airUpdateSamples === 0) {
+      const closed = Math.min(1, k / rt60N);
+      const fc = P.highDampHz * (1 - ACOUSTIC.airDepth * closed);
+      lpCoef = 1 - Math.exp((-2 * Math.PI * fc) / sr);
+    }
+    smear += smearCoef * (rnd() * 2 - 1 - smear);
+    const earlyEnv = k < earlyN ? 0.35 + 0.65 * smoothstep01(k / earlyN) : 1;
+    const onset = k < bloomN ? smoothstep01(k / bloomN) : 1;
+    lp1 += lpCoef * (smear * onset * earlyEnv * env - lp1);
+    lp2 += lpCoef * (lp1 - lp2);
+    hp += P.lowCutCoef * (lp2 - hp);
+    out[i] = lp2 - hp;
+    env *= decayStep;
+  }
+  for (let i = Math.max(pre, n - fadeN); i < n; i++) {
+    out[i] *= 0.5 * (1 + Math.cos((Math.PI * (i - (n - fadeN))) / fadeN));
+  }
+  return out;
+}
+
+/** Stereo acoustic IR of n samples: RMS-calibrated (SIZE-scaled) with a joint peak ceiling so no tail clips. */
+function renderAcousticIR(n, P) {
+  const L = renderChannelNoise(0, n, P);
+  const R = renderChannelNoise(1, n, P);
+  let energy = 0;
+  let peak = 1e-9;
+  for (let i = 0; i < n; i++) {
+    const a = L[i];
+    const b = R[i];
+    energy += a * a + b * b;
+    const m = Math.max(Math.abs(a), Math.abs(b));
+    if (m > peak) peak = m;
+  }
+  const l2 = Math.sqrt(energy / 2) || 1e-9;
+  let gain = (ACOUSTIC.l2Base * (1 + ACOUSTIC.sizeGainSpan * (P.sizeNorm - 0.5))) / l2;
+  if (gain * peak > ACOUSTIC.peakCeil) gain = ACOUSTIC.peakCeil / peak;
+  for (let i = 0; i < n; i++) {
+    L[i] *= gain;
+    R[i] *= gain;
+  }
+  return { L, R };
+}
+
+/** In-place iterative radix-2 Cooley-Tukey FFT (the inverse is scaled by 1/N in the caller). */
+function fftInPlace(re, im, inverse) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i]; re[i] = re[j]; re[j] = tr;
+      const ti = im[i]; im[i] = im[j]; im[j] = ti;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = ((inverse ? 2 : -2) * Math.PI) / len;
+    const wr = Math.cos(ang);
+    const wi = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1;
+      let ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k;
+        const b = a + half;
+        const xr = re[b] * cr - im[b] * ci;
+        const xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+        const ncr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = ncr;
       }
     }
   }
-  for (let i = 0; i < 8; i++) v[i] *= INV_SQRT8;
 }
 
-/** Input injection signs (a Hadamard column pattern) so no single FDN mode is excited alone. */
-const AMBIENT_INJECT = Object.freeze([1, -1, 1, 1, -1, 1, -1, -1]);
-
-/**
- * Ambient: 8-channel modulated FDN. input (mono) -> 4 allpass diffusers -> 8 delay lines (linear fractional read,
- * quadrature LFOs) -> per-line 1-pole LP (DAMPING) + 1-pole HP (~95 Hz scaled by LOW CUT) -> RT60 gain -> Hadamard mix
- * -> back into the lines. Output: orthogonal +/- tap sums for L and R, a soft-onset bloom ramp, then LOW CUT.
- * Returns { wetL, wetR }. Pure and deterministic (no random state).
- */
-function renderAmbientFDN(input, n, P) {
-  const sr = P.sampleRate;
-  const C = AMBIENT_FDN.channels;
-  const mods = ambientChannelModulation(P.depthMs);
-  const lens = [];
-  let last = 0;
-  for (let k = 0; k < C; k++) {
-    last = primeAtLeast(Math.max(8, Math.round((AMBIENT_FDN.delayMs[k] * P.sizeK / 1000) * sr)), last);
-    lens.push(last);
-  }
-  const depthSamp = mods.map((m) => (m.depthMs / 1000) * sr);
-  const bufs = lens.map((L, k) => new Float32Array(L + Math.ceil(depthSamp[k]) + 4));
-  const widx = new Int32Array(C);
-  const gains = lens.map((L) => rt60Feedback(L, P));
-  const hpCoef = P.lowCutCoef; // in-loop 1-pole HPF per FDN line (LOW CUT)
-  const lpState = new Float32Array(C);
-  const hpState = new Float32Array(C);
-  const lp2State = new Float32Array(C);
-  const omega = mods.map((m) => (2 * Math.PI * m.hz) / sr);
-  // Quadrature LFO state per line: sin / cos of (omega * i + phase), advanced by a trig-free rotation each sample.
-  const lfoS = Float64Array.from(mods, (m) => Math.sin(m.phase));
-  const lfoC = Float64Array.from(mods, (m) => Math.cos(m.phase));
-  const out = new Float32Array(C);
-  const v = new Float32Array(C);
-  const wetL = new Float32Array(n);
-  const wetR = new Float32Array(n);
-
-  // 4-stage cascaded input diffusion (mutually prime delay lengths, coefficients 0.65-0.72).
-  const diff = new Float32Array(n);
-  for (let i = P.preSamples; i < n; i++) diff[i] = input[i - P.preSamples];
-  let dLast = 0;
-  AMBIENT_FDN.diffuserMs.forEach((ms, s) => {
-    dLast = primeAtLeast(Math.max(2, Math.round((ms / 1000) * sr)), dLast);
-    allpassPass(diff, n, dLast, P.diffGain);
-  });
-
-  const bloomN = Math.max(1, Math.round(((AMBIENT_FDN.bloomMsMin + (AMBIENT_FDN.bloomMsMax - AMBIENT_FDN.bloomMsMin) * P.sizeNorm) / 1000) * sr));
-  const OUT_SCALE = 0.5;
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < C; k++) {
-      const buf = bufs[k];
-      const size = buf.length;
-      const m = mods[k];
-      const lfo = m.quadrature ? lfoC[k] : lfoS[k];
-      const sNext = lfoS[k] + omega[k] * lfoC[k];
-      lfoC[k] -= omega[k] * sNext;
-      lfoS[k] = sNext;
-      const d = lens[k] + depthSamp[k] * lfo; // fractional delay in samples (>= lens - depth > 1)
-      let rp = widx[k] - d;
-      while (rp < 0) rp += size;
-      const i0 = Math.floor(rp);
-      const frac = rp - i0;
-      const y = buf[i0 % size] * (1 - frac) + buf[(i0 + 1) % size] * frac;
-      // Cascaded 2-pole HIGH DAMP (two 1-pole LPs at the same cutoff): the damped signal feeds both the loop and the output taps.
-      lpState[k] = y * (1 - P.dampCoef) + lpState[k] * P.dampCoef;
-      lp2State[k] = lpState[k] * (1 - P.dampCoef) + lp2State[k] * P.dampCoef;
-      out[k] = lp2State[k];
-      hpState[k] += hpCoef * (lp2State[k] - hpState[k]);
-      v[k] = (lp2State[k] - hpState[k]) * gains[k];
+/** Single-block FFT convolution of a mono input with a stereo IR. Returns the first n samples of each channel. */
+function fftConvolveStereo(mono, hL, hR, n) {
+  const need = n + Math.max(hL.length, hR.length);
+  let N = 1;
+  while (N < need) N <<= 1;
+  const mr = new Float64Array(N);
+  const mi = new Float64Array(N);
+  mr.set(mono.subarray(0, n));
+  fftInPlace(mr, mi, false);
+  const convolve = (h) => {
+    const hr = new Float64Array(N);
+    const hi = new Float64Array(N);
+    hr.set(h.subarray(0, Math.min(h.length, N)));
+    fftInPlace(hr, hi, false);
+    for (let k = 0; k < N; k++) {
+      const r = mr[k] * hr[k] - mi[k] * hi[k];
+      hi[k] = mr[k] * hi[k] + mi[k] * hr[k];
+      hr[k] = r;
     }
-    hadamard8(v);
-    const x = diff[i];
-    let l = 0;
-    let r = 0;
-    for (let k = 0; k < C; k++) {
-      const buf = bufs[k];
-      buf[widx[k]] = v[k] + AMBIENT_INJECT[k] * x * 0.35;
-      if (++widx[k] >= buf.length) widx[k] = 0;
-      l += AMBIENT_TAP_L[k] * out[k];
-      r += AMBIENT_TAP_R[k] * out[k];
-    }
-    const t = i < bloomN ? i / bloomN : 1;
-    const bloom = t * t * (3 - 2 * t); // smoothstep soft onset
-    wetL[i] = l * OUT_SCALE * bloom;
-    wetR[i] = r * OUT_SCALE * bloom;
-  }
-  // LOW CUT is applied in-loop (per FDN line), not on the output.
-  return { wetL, wetR };
+    fftInPlace(hr, hi, true);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = hr[i] / N;
+    return out;
+  };
+  return { wetL: convolve(hL), wetR: convolve(hR) };
 }
 
-function allpassPass(data, n, len, g) {
-  const buf = new Float32Array(len);
-  let idx = 0;
-  for (let i = 0; i < n; i++) {
-    const bufOut = buf[idx];
-    const inVal = data[i];
-    buf[idx] = inVal + bufOut * g;
-    data[i] = bufOut - inVal * g;
-    if (++idx >= len) idx = 0;
-  }
-}
-
-/** Per-line loop feedback for a true RT60 of `decaySec` (g = 10^(-3 * M / (sr * RT60)), clamped <= 0.9992). */
-const rt60Feedback = (len, P) => Math.min(0.9992, Math.pow(10, (-3 * len) / (P.sampleRate * P.decaySec)));
-
-/** Stereo wet render of a dry pair (offline / WAV path). Mono-sums the input into the unified FDN. Returns { wetL, wetR } of length n. */
+/** Stereo wet render of a dry pair (offline / WAV path). Mono-sums the input and convolves it with the shared acoustic IR. Returns { wetL, wetR, wetTrim } of length n. */
 export function renderReverbCircuit(dryL, dryR, n, params = {}) {
   const P = circuitParams(params, params.sampleRate ?? 44100);
+  const ir = buildReverbCircuitIR(params);
   const mono = new Float32Array(n);
   for (let i = 0; i < n; i++) mono[i] = 0.5 * (dryL[i] + dryR[i]);
-  const { wetL, wetR } = renderAmbientFDN(mono, n, P);
+  const { wetL, wetR } = fftConvolveStereo(mono, ir.getChannelData(0), ir.getChannelData(1), n);
   return { wetL, wetR, wetTrim: P.wetTrim };
 }
 
 /**
- * Impulse response of the same network (live convolver IR). Length = pre-delay + RT60 tail.
- * Peak-normalised to 0.5 so the live convolver sits at the same headroom as the prior IR path.
+ * Impulse response of the acoustic engine (live convolver IR). Length = pre-delay + 1.45x RT60 + 150 ms guard,
+ * capped at ACOUSTIC.maxDurSec. Memoised per parameter signature. Calibrated to peak <= 0.45 (live convolver has normalize = false).
  */
 const IR_CACHE_MAX = 8;
 const irCache = new Map();
 
 export function buildReverbCircuitIR(params = {}) {
   const P = circuitParams(params, params.sampleRate ?? 44100);
-  const key = [P.decaySec, P.highDampHz, P.lowCutHz, P.preSamples, P.sizeK, P.diffGain, P.depthMs, P.sampleRate].join('|');
+  const key = [P.decaySec, P.highDampHz, P.lowCutHz, P.preSamples, P.sizeNorm, P.diffNorm, P.sampleRate].join('|');
   const hit = irCache.get(key);
   if (hit) {
     irCache.delete(key);
     irCache.set(key, hit);
     return hit;
   }
-  // Dynamic IR length: 1.45x RT60 + pre-delay + 150 ms guard (floor 450 ms, capped at the DECAY ceiling).
-  const targetDurationSec = Math.min(REVERB_DECAY_MAX_S, Math.max(0.45, P.decaySec * 1.45 + P.preSamples / P.sampleRate + 0.15));
-  const n = Math.max(P.preSamples + 1, Math.round(targetDurationSec * P.sampleRate));
-  const impulse = new Float32Array(n);
-  impulse[0] = 1;
-  const { wetL, wetR } = renderAmbientFDN(impulse, n, P);
-  const channels = [wetL, wetR];
-  let peak = 1e-9;
-  channels.forEach((ch) => { for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(ch[i])); });
-  const scale = 0.5 / peak;
-  channels.forEach((ch) => { for (let i = 0; i < n; i++) ch[i] *= scale; });
+  const durSec = Math.min(ACOUSTIC.maxDurSec, Math.max(0.45, P.decaySec * 1.45 + P.preSamples / P.sampleRate + 0.15));
+  const n = Math.max(P.preSamples + 1, Math.round(durSec * P.sampleRate));
+  const { L, R } = renderAcousticIR(n, P);
   const ir = {
     numberOfChannels: 2,
     length: n,
     sampleRate: P.sampleRate,
     duration: n / P.sampleRate,
-    getChannelData: (c) => channels[c === 1 ? 1 : 0],
+    getChannelData: (c) => (c === 1 ? R : L),
   };
   irCache.set(key, ir);
   if (irCache.size > IR_CACHE_MAX) irCache.delete(irCache.keys().next().value);
   return ir;
 }
-
 /**
  * Sound Shaper WET send multiplier in [0, 1]. Shaper off (or depth 0) => 1 (static anchor).
  * Normal polarity (INV off): GATED REVERB / DUB THROW. The send opens on active steps / peaks and gates down to

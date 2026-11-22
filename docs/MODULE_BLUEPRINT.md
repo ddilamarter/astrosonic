@@ -1,6 +1,6 @@
 # AstroSonic Module Blueprint & DSP Parameter Manifest
 **Version:** 1.0.0  
-**Scope:** Column 2 Insert Rack (Modules 01–08 + Data Sculpting S1–S3)  
+**Scope:** Column 2 Insert Rack (Modules 01–08 + Data Timeline Scale S3; Sculpt module retired)  
 **Status:** Canonical Ground Truth
 
 ---
@@ -107,10 +107,10 @@ The Post-LPF is applied as `min(legacy tone-tracked cutoff, mode.cutoffHz)` in t
 
 ## 3. Section 2: Data Sculpting BOM
 
+> **RETIRED:** the Sculpt module (formerly `S1` Slew Limiting and `S2` Curve Invert, store key `sculpt`, `sculptSlew` / `sculptInvert` flags) has been removed. The `sculpt` store slice no longer exists, no `MODULE_REGISTRY.sculpt` entry exists, and the Sculpt Bite/VCA stage is not in the signal chain. `eqHigh` feeds `dynComp` directly.
+
 | ID | Module Name | DSP Store Key | Slot Z2.1 Telemetry | Primary Control Behavior |
 |:---|:---|:---|:---|:---|
-| **S1** | Slew Limiting | `sculpt.slewEnabled` | `Attack: N ms` \| `Decay: N ms` | 74px strip with popover holding Attack/Decay smoothing sliders |
-| **S2** | Curve Invert | `sculpt.invert` | `POLARITY: NORMAL / INVERTED` | Direct toggle strip: clicking entire faceplate flips curve polarity |
 | **S3** | Timeline Scale | `totalBars` | `Duration: N.N s` | Inline dropdown fader selecting loop bar duration (1/2 Bar to 16 Bars) |
 
 ---

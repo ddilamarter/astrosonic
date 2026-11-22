@@ -1,4 +1,4 @@
-// Sound Shaper hardware plate (VolcaShaperSplit ENABLE / STEP button language).
+// Sound Shaper hardware plate (ShaperSplit ENABLE / STEP button language).
 // Shared by the C2 Visualizer header and the C0 Header so both use identical machined tokens.
 // Base carries layout, border and type only; ON / OFF / RECESSED each own their surface and shadow.
 export const SHAPER_PLATE_BASE = 'btn-hw whitespace-nowrap shrink-0 inline-flex items-center justify-center';

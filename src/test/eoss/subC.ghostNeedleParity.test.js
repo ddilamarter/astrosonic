@@ -7,7 +7,7 @@ import {
   computePitchVocalGlide, computeOverdriveGritPulse, computeDensityRatchetPulse,
   computeFilterVocalWah, vocalBandNorm, VOCAL_BAND_MIN_HZ, computePanSpatialOrbit,
 } from '../../dsp/soundShaperEngine.js';
-import { GHOST_FADER_KEYS, GHOST_NEEDLE_COUNT, GHOST_EVALUATORS } from '../../components/Deck/VolcaShaperSplit.jsx';
+import { GHOST_FADER_KEYS, GHOST_NEEDLE_COUNT, GHOST_EVALUATORS } from '../../components/Deck/ShaperSplit.jsx';
 
 const BPM = 120;
 const NO_SHAPER = null; // evaluateSoundShaper(null) => mod 0: the ghost sits on the base slider value

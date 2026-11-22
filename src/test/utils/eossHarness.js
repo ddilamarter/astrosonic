@@ -12,7 +12,7 @@ export const EOSS_BPM = 120;
 export const EOSS_BARS = 4;
 export const EOSS_SCALE = 'cMinorPent';
 export const C2_MODULE_KEYS = Object.freeze([
-  'sculpt', 'pitch', 'velocity', 'filter', 'overdrive', 'eq', 'pan', 'delay', 'density', 'reverb'
+  'pitch', 'velocity', 'filter', 'overdrive', 'eq', 'pan', 'delay', 'density', 'reverb'
 ]);
 
 /** Deterministic offline AudioContext double. Param setters write .value so gain state is observable. */

@@ -4,14 +4,16 @@ import { Tooltip } from '../Common/Tooltip.jsx';
 import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 import CosmicReverbCard from './CosmicReverbCard';
 import { MODULE_REGISTRY, OVERDRIVE_DISPLAY } from '../../constants/moduleRegistry.js';
-import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
+import { ZONE_C2_MODULE_TOOLTIPS } from '../../constants/blueprintManifest.js';
 import { DEFAULT_OVERDRIVE_MODE, resolveOverdriveMode } from '../../constants/overdrivePresets.js';
 
-// Unified 46px 2-tier tactile faceplate. Open state is owned by the floating lab store (MOD_* windows).
-function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, onToggle, badge, readouts, activeColor }) {
+// Unified 56px 2-tier tactile faceplate. Open state is owned by the floating lab store (MOD_* windows).
+// Tier 2 is a single uniform live `WET <N>%` readout (no multi-parameter readouts on the faceplate).
+function ModuleStrip({ id, labKey, title, ariaLabel, enabled, onToggle, badge, wet, activeColor }) {
   const isOpen = useAppStore((s) => Boolean(s.floatingLabs?.[labKey]?.open));
   const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
   const toggleOpen = () => toggleFloatingLab(labKey);
+  const tip = ZONE_C2_MODULE_TOOLTIPS[id];
 
   return (
     <div
@@ -35,14 +37,14 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
           }
         }}
         style={{
-          height: '46px',
-          minHeight: '46px',
-          maxHeight: '46px',
+          height: '56px',
+          minHeight: '56px',
+          maxHeight: '56px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '3px 10px',
+          padding: '6px 10px',
           borderRadius: '6px',
           borderColor: `${activeColor}35`,
           borderLeftWidth: '3px',
@@ -81,7 +83,7 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
           />
           </div>
           <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{title}</span>
-          <Tooltip physics={physics} utility={utility} />
+          <Tooltip tip={tip} dataSlot="c2-module-help" moduleId={id} />
           <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: enabled ? activeColor : 'var(--text-muted)' }}>
             {badge}
           </span>
@@ -95,7 +97,7 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
           </button>
         </div>
 
-        {/* TIER 2: real-time readouts */}
+        {/* TIER 2: uniform live WET readout */}
         <div
           style={{
             display: 'flex',
@@ -106,23 +108,13 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
             opacity: enabled ? 1 : 0.8
           }}
         >
-          {readouts.map(([label, value, paramKey]) => (
-            <div
-              key={label}
-              style={{
-                display: 'flex',
-                flex: 1,
-                minWidth: 0,
-                alignItems: 'baseline',
-                justifyContent: 'center',
-                gap: '4px',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>{value}</span>
-            </div>
-          ))}
+          <span
+            data-slot="c2-wet-readout"
+            className="font-mono font-semibold"
+            style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor, whiteSpace: 'nowrap' }}
+          >
+            {`WET ${wet}%`}
+          </span>
         </div>
       </div>
 
@@ -131,8 +123,6 @@ function ModuleStrip({ id, labKey, title, ariaLabel, physics, utility, enabled, 
 }
 
 export function MappingDeck() {
-  const sculpt = useAppStore((s) => s.sculpt);
-  const updateSculpt = useAppStore((s) => s.updateSculpt);
   const bpm = useAppStore((s) => s.bpm);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
   const toggleRackBypass = useAppStore((s) => s.toggleRackBypass);
@@ -148,26 +138,19 @@ export function MappingDeck() {
     (s.tracks || []).find((t) => t.id === s.selectedTrackId) || (s.tracks || [])[0]
   );
   const activeColor = activeTrack?.color || TRACK_PALETTE[0];
-  const customDatasets = useAppStore((s) => s.customDatasets || []);
-  const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
-  const narrativeFor = (moduleId) => {
-    const narrative = getModulePhysicsNarrative(moduleId, activeDatasetId, customDatasets);
-    return { physics: `[${narrative.targetName}] ${narrative.physics}`, utility: narrative.utility };
-  };
   const updateTrackModule = useAppStore((s) => s.updateTrackModule);
   const toggleTrackModulePower = useAppStore((s) => s.toggleTrackModulePower);
 
   // Per-track module bindings. createTrack() only seeds a few keys per module, so stored values are
   // merged over safe fallbacks to keep every control fully controlled (no undefined -> NaN).
-  const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, ...(activeTrack?.mappingModules?.pitch || {}) };
-  const filterState = { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, depth: 50, mode: 'lowpass', ...(activeTrack?.mappingModules?.filter || {}) };
+  const pitchState = { enabled: true, coarse: 0, fine: 0, snap: 0, register: 0, depth: 50, glide: 0, mix: 100, ...(activeTrack?.mappingModules?.pitch || {}) };
+  const filterState = { enabled: true, cutoff: 2500, cutoffHigh: 3400, resonance: 1.5, depth: 50, mode: 'lowpass', mix: 100, ...(activeTrack?.mappingModules?.filter || {}) };
   const driveState = { enabled: false, mode: DEFAULT_OVERDRIVE_MODE, driveMin: 15, driveMax: 85, tone: 800, warmth: 5, mix: 50, ...(activeTrack?.mappingModules?.overdrive || {}) };
   const driveMode = resolveOverdriveMode(driveState.mode);
   const driveBadge = OVERDRIVE_DISPLAY[driveMode.id]?.badge || driveMode.badge;
-  const panState = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', ...(activeTrack?.mappingModules?.pan || {}) };
-  const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, ...(activeTrack?.mappingModules?.density || {}) };
-  const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 0, ...(activeTrack?.mappingModules?.delay || {}) };
-  const sculptActive = Boolean(sculpt.slewEnabled || sculpt.invert);
+  const panState = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', mix: 100, ...(activeTrack?.mappingModules?.pan || {}) };
+  const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, mix: 100, ...(activeTrack?.mappingModules?.density || {}) };
+  const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 30, ...(activeTrack?.mappingModules?.delay || {}) };
   const reverbModule = {
     decay: 2.5,
     damping: 0.4,
@@ -190,21 +173,25 @@ export function MappingDeck() {
     >
       {/* 1. MAPPING ENGINE */}
       <div className="cyber-panel col-inspector section-box">
-        <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 items-center pt-1 pb-1.5 mb-1 border-b border-[var(--border)] bg-[var(--panel-bg)] min-h-[56px]">
-          <div className="flex flex-col items-start gap-1.5 pl-3">
-            <SectionHeader>Rule The Cosmos</SectionHeader>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!rackBypassed}
-              data-slot="c2-master-bypass"
-              aria-label="Toggle Master FX Bypass"
-              onClick={toggleRackBypass}
-              className={`rack-bypass-btn cyber-badge text-[0.625rem] font-mono font-bold tracking-wider px-2.5 py-1 ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
-            >
-              {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
-            </button>
-          </div>
+        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 pt-1 pb-2 mb-1.5 border-b border-[var(--border)] bg-[var(--panel-bg)] px-1">
+          <SectionHeader>Rule The Cosmos</SectionHeader>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!rackBypassed}
+            data-slot="c2-master-bypass"
+            aria-label="Toggle Master FX Bypass"
+            onClick={toggleRackBypass}
+            className={`rack-bypass-btn cyber-badge text-[0.625rem] font-mono font-bold tracking-wider px-2.5 py-1 ${rackBypassed ? 'border-amber-400 text-amber-400 bg-amber-400/10 is-bypassed' : ''}`}
+          >
+            {rackBypassed ? '[ RAW ]' : '[ FX ACTIVE ]'}
+          </button>
+        </div>
+        <p className="section-desc">
+          Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
+        </p>
+        <div className={`mapping-grid${rackBypassed ? ' opacity-50 pointer-events-none' : ''}`} aria-disabled={rackBypassed}>
+          {/* ROW 1 LEFT: AMALGAMATION LAB (Kinetic CV matrix launcher) */}
           <div className="eq-module-wrapper w-full min-w-0">
             <div
               data-slot="c2-mod-lab-launcher"
@@ -224,6 +211,7 @@ export function MappingDeck() {
               style={{
                 height: '56px',
                 minHeight: '56px',
+                maxHeight: '56px',
                 boxSizing: 'border-box',
                 padding: '6px 10px',
                 borderRadius: '6px',
@@ -266,15 +254,14 @@ export function MappingDeck() {
                   <span className="param-title eq-strip-title font-bold tracking-wide text-white text-[0.75rem] font-mono whitespace-nowrap min-w-0">
                     AMALGAMATION LAB
                   </span>
+                  <Tooltip
+                    tip={ZONE_C2_MODULE_TOOLTIPS.amalgamation}
+                    dataSlot="c2-module-help"
+                    moduleId="amalgamation"
+                  />
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span
-                    className="cyber-badge font-mono text-[10px] font-bold uppercase"
-                    style={{ color: amalgamationEnabled ? activeColor : 'var(--text-muted)' }}
-                  >
-                    {amalgamationEnabled ? '[ ACTIVE ]' : '[ BYPASS ]'}
-                  </span>
                   <button
                     type="button"
                     aria-label="Toggle Amalgamation Lab Window"
@@ -284,154 +271,100 @@ export function MappingDeck() {
                       toggleFloatingLab('MODULATION');
                     }}
                   >
-                    {isLabOpen ? 'CLOSE ↗' : 'EDIT ↗'}
+                    {isLabOpen ? 'CLOSE ▲' : 'EDIT ▼'}
                   </button>
                 </div>
               </div>
 
               {/* Tier 2: Utility Sub-bar */}
-              <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-muted,#94a3b8)] uppercase tracking-wider">
-                <span>Kinetic Telemetry CV</span>
+              <div className="flex items-center justify-end text-[10px] font-mono text-[var(--text-muted,#94a3b8)] uppercase tracking-wider">
                 <span className="text-zinc-500 font-mono">Matrix Bus</span>
               </div>
             </div>
           </div>
-        </div>
-        <p className="section-desc">
-          Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
-        </p>
-        <div className={`mapping-grid${rackBypassed ? ' opacity-50 pointer-events-none' : ''}`} aria-disabled={rackBypassed}>
-          {/* SCULPTING STRIP (Module 01: Slew Limiting + Invert Curve, consolidated) */}
+
+          {/* ROW 1 RIGHT: RHYTHM (Module 07, arpeggiator / density) */}
           <ModuleStrip
-            id="sculpt"
-            labKey="MOD_SCULPT"
-            title={MODULE_REGISTRY.sculpt.title}
-            ariaLabel="Toggle Sculpting"
-            {...narrativeFor('sculpt')}
-            enabled={sculptActive}
-            onToggle={() => (sculptActive
-              ? updateSculpt({ slewEnabled: false, invert: false })
-              : updateSculpt({ slewEnabled: true }))}
-            badge={sculpt.invert ? 'INV' : (sculpt.slewEnabled ? 'SLEW' : 'OFF')}
-            readouts={[
-              ['SMOOTH', `${sculpt.slewAttack}/${sculpt.slewDecay}ms`, 'slewAttack'],
-              ['BITE', `${Math.round((Number(sculpt.bite) || 0) * 100)}%`, 'bite'],
-              ['INVERT', sculpt.invert ? 'INV' : 'NORM', 'invert']
-            ]}
+            id="density"
+            labKey="MOD_DENSITY"
+            title={MODULE_REGISTRY.density.title}
+            ariaLabel="Toggle Arpeggiator / Density"
+            enabled={densityState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
+            badge={`1/${densityState.grid || 16}`}
+            wet={Math.round(densityState.mix)}
             activeColor={activeColor}
           />
 
-          {/* PITCH STRIP (Module 02 in rack order) */}
+          {/* ROW 2 LEFT: PITCH (Module 02 in rack order) */}
           <ModuleStrip
             id="pitch"
             labKey="MOD_PITCH"
             title={MODULE_REGISTRY.pitch.title}
             ariaLabel="Toggle Pitch"
-            {...narrativeFor('pitch')}
             enabled={pitchState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'pitch', 'enabled', !pitchState.enabled)}
             badge={`${pitchState.register > 0 ? '+' : ''}${pitchState.register} OCT`}
-            readouts={[
-              ['OCTAVE', `${pitchState.register > 0 ? '+' : ''}${pitchState.register}`, 'register'],
-              ['SLEW', `${pitchState.glide}ms`, 'glide'],
-              ['DEPTH', `${pitchState.depth}%`, 'depth'],
-              ['SNAP', `${pitchState.snap}%`, 'snap']
-            ]}
+            wet={Math.round(pitchState.mix)}
             activeColor={activeColor}
           />
 
-          {/* REVERB STRIP (Module 03 - POST-FX aux, physically relocated above the fold) */}
+          {/* ROW 2 RIGHT: DELAY (Module 08: metric-synced, rendered into the track PCM) */}
+          <ModuleStrip
+            id="delay"
+            labKey="MOD_DELAY"
+            title={MODULE_REGISTRY.delay.title}
+            ariaLabel="Toggle Delay"
+            enabled={delayState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'delay', 'enabled', !delayState.enabled)}
+            badge={delayState.time}
+            wet={Math.round(delayState.mix)}
+            activeColor={activeColor}
+          />
+
+          {/* ROW 3 LEFT: FILTER (Module 04) */}
+          <ModuleStrip
+            id="filter"
+            labKey="MOD_FILTER"
+            title={MODULE_REGISTRY.filter.title}
+            ariaLabel="Toggle Filter"
+            enabled={filterState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'filter', 'enabled', !filterState.enabled)}
+            badge={String(filterState.mode).toUpperCase()}
+            wet={Math.round(filterState.mix)}
+            activeColor={activeColor}
+          />
+
+          {/* ROW 3 RIGHT: REVERB (Module 03 - POST-FX aux, physically relocated above the fold) */}
           <CosmicReverbCard
             key="reverb"
             activeColor={activeColor}
             activeTrack={activeTrack}
           />
 
-          {/* FILTER STRIP (Module 04) */}
-          <ModuleStrip
-            id="filter"
-            labKey="MOD_FILTER"
-            title={MODULE_REGISTRY.filter.title}
-            ariaLabel="Toggle Filter"
-            {...narrativeFor('filter')}
-            enabled={filterState.enabled}
-            onToggle={() => updateTrackModule(activeTrack?.id, 'filter', 'enabled', !filterState.enabled)}
-            badge={String(filterState.mode).toUpperCase()}
-            readouts={[
-              ['CUTOFF', `${filterState.cutoff}Hz`, 'cutoff'],
-              ['HIGH', `${filterState.cutoffHigh ?? 3400}Hz`, 'cutoffHigh'],
-              ['RES', Number(filterState.resonance).toFixed(1), 'resonance']
-            ]}
-            activeColor={activeColor}
-          />
-
-          {/* ANALOG OVERDRIVE STRIP (Module 04) */}
+          {/* ROW 4 LEFT: ANALOG OVERDRIVE (Module 04) */}
           <ModuleStrip
             id="overdrive"
             labKey="MOD_OVERDRIVE"
             title={MODULE_REGISTRY.overdrive.title}
             ariaLabel="Toggle Analog Overdrive"
-            {...narrativeFor('overdrive')}
             enabled={driveState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'overdrive', 'enabled', !driveState.enabled)}
             badge={driveBadge}
-            readouts={[
-              ['DRIVE MIN', `${driveState.driveMin}%`, 'driveMin'],
-              ['DRIVE MAX', `${driveState.driveMax}%`, 'driveMax'],
-              ['TONE', `${driveState.tone}Hz`, 'tone'],
-              ['WARM', `${driveState.warmth}%`, 'warmth']
-            ]}
+            wet={Math.round(driveState.mix)}
             activeColor={activeColor}
           />
 
-          {/* DELAY STRIP (Module 08: metric-synced, rendered into the track PCM) */}
-          <ModuleStrip
-            id="delay"
-            labKey="MOD_DELAY"
-            title={MODULE_REGISTRY.delay.title}
-            ariaLabel="Toggle Delay"
-            {...narrativeFor('delay')}
-            enabled={delayState.enabled}
-            onToggle={() => updateTrackModule(activeTrack?.id, 'delay', 'enabled', !delayState.enabled)}
-            badge={delayState.time}
-            readouts={[
-              ['FEEDBACK', `${delayState.feedback}%`, 'feedback']
-            ]}
-            activeColor={activeColor}
-          />
-
-          {/* PAN STRIP (Module 06) */}
+          {/* ROW 4 RIGHT: STEREO FIELD (Module 06) */}
           <ModuleStrip
             id="pan"
             labKey="MOD_PAN"
             title={MODULE_REGISTRY.pan.title}
-            ariaLabel="Toggle Stereo Panner"
-            {...narrativeFor('pan')}
+            ariaLabel="Toggle Stereo Field"
             enabled={panState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'pan', 'enabled', !panState.enabled)}
             badge={String(panState.mode || 'DATA').toUpperCase()}
-            readouts={[
-              ['PAN L', `${panState.panLeft}%`, 'panLeft'],
-              ['PAN R', `${panState.panRight}%`, 'panRight']
-            ]}
-            activeColor={activeColor}
-          />
-
-          {/* DENSITY STRIP (Module 07) */}
-          <ModuleStrip
-            id="density"
-            labKey="MOD_DENSITY"
-            title={MODULE_REGISTRY.density.title}
-            ariaLabel="Toggle Arpeggiator / Density"
-            {...narrativeFor('density')}
-            enabled={densityState.enabled}
-            onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
-            badge={`1/${densityState.grid || 16}`}
-            readouts={[
-              ['DEPTH', `${densityState.depth}%`, 'depth'],
-              ['GATE', `${densityState.gate}%`, 'gate'],
-              ['THRESH', `${densityState.thresh}%`, 'thresh']
-            ]}
+            wet={Math.round(panState.mix)}
             activeColor={activeColor}
           />
 

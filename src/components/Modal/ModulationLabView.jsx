@@ -13,25 +13,24 @@ const SOURCE_OPTIONS = [
 
 // Verified live Web Audio destinations (the only options offered in the dropdown).
 export const LIVE_TARGET_DESTINATIONS = [
-  { value: '01 SCU Transient', label: '01 SCULPT Transient [ATTACK SHAPE]' },
-  { value: '03 DYN Threshold', label: '03 DYNAMICS Threshold [DUCK PUNCH]' },
-  { value: '09 RHYTHM Gate', label: '09 RHYTHM Gate [HARD CHOP]' },
-  { value: '05 FLT Cutoff', label: '05 FILTER Cutoff [WIDE SWEEP]' },
-  { value: '05 FLT Reso', label: '05 FILTER Reso [RESONANCE PEAK]' },
-  { value: '08 PAN Offset', label: '08 PAN Offset [STEREO SWEEP]' },
-  { value: '04 RVB Space', label: '04 REVERB Space (Wet Bloom)' },
-  { value: '07 EQ Formant', label: '07 EQ Formant (Mid Presence)' },
-  { value: '02 PIT Detune', label: '02 PITCH Detune (Cosmic Vibrato)' },
-  { value: '06 OVD Drive', label: '06 OVERDRIVE Drive (Harmonic Grit)' },
-  { value: '10 DLY Time', label: '10 DELAY Time (Time Warp)' },
-  { value: '10 DLY Feedback', label: '10 DELAY Feedback (Echo Wash)' },
+  { value: '03 DYN Threshold', label: 'DYNAMICS Threshold [DUCK PUNCH]' },
+  { value: '09 RHYTHM Gate', label: 'RHYTHM Gate [HARD CHOP]' },
+  { value: '05 FLT Cutoff', label: 'FILTER Cutoff [WIDE SWEEP]' },
+  { value: '05 FLT Reso', label: 'FILTER Reso [RESONANCE PEAK]' },
+  { value: '08 PAN Offset', label: 'Stereo Field Position [STEREO SWEEP]' },
+  { value: '04 RVB Space', label: 'REVERB Space (Wet Bloom)' },
+  { value: '07 EQ Formant', label: 'EQ Formant (Mid Presence)' },
+  { value: '02 PIT Detune', label: 'PITCH Detune (Cosmic Vibrato)' },
+  { value: '06 OVD Drive', label: 'OVERDRIVE Drive (Harmonic Grit)' },
+  { value: '10 DLY Time', label: 'DELAY Time (Time Warp)' },
+  { value: '10 DLY Feedback', label: 'DELAY Feedback (Echo Wash)' },
 ];
 
 const SOURCES = [
   { id: 'telemetry', label: '🛰️ TELEMETRY', badge: 'Kepler-186f' },
-  { id: 'lfo1', label: '∿ LFO 1', badge: 'Sine' },
-  { id: 'lfo2', label: '∿ LFO 2', badge: 'S&H' },
-  { id: 'macro', label: '📈 MACRO RAMP', badge: '4 Bars' },
+  { id: 'lfo1', label: '∿ LFO 1' },
+  { id: 'lfo2', label: '∿ LFO 2' },
+  { id: 'macro', label: '📈 MACRO RAMP' },
 ];
 
 const cloneMatrix = (m) => JSON.parse(JSON.stringify(m));
@@ -180,7 +179,11 @@ export function ModulationLabView() {
     setScrubRatio(null);
   };
 
-  const sourceBadge = (s) => (s.id === 'telemetry' ? datasetConfig.displayName : s.badge);
+  const sourceBadge = (s) => {
+    if (s.id === 'telemetry') return datasetConfig.displayName;
+    if (s.id === 'macro') return matrix.macro?.cycle ?? '';
+    return matrix[s.id]?.waveform ?? '';
+  };
   const activeSource = SOURCES.find((s) => s.id === activeSourceId);
   const activeVector =
     datasetConfig.vectors.find((v) => v.id === matrix.telemetry.vectorId) || datasetConfig.vectors[0];

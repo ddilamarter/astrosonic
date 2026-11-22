@@ -31,7 +31,7 @@ const monoInput = {
 export function PitchDeck({ params, onParams }) {
   return (
     <div style={cardStyle} data-slot="card-pitch">
-      <div style={cardTitle}>PITCH RANGE (L2-GAM-SCP DECK)</div>
+      <div style={cardTitle}>PITCH RANGE</div>
       <div style={{ display: 'flex', gap: 2 }} role="group" aria-label="Octave">
         {OCTAVES.map((o) => (
           <button

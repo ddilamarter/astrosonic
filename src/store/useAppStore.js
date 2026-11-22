@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
 import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
 import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
-import { VOLCA_HEADER_MIX_MODULES, VOLCA_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
+import { SHAPER_HEADER_MIX_MODULES, SHAPER_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 import { REVERB_PRESETS, REVERB_PRESET_NAMES, resolveReverbShaperTarget } from '../dsp/reverbCircuits.js';
@@ -115,9 +115,9 @@ const DEFAULT_LAB_RECTS = {
   MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
   // C2 module drawers (1:1 lifted into floating windows). Order mirrors MODULE_KEYS (01-10).
   ...Object.fromEntries(
-    ['SCULPT', 'PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
+    ['PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
       `MOD_${k}`,
-      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : k === 'SCULPT' ? { w: 430, h: 295 } : { w: 460, h: 352 }) },
+      { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : { w: 460, h: 352 }) },
     ])
   ),
 };
@@ -248,10 +248,10 @@ export const INITIAL_BOOT_STATE = Object.freeze({
   eq: Object.freeze({ enabled: true, topology: 'api', bands: Object.freeze([0, 0, 0, 0, 0]) })
 });
 
-// Sound Shaper (Volca-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
+// Sound Shaper (Shaper-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
 const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
 export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
-// Pure rhythm masks for the Volca Sound Shaper 8-step strip (1 = gate open).
+// Pure rhythm masks for the Sound Shaper 8-step strip (1 = gate open).
 export const SHAPER_PRESET_MASKS = Object.freeze({
   '4/4': Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]),
   'offbeat': Object.freeze([0, 1, 0, 1, 0, 1, 0, 1]),
@@ -265,8 +265,8 @@ const withSoundShaper = (moduleName, mod) => (SOUND_SHAPER_MODULES.includes(modu
 export const normalizeModuleMix = (v, fallback = 100) => (v == null || !Number.isFinite(Number(v))
   ? fallback
   : Math.round(Math.max(0, Math.min(100, Number(v)))));
-const withModuleMix = (moduleName, mod) => (VOLCA_HEADER_MIX_MODULES.includes(moduleName) && mod
-  ? { ...mod, mix: normalizeModuleMix(mod.mix, VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100) }
+const withModuleMix = (moduleName, mod) => (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && mod
+  ? { ...mod, mix: normalizeModuleMix(mod.mix, SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100) }
   : mod);
 // RFC-014 corridor migration: legacy overdrive `drive` -> driveMin (driveMax 85); legacy pan `spread`/`offset`/`depth` -> panLeft/panRight.
 // Modules already on corridor keys pass through untouched (idempotent).
@@ -545,14 +545,6 @@ export const useAppStore = create(persist((set, get) => ({
   },
   overdrive: {
     ...INITIAL_BOOT_STATE.overdrive
-  },
-  sculpt: {
-    slewEnabled: false,
-    slewAttack: 100,
-    slewDecay: 500,
-    invert: false,
-    bite: 0,
-    mix: 100
   },
 
   // --- MASTER RACK & EFFECTS (COLUMN 3) ---
@@ -869,8 +861,8 @@ export const useAppStore = create(persist((set, get) => ({
   }),
   updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
     // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
-    const val = (paramKey === 'mix' && VOLCA_HEADER_MIX_MODULES.includes(moduleName))
-      ? normalizeModuleMix(rawVal, VOLCA_HEADER_MIX_DEFAULTS[moduleName] ?? 100)
+    const val = (paramKey === 'mix' && SHAPER_HEADER_MIX_MODULES.includes(moduleName))
+      ? normalizeModuleMix(rawVal, SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100)
       : (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
       ? Math.max(0, Math.min(88, Number(rawVal)))
       : rawVal;
@@ -1093,7 +1085,6 @@ export const useAppStore = create(persist((set, get) => ({
   updateDensity: (updates) => set((s) => ({ density: { ...s.density, ...updates } })),
   updatePan: (updates) => set((s) => ({ pan: { ...s.pan, ...updates } })),
   updateOverdrive: (updates) => set((s) => ({ overdrive: { ...s.overdrive, ...updates } })),
-  updateSculpt: (updates) => set((s) => ({ sculpt: { ...s.sculpt, ...updates } })),
 
   updateEqBand: (index, val) => set((s) => {
     const nextBands = [...s.eq.bands];
@@ -1195,12 +1186,12 @@ export const useAppStore = create(persist((set, get) => ({
       overdriveDriveMax: s.overdrive.driveMax,
       overdriveTone: s.overdrive.tone,
       overdriveWarmth: s.overdrive.warmth / 100,
-      overdriveMix: normalizeModuleMix(mm.overdrive?.mix, VOLCA_HEADER_MIX_DEFAULTS.overdrive ?? s.overdrive.mix ?? 50),
-      pitchMix: normalizeModuleMix(mm.pitch?.mix, VOLCA_HEADER_MIX_DEFAULTS.pitch ?? 100),
-      filterMix: normalizeModuleMix(mm.filter?.mix, VOLCA_HEADER_MIX_DEFAULTS.filter ?? 100),
-      densityMix: normalizeModuleMix(mm.density?.mix, VOLCA_HEADER_MIX_DEFAULTS.density ?? 100),
-      panMix: normalizeModuleMix(mm.pan?.mix, VOLCA_HEADER_MIX_DEFAULTS.pan ?? 100),
-      delayMix: normalizeModuleMix(mm.delay?.mix, VOLCA_HEADER_MIX_DEFAULTS.delay ?? 100),
+      overdriveMix: normalizeModuleMix(mm.overdrive?.mix, SHAPER_HEADER_MIX_DEFAULTS.overdrive ?? s.overdrive.mix ?? 50),
+      pitchMix: normalizeModuleMix(mm.pitch?.mix, SHAPER_HEADER_MIX_DEFAULTS.pitch ?? 100),
+      filterMix: normalizeModuleMix(mm.filter?.mix, SHAPER_HEADER_MIX_DEFAULTS.filter ?? 100),
+      densityMix: normalizeModuleMix(mm.density?.mix, SHAPER_HEADER_MIX_DEFAULTS.density ?? 100),
+      panMix: normalizeModuleMix(mm.pan?.mix, SHAPER_HEADER_MIX_DEFAULTS.pan ?? 100),
+      delayMix: normalizeModuleMix(mm.delay?.mix, SHAPER_HEADER_MIX_DEFAULTS.delay ?? 100),
 
       enableEQ: s.eq.enabled,
       eqTopology: s.eq.topology,
@@ -1227,14 +1218,7 @@ export const useAppStore = create(persist((set, get) => ({
       denseDepth: s.density.depth,
       denseGrid: s.density.grid,
       denseGate: s.density.gate,
-      denseThresh: s.density.thresh,
-
-      sculptSlew: s.sculpt.slewEnabled,
-      slewAttack: s.sculpt.slewAttack,
-      slewDecay: s.sculpt.slewDecay,
-      sculptInvert: s.sculpt.invert,
-      sculptBite: Number(s.sculpt.bite) || 0,
-      sculptMix: Math.max(0, Math.min(100, Number(s.sculpt.mix ?? 100)))
+      denseThresh: s.density.thresh
     };
   }
 }), {

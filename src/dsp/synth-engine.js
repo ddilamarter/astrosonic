@@ -182,7 +182,7 @@ const OFFLINE_DELAY_BYPASS = true;
 // 10 DELAY metric divisions (beats). Live delayTime = beats * 60 / BPM, clamped to the DelayNode maxDelayTime (2 s).
 const DELAY_BEAT_MAP = Object.freeze({ '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 });
 const DELAY_MAX_SECONDS = 2.0;
-const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'sculpt'];
+const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan'];
 
 /**
  * Unified Track Module Flag Resolver. Single source of truth for every on/off decision so that
@@ -197,25 +197,6 @@ export function resolveTrackFlags(track, globalConfig) {
         flags[mod] = !isBypassed && Boolean(mm[mod] && mm[mod].enabled);
     }
 
-    // Sculpt: slew / invert / bite / dataSculpting come from the track's sculpt module when it exists;
-    // otherwise from the global sculpt slice (the current UI). Forced off while bypassed (RAW).
-    const sc = mm.sculpt;
-    if (isBypassed) {
-        flags.sculptSlew = false;
-        flags.sculptInvert = false;
-        flags.sculptBite = 0;
-        flags.dataSculpting = 0;
-    } else if (sc && typeof sc === 'object') {
-        flags.sculptSlew = Boolean(sc.enabled) && (sc.slewEnabled ?? sc.slew ?? true) !== false;
-        flags.sculptInvert = Boolean(sc.enabled) && Boolean(sc.invert);
-        flags.sculptBite = Boolean(sc.enabled) ? (Number(sc.bite) || 0) : 0;
-        flags.dataSculpting = Boolean(sc.enabled) && Number.isFinite(sc.depth) ? Number(sc.depth) : 0;
-    } else {
-        flags.sculptSlew = Boolean(globalConfig && globalConfig.sculptSlew);
-        flags.sculptInvert = Boolean(globalConfig && globalConfig.sculptInvert);
-        flags.sculptBite = globalConfig ? (Number(globalConfig.sculptBite) || 0) : 0;
-        flags.dataSculpting = 0;
-    }
     // mapVelocity is part of the bypass set: identity gain 1.0 when off or bypassed
     flags.mapVelocity = flags.velocity;
     return flags;
@@ -226,23 +207,6 @@ export const DELAY_FB_CEILING = 0.88;
 
 // 06 OVERDRIVE live saturation bank resolution (circuit data comes from the canonical OVERDRIVE_MODES via resolveOverdriveMode): GRIT PULSE picks the nearest of OD_CURVE_STEPS+1 pre-computed curves.
 const OD_CURVE_STEPS = 16;
-
-/**
- * Sculpt Bite parity (live `sculptBite` peaking filter @ 3.8 kHz): high-frequency transient
- * pre-emphasis followed by tanh soft-clip saturation. amount 0..1; amount <= 0 is a no-op.
- */
-export function applySculptBitePCM(buf, size, amount) {
-    const a = Math.max(0, Math.min(1, Number(amount) || 0));
-    if (a <= 0) return;
-    const lpCoef = 1 - Math.exp(-2 * Math.PI * 3800 / PCM_SR);
-    let lp = 0;
-    for (let i = 0; i < size; i++) {
-        const x = buf[i];
-        lp += (x - lp) * lpCoef;
-        const emphasized = x + a * 1.5 * (x - lp);
-        buf[i] = Math.tanh(emphasized * (1 + a)) / Math.tanh(1 + a);
-    }
-}
 
 /**
  * Kinetic gate parity (live `gateNode` VCA): 8th-note rhythmic envelope, 50% duty cycle,
@@ -529,9 +493,9 @@ export class SynthEngine {
 
             // Route Signal Chain: Master Gain -> Analyser -> Monitor Pad -> Speakers (limiting lives in MasterBusEngine)
             this.masterGainNode.connect(this._analyser);
-            // Monitor pad: fixed 0.2 attenuation AFTER limiter + analyser (headphone/speaker safety only)
+            // Monitor pad: fixed 0.85 attenuation AFTER limiter + analyser (headphone/speaker safety only)
             this.monitorPadNode = this.audioCtx.createGain();
-            this.monitorPadNode.gain.value = 0.2;
+            this.monitorPadNode.gain.value = 0.85;
             this._analyser.connect(this.monitorPadNode);
             this.monitorPadNode.connect(this.audioCtx.destination);
             this.masterGainNode.gain.value = this.masterVolVal;
@@ -634,12 +598,15 @@ export class SynthEngine {
         const diffusion = this.reverbState.diffusion;
         const modulation = this.reverbState.modulation;
         const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
-        // Perceptual DRY/WET curve (0 at 0%, pow(mix, 1.35) above); glides in < 1 ms, no buffer rebuild.
+        // Perceptual DRY/WET curve (0 at 0%, pow(mix, 1.35) above); glides via setTargetAtTime, no buffer rebuild.
         const wetLaw = mixNorm > 0 ? Math.pow(mixNorm, 1.35) : 0;
-        this.wetGainNode.gain.cancelScheduledValues(now);
-        this.dryGainNode.gain.cancelScheduledValues(now);
-        this.wetGainNode.gain.setTargetAtTime(wetLaw, now, 0.008);
-        this.dryGainNode.gain.setTargetAtTime(1 - wetLaw, now, 0.008);
+        for (const voice of this.trackVoices.values()) voice.reverbEnabled = true;
+        const wetParam = this.wetGainNode.gain;
+        const dryParam = this.dryGainNode.gain;
+        if (wetParam.cancelAndHoldAtTime) wetParam.cancelAndHoldAtTime(now); else wetParam.cancelScheduledValues(now);
+        if (dryParam.cancelAndHoldAtTime) dryParam.cancelAndHoldAtTime(now); else dryParam.cancelScheduledValues(now);
+        wetParam.setTargetAtTime(wetLaw, now, 0.015);
+        dryParam.setTargetAtTime(1 - wetLaw, now, 0.015);
         // IR-shaping edits trail by 80 ms so a slider drag swaps the convolver buffer once per settle.
         if (key !== this._reverbIRKey) {
             this._reverbIRKey = key;
@@ -662,12 +629,18 @@ export class SynthEngine {
     _applyLiveReverbIRToVoices(ir, wetLaw) {
         if (!this.audioCtx) return;
         const now = this.audioCtx.currentTime;
+        let activeIR = ir || this.reverbNode?.buffer;
+        if (!activeIR && this.reverbState.enable) {
+            activeIR = this._buildReverbIR(this.reverbState.decaySec, this.reverbState.dampHz, this.reverbState.irPreDelay, this.reverbState.mode, this.reverbState.size, this.reverbState.lowCut, this.reverbState.diffusion, this.reverbState.modulation);
+            if (this.reverbNode) this.reverbNode.buffer = activeIR;
+        }
         for (const voice of this.trackVoices.values()) {
             if (!voice.reverbConvolver || !voice.reverbGain) continue;
-            if (ir) voice.reverbConvolver.buffer = ir;
+            if (activeIR && (ir || !voice.reverbConvolver.buffer)) voice.reverbConvolver.buffer = activeIR;
             const on = voice.reverbEnabled !== false && this.reverbState.enable;
-            voice.reverbGain.gain.cancelScheduledValues(now);
-            voice.reverbGain.gain.setTargetAtTime(on ? wetLaw : 0, now, 0.008);
+            const revParam = voice.reverbGain.gain;
+            if (revParam.cancelAndHoldAtTime) revParam.cancelAndHoldAtTime(now); else revParam.cancelScheduledValues(now);
+            revParam.setTargetAtTime(on ? wetLaw : 0, now, 0.015);
         }
     }
 
@@ -1549,14 +1522,7 @@ export class SynthEngine {
         eqHigh.frequency.value = 12000;
         eqHigh.gain.value = 0;
 
-        // 01 SCULPT VCA + 03 DYNAMICS compressor (post-EQ, pre-delay); transparent at rest
-        const sculptBite = ctx.createBiquadFilter();
-        sculptBite.type = 'peaking';
-        sculptBite.frequency.setValueAtTime(3800, now);
-        sculptBite.Q.setValueAtTime(1.2, now);
-        sculptBite.gain.setValueAtTime(0, now);
-        const sculptVca = ctx.createGain();
-        sculptVca.gain.setValueAtTime(1.0, now);
+        // 03 DYNAMICS compressor (post-EQ, pre-delay); transparent at rest
         const dynComp = ctx.createDynamicsCompressor();
         dynComp.threshold.setValueAtTime(-12, now); // base -12 dBFS
         dynComp.knee.setValueAtTime(0, now);        // hard knee for instant bite
@@ -1586,6 +1552,7 @@ export class SynthEngine {
         const reverbDry = ctx.createGain();
         reverbDry.gain.value = 1;
         const reverbConvolver = ctx.createConvolver();
+        reverbConvolver.normalize = false; // static calibrated acoustic IR: disable auto-normalisation before any .buffer assignment
         const reverbGain = ctx.createGain();
         reverbGain.gain.value = 0;
         const reverbOut = ctx.createGain();
@@ -1661,9 +1628,7 @@ export class SynthEngine {
         eqLowMid.connect(eqMid);
         eqMid.connect(eqHighMid);
         eqHighMid.connect(eqHigh);
-        eqHigh.connect(sculptBite);
-        sculptBite.connect(sculptVca);
-        sculptVca.connect(dynComp);
+        eqHigh.connect(dynComp);
         // C1 TILT EQ (Option A): two complementary shelves pivoted near 800 Hz, inserted post-dynamics.
         // tiltLow (350 Hz, -tiltDb) -> tiltHigh (1800 Hz, +tiltDb). Flat (0 dB) at rest; live-updated via mixer.tilt.
         const tiltLow = ctx.createBiquadFilter();
@@ -1733,8 +1698,6 @@ export class SynthEngine {
             inputNode: filterInputNode,
             filterInputNode, filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
             formantFilterNode, preDriveGain, preHpf, midFocusEq, driveNode, postLpf, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
-            sculptBite,
-            sculptVca,
             dynComp,
             tiltLow, tiltHigh,
             delayIn, delayDry, delayNode, delayFeedback, delayWet, delayOut,
@@ -2032,9 +1995,6 @@ export class SynthEngine {
     _modDestInfo(voice, dest) {
         const d = String(dest || '');
         if (!voice) return null;
-        if (/SCU\s*Transient/i.test(d) && voice.sculptVca) {
-            return { param: voice.sculptVca.gain, scale: 0.5, type: 'sculpt-gain' };
-        }
         if (/DYN\s*Threshold/i.test(d) && voice.dynComp) {
             return { param: voice.dynComp.threshold, scale: 36.0, type: 'comp-threshold' };
         }
@@ -2125,7 +2085,7 @@ export class SynthEngine {
     _modSignature(matrix) {
         if (!matrix) return '';
         const pick = (src) => (src ? (src.targets || [])
-            .filter((t) => t && /FLT Cutoff|FLT Reso|PAN|RHYTHM|DENSITY|Gate|RVB|REVERB|\bEQ\b|FORMANT|OVD|DRIVE|DLY|DELAY|PIT|DETUNE|SCU|DYN/i.test(String(t.dest)))
+            .filter((t) => t && /FLT Cutoff|FLT Reso|PAN|RHYTHM|DENSITY|Gate|RVB|REVERB|\bEQ\b|FORMANT|OVD|DRIVE|DLY|DELAY|PIT|DETUNE|DYN/i.test(String(t.dest)))
             .map((t) => t.dest).join(',') : '');
         const tel = matrix.telemetry || {};
         const l1 = matrix.lfo1 || {};
@@ -2664,19 +2624,6 @@ export class SynthEngine {
             }
             return true;
         }
-        if (info.type === 'sculpt-gain') {
-            const norm = Math.max(-1, Math.min(1, depthEff / 100));
-            // Positive: bite up to +12 dB and transient VCA up to 1.8x; negative: bite down to -14 dB, VCA floor 0.25x
-            const biteGain = norm >= 0 ? norm * 12.0 : norm * 14.0;
-            const vcaGain = norm >= 0 ? 1.0 + (norm * 0.8) : Math.max(0.25, 1.0 + (norm * 0.75));
-            attNode.gain.cancelScheduledValues(now);
-            attNode.gain.setTargetAtTime(vcaGain - 1.0, now, tau);
-            if (voice.sculptBite) {
-                voice.sculptBite.gain.cancelScheduledValues(now);
-                voice.sculptBite.gain.setTargetAtTime(biteGain, now, tau);
-            }
-            return true;
-        }
 
         // 0. REVERB WET BLOOM / EQ MID PRESENCE
         if (info.type === 'reverb-wet') {
@@ -2774,12 +2721,12 @@ export class SynthEngine {
         if (voice.pitchWetGain) { try { voice.pitchWetGain.disconnect(); } catch (e) {} voice.pitchWetGain = null; }
         [
             voice.filterNode, voice.preDriveGain, voice.preHpf, voice.midFocusEq, voice.driveNode, voice.postLpf, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
-            voice.sculptBite, voice.sculptVca, voice.dynComp, voice.tiltLow, voice.tiltHigh,
+            voice.dynComp, voice.tiltLow, voice.tiltHigh,
             voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbDampFilter, voice.reverbGain, voice.reverbOut,
             voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
         ].filter(Boolean).forEach((n) => { try { n.disconnect(); } catch (e) {} });
-        ['preDriveGain', 'sculptBite', 'sculptVca', 'dynComp', 'delayIn', 'delayDry', 'delayNode', 'delayFeedback', 'delayWet', 'delayOut'].forEach((k) => { voice[k] = null; });
+        ['preDriveGain', 'dynComp', 'delayIn', 'delayDry', 'delayNode', 'delayFeedback', 'delayWet', 'delayOut'].forEach((k) => { voice[k] = null; });
     }
 
     /** Pushes volume / pan / mute / solo of the given tracks onto their strips (no buffer regeneration). */
@@ -2973,7 +2920,7 @@ export class SynthEngine {
                 dspState: JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE)),
                 reverbState: {
                     enable: true, mode: 'freeverb', decaySec: 2.0, dampHz: 6000.0,
-                    wetRatio: 0.3, irPreDelay: 0, irEngine: null
+                    wetRatio: 0.3, irPreDelay: 0, irEngine: null, baked: false
                 },
                 currentDataType: this.currentDataType,
                 audioDataSize: 0,
@@ -3259,18 +3206,9 @@ export class SynthEngine {
         cfg.filterMix = dspMixWet(mm.filter?.mix);
         cfg.densityMix = dspMixWet(mm.density?.mix);
         cfg.panMix = dspMixWet(mm.pan?.mix);
-        cfg.sculptSlew = flags.sculptSlew;
-        cfg.sculptInvert = flags.sculptInvert;
 
         // Opt-in live-strip parity stages (off unless a module field / global config enables them,
         // so existing renders are unchanged). All forced off while the rack is bypassed.
-        // 01 SCULPT DRY/WET: 0% mix = sculpt envelope bypassed cleanly (no slew, no bite); 100% = full sculpt.
-        const sculptMix = Math.max(0, Math.min(100, Number(mm.sculpt?.mix ?? cfg.sculptMix ?? 100)));
-        cfg.sculptMix = sculptMix;
-        if (sculptMix <= 0) { cfg.sculptSlew = false; }
-        const bite = Number(mm.sculpt?.bite ?? cfg.sculptBite ?? 0);
-        const sculptEngaged = Boolean(mm.sculpt?.enabled) && !flags.isBypassed && sculptMix > 0;
-        cfg.sculptBite = sculptEngaged ? Math.max(0, Math.min(1, Number.isFinite(bite) ? bite : 0)) : 0;
         cfg.kineticGate = !flags.isBypassed && Boolean(mm.density?.kineticGate ?? cfg.kineticGate);
         // Sound Shaper offline parity (shaper ON only; static paths untouched when disabled)
         const shaperOn = (m) => (!flags.isBypassed && m?.enabled && m?.soundShaper?.enabled ? m.soundShaper : null);
@@ -3283,8 +3221,7 @@ export class SynthEngine {
         cfg.dynComp = !flags.isBypassed && Boolean(mm.velocity?.enabled);
         cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
         // Vault / custom_* sanitized assets with every Zone C2 module idle (or [ RAW ]) share the Vault RAW calibration.
-        const anyC2Active = TRACK_FLAG_MODULES.some((k) => Boolean(flags[k]))
-            || Boolean(flags.sculptSlew) || Boolean(flags.sculptInvert) || flags.sculptBite > 0 || flags.dataSculpting > 0;
+        const anyC2Active = TRACK_FLAG_MODULES.some((k) => Boolean(flags[k]));
         cfg.vaultRawRoute = String(track?.dataType || '').startsWith('custom_') && !anyC2Active;
         // C1 TILT (-100..+100 %). RAW bypass is applied in _renderTrackPCM via isBypassed.
         cfg.tilt = Math.max(-100, Math.min(100, Number(track?.mixer?.tilt) || 0));
@@ -3596,6 +3533,7 @@ export class SynthEngine {
 
         if (config) {
             st.reverbState.enable = Boolean(config.enableReverb);
+            st.reverbState.baked = Boolean(config.enableReverb) && !config.skipReverb;
             st.reverbState.mode = resolveReverbMode(config.reverbMode);
             st.reverbState.preset = st.reverbState.mode;
             st.reverbState.shaper = config.reverbShaper || null;
@@ -3666,8 +3604,9 @@ export class SynthEngine {
         const dGateRatio = finiteOr(config ? config.denseGate : undefined, 50) / 100;
         const dThresh = isDensityMapped ? finiteOr(config ? config.denseThresh : undefined, 20) / 100 : 0;
 
-        const isInvertMapped = (config ? config.sculptInvert : false);
-        const isSlewMapped = (config ? config.sculptSlew : false);
+        // Sculpt module removed: invert / slew lanes are retired and stay identity.
+        const isInvertMapped = false;
+        const isSlewMapped = false;
         const targetSlewAttack = finiteOr(config ? config.slewAttack : undefined, 100);
         const targetSlewDecay = finiteOr(config ? config.slewDecay : undefined, 500);
 
@@ -4622,11 +4561,6 @@ export class SynthEngine {
         if (config && config.mapPitch && config.pitchShaper) {
             applyShapedPitchPCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120,
                 config.pitchShaper, (config.pitchDepth ?? 50) / 100, Number(config.pitchGlide) || 0, config.pitchGlideMode);
-        }
-
-        // Sculpt Bite (attack stage): HF transient pre-emphasis + soft-clip, opt-in via config.sculptBite
-        if (config && config.sculptBite > 0) {
-            applySculptBitePCM(audioData, audioDataSize, config.sculptBite);
         }
 
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness

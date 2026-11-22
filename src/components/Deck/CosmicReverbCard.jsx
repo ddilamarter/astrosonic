@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { Tooltip } from '../Common/Tooltip.jsx';
-import { getModulePhysicsNarrative } from '../../constants/moduleDspPhysics.js';
+import { ZONE_C2_MODULE_TOOLTIPS } from '../../constants/blueprintManifest.js';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
+import { REVERB_PRESET_NAMES } from '../../dsp/reverbCircuits.js';
 import { getSharedIREngine, describeIr } from '../../dsp/ir-engine.js';
 import { resolveAlgPresetKey } from '../../dsp/reverb-engine.js';
 import { resolveConvPresetKey } from '../../dsp/ir-engine.js';
@@ -13,9 +14,6 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
   const toggleFloatingLab = useAppStore((state) => state.toggleFloatingLab);
   const isOpen = useAppStore((state) => Boolean(state.floatingLabs?.REVERB?.open));
   const onToggle = () => toggleFloatingLab('REVERB');
-  const customDatasets = useAppStore((state) => state.customDatasets || []);
-  const activeDatasetId = activeTrack?.dataType || 'vela-pulsar';
-  const reverbNarrative = getModulePhysicsNarrative('reverb', activeDatasetId, customDatasets);
 
   const reverbState = activeTrack?.mappingModules?.reverb || {
     enabled: false,
@@ -37,10 +35,7 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
   const [convPreset, setConvPreset] = useState(CONV_PRESETS[0].id);
   const [irFileName, setIrFileName] = useState(reverbState.irName || CONV_PRESETS[0].name);
   const [decay, setDecay] = useState(reverbState.decay ?? 1.4);
-  const [size, setSize] = useState(reverbState.size ?? 35);
-  const [lowCut, setLowCut] = useState(reverbState.lowCut ?? 150);
   const [preDelay, setPreDelay] = useState(reverbState.preDelay ?? 12);
-  const [mix, setMix] = useState(reverbState.mix ?? 25);
 
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
@@ -51,18 +46,12 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
     if (!activeTrack?.mappingModules?.reverb) return;
     const r = activeTrack.mappingModules.reverb;
     setDecay(r.decay ?? 1.4);
-    setSize(r.size ?? 35);
-    setLowCut(r.lowCut ?? 150);
     setPreDelay(r.preDelay ?? 12);
-    setMix(r.mix ?? 25);
     if (r.irName) setIrFileName(r.irName);
   }, [
     activeTrack?.id,
     activeTrack?.mappingModules?.reverb?.decay,
-    activeTrack?.mappingModules?.reverb?.size,
-    activeTrack?.mappingModules?.reverb?.lowCut,
     activeTrack?.mappingModules?.reverb?.preDelay,
-    activeTrack?.mappingModules?.reverb?.mix,
   ]);
 
   // Render impulse waveform canvas
@@ -122,13 +111,9 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
     updateTrackModule(activeTrack.id, 'reverb', 'enabled', !isEnabled);
   };
 
-  const readouts = [
-    ['PRE', `${Math.round(preDelay)}ms`, 'preDelay'],
-    ['DECAY', `${Number(decay).toFixed(1)}s`, 'decay'],
-    ['SIZE', `${Math.round(size)}%`, 'size'],
-    ['LOCUT', `${Math.round(lowCut)}Hz`, 'lowCut'],
-    ['DAMP', `${Math.round(Math.max(0, Math.min(100, ((Number(activeTrack?.mappingModules?.reverb?.damping) || 12000) - 1000) / 190)))}%`, 'damping'],
-  ];
+  // Header pill mirrors the PRESET dropdown in ReverbLabView (factory name, else 'Custom').
+  const presetLabel = REVERB_PRESET_NAMES.includes(reverbState.preset) ? reverbState.preset : 'Custom';
+  const wetPct = Math.round(Math.max(0, Math.min(100, Number(reverbState.mix ?? 30))));
 
   const handleFileUpload = (file) => {
     if (!file) return;
@@ -189,14 +174,14 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
           }
         }}
         style={{
-          height: '46px',
-          minHeight: '46px',
-          maxHeight: '46px',
+          height: '56px',
+          minHeight: '56px',
+          maxHeight: '56px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '3px 10px',
+          padding: '6px 10px',
           borderRadius: '6px',
           borderColor: `${activeColor}35`,
           borderLeftWidth: '3px',
@@ -228,18 +213,16 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
           />
           <span className="param-title eq-strip-title font-bold tracking-wide text-white" style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{MODULE_REGISTRY.reverb.title}</span>
           <Tooltip
-            physics={`[${reverbNarrative.targetName}] ${reverbNarrative.physics}`}
-            utility={reverbNarrative.utility}
+            tip={ZONE_C2_MODULE_TOOLTIPS.reverb}
+            dataSlot="c2-module-help"
+            moduleId="reverb"
           />
-          <span className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5" style={{ marginLeft: 'auto', fontSize: '0.625rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}>
-            {mode === 'conv' ? 'CONV' : 'ALG'}
-          </span>
           <span
-            className="cyber-badge post-fx-badge select-none pointer-events-none cursor-default py-0 px-1.5 leading-none text-[10px]"
-            title="Post-insert aux send: sits after Pan at the end of the chain"
-            style={{ fontWeight: 700, letterSpacing: '0.08em', color: isEnabled ? activeColor : 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.8 }}
+            className="cyber-badge font-mono font-bold tracking-wider px-2 py-0.5 truncate max-w-[130px]"
+            title={presetLabel}
+            style={{ marginLeft: 'auto', fontSize: '0.625rem', color: isEnabled ? activeColor : 'var(--text-muted)' }}
           >
-            [ POST-FX ]
+            {presetLabel}
           </span>
           <button
             type="button"
@@ -251,14 +234,11 @@ export default function CosmicReverbCard({ activeTrack, activeColor }) {
           </button>
         </div>
 
-        {/* TIER 2: real-time readouts */}
+        {/* TIER 2: uniform live WET readout */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', overflow: 'visible', opacity: isEnabled ? 1 : 0.8 }}>
-          {readouts.map(([label, value, paramKey]) => (
-            <div key={label} style={{ display: 'flex', flex: 1, minWidth: 'max-content', alignItems: 'baseline', justifyContent: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-              <span data-slot="c2-readout-label" data-param-key={paramKey} className="text-[0.625rem] uppercase tracking-wider text-[var(--text-muted)] font-semibold" style={{ fontSize: '0.625rem', color: 'var(--text-muted)' }}>{label}</span>
-              <span data-slot="c2-readout-value" data-param-key={paramKey} className="text-[0.6875rem] font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor }}>{value}</span>
-            </div>
-          ))}
+          <span data-slot="c2-wet-readout" className="font-mono font-semibold" style={{ fontSize: '0.6875rem', fontWeight: 600, color: activeColor, whiteSpace: 'nowrap' }}>
+            {`WET ${wetPct}%`}
+          </span>
         </div>
       </div>
 

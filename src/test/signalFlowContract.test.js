@@ -82,10 +82,7 @@ describe('Signal Flow Contract Tests', () => {
       expect(rawFlags.delay).toBe(false);
       expect(rawFlags.reverb).toBe(false);
       expect(rawFlags.pan).toBe(false);
-      expect(rawFlags.sculptSlew).toBe(false);
-      expect(rawFlags.sculptInvert).toBe(false);
-      expect(rawFlags.sculptBite).toBe(0);
-      expect(rawFlags.dataSculpting).toBe(0);
+      expect(rawFlags.sculpt).toBeUndefined();
     });
 
     it('_isRackBypassed() returns true when _lastGlobalConfig.rackBypassed is true', () => {
@@ -140,7 +137,7 @@ describe('Signal Flow Contract Tests', () => {
         const config = {
           scale: 'cMajor', bpm: 120, totalBars: 4, isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
           mapFilter: false, mapDensity: false, enableOverdrive: false, enableEQ: false, enableDelay: false,
-          enableReverb: false, mapPan: false, sculptSlew: false, sculptInvert: false
+          enableReverb: false, mapPan: false
         };
 
         await engine._renderTrackPCM(track, config);
@@ -192,7 +189,7 @@ describe('Signal Flow Contract Tests', () => {
       const config = {
         scale: 'eMinor', bpm: 120, totalBars: 4, isBypassed: true, rackBypassed: true, mapPitch: false, mapVelocity: false,
         mapFilter: false, mapDensity: false, enableOverdrive: false, enableEQ: false, enableDelay: false,
-        enableReverb: false, mapPan: false, sculptSlew: false, sculptInvert: false
+        enableReverb: false, mapPan: false
       };
 
       await engine._renderTrackPCM(track, config);
@@ -475,7 +472,6 @@ describe('Signal Flow Contract Tests', () => {
     it('all C2 modules are bypassed when rackBypassed is true', () => {
       const track = {
         mappingModules: {
-          sculpt: { slewEnabled: true, invert: false, bite: 0.5 },
           pitch: { enabled: true, register: 2, depth: 100 },
           velocity: { enabled: true, mode: 'expander' },
           filter: { enabled: true, mode: 'lowpass', cutoff: 2500 },
@@ -501,11 +497,8 @@ describe('Signal Flow Contract Tests', () => {
       expect(flags.delay).toBe(false);
       expect(flags.reverb).toBe(false);
       expect(flags.pan).toBe(false);
-      expect(flags.sculptSlew).toBe(false);
-      expect(flags.sculptInvert).toBe(false);
       
       expect(cfg.dynComp).toBe(false);
-      expect(cfg.sculptBite).toBe(0);
     });
   });
 

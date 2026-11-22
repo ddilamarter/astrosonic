@@ -157,8 +157,8 @@ export function SanitizerScope({ raw, prepared, floorHz, ceilHz, onRange, height
       />
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: `${yCeil}%`, background: 'rgba(0,0,0,0.55)', pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', left: 0, right: 0, top: `${yFloor}%`, bottom: 0, background: 'rgba(0,0,0,0.55)', pointerEvents: 'none' }} />
-      {curtain('ceiling', yCeil, CEIL_COLOR, ceilHz, true)}
-      {curtain('floor', yFloor, FLOOR_COLOR, floorHz, false)}
+      {curtain('ceiling', yCeil, CEIL_COLOR, ceilHz, false)}
+      {curtain('floor', yFloor, FLOOR_COLOR, floorHz, true)}
     </div>
   );
 }

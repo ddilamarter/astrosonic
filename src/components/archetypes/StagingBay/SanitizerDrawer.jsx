@@ -11,10 +11,10 @@ function Header({ asset, onDiscard }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ ...mono, fontSize: 14, fontWeight: 700, color: '#e1ebf7' }}>DATA SET STAGING LAB</span>
+        <span style={{ ...mono, fontSize: 14, fontWeight: 700, color: '#e1ebf7' }}>DATA SET CONDITIONING</span>
         <span
           data-slot="sanitizer-badge"
-          style={{ ...mono, fontSize: 9, color: '#00e5ff', border: '1px solid #161e2e', background: '#06080d', borderRadius: 3, padding: '1px 5px', opacity: 0.8 }}
+          style={{ display: 'none' }}
         >
           L4-VLT-SAN
         </span>

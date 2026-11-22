@@ -351,8 +351,7 @@ describe('SynthEngine: Custom Dataset Buffering & Error Handling', () => {
         eq: { enabled: false },
         delay: { enabled: false },
         reverb: { enabled: false },
-        pan: { enabled: false },
-        sculpt: { enabled: false }
+        pan: { enabled: false }
       }
     };
 
@@ -436,8 +435,7 @@ describe('SynthEngine: Custom Dataset Buffering & Error Handling', () => {
         eq: { enabled: false },
         delay: { enabled: false },
         reverb: { enabled: false },
-        pan: { enabled: false },
-        sculpt: { enabled: false }
+        pan: { enabled: false }
       }
     };
 
@@ -551,12 +549,12 @@ describe('Engine contract: Lab vs Track parity (pitch, delay bypass, gain)', () 
     expect(Math.abs(measuredHz - labHz)).toBeLessThan(1.0);
   });
 
-  it('Lab audition output at 50% volume follows the mathematical PEAK_GAIN (0.256 -> 0.032 destination peak)', async () => {
+  it('Lab audition output at 50% volume follows the mathematical PEAK_GAIN (1.088 -> 0.136 destination peak)', async () => {
     const { PEAK_GAIN, PREVIEW_BUFFER_PEAK, previewOutputPeak } = await import('../dsp/scratchpad-synth.js');
-    // Mathematical parity: 0.25 buffer peak * PEAK_GAIN 0.256 * 50% slider = 0.032 (= 0.25 * 0.8 * 0.8 * 0.2 * 0.5 / 0.5)
-    expect(PEAK_GAIN).toBeCloseTo(0.256, 9);
+    // Mathematical parity: 0.25 buffer peak * PEAK_GAIN 1.088 * 50% slider = 0.136 (= 0.25 * 0.8 * 0.8 * 0.85 * 0.5 / 0.5)
+    expect(PEAK_GAIN).toBeCloseTo(1.088, 9);
     expect(PREVIEW_BUFFER_PEAK).toBeCloseTo(0.25, 9);
-    expect(previewOutputPeak(0.5)).toBeCloseTo(0.032, 6);
+    expect(previewOutputPeak(0.5)).toBeCloseTo(0.136, 6);
   });
 
   it('Spectral parity: Lab sine audition and track neutral PCM are both pure sines (no HF roll-off or added harmonics)', async () => {
@@ -621,8 +619,7 @@ describe('Engine contract: Lab vs Track parity (pitch, delay bypass, gain)', () 
         eq: { enabled: false },
         delay: { enabled: false },
         reverb: { enabled: false },
-        pan: { enabled: false },
-        sculpt: { enabled: false }
+        pan: { enabled: false }
       }
     };
     try {

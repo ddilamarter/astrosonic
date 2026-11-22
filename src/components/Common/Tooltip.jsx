@@ -6,7 +6,7 @@ const VIEWPORT_MARGIN = 8;
 
 // The bubble is portaled to <body> with position: fixed so ancestor `overflow: hidden`
 // containers (74px faceplates) and sibling stacking contexts can never clip or cover it.
-export function Tooltip({ physics, utility, tip }) {
+export function Tooltip({ physics, utility, tip, dataSlot, moduleId }) {
   const hintRef = useRef(null);
   const [pos, setPos] = useState(null);
 
@@ -31,6 +31,8 @@ export function Tooltip({ physics, utility, tip }) {
   return (
     <span
       className="tooltip-hint"
+      data-slot={dataSlot}
+      data-module-id={moduleId}
       ref={hintRef}
       tabIndex={0}
       onMouseEnter={show}

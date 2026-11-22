@@ -60,8 +60,7 @@ export class DrawerControls {
             { checkId: 'enableEQ', drawerId: 'eqDrawer', badgeId: 'eqActiveBadge' },
             { checkId: 'enableReverb', drawerId: 'reverbDrawer', badgeId: 'reverbActiveBadge' },
             { checkId: 'mapDensity', drawerId: 'densityDrawer', badgeId: 'densityActiveBadge' },
-            { checkId: 'mapPan', drawerId: 'panDrawer', badgeId: 'panActiveBadge' },
-            { checkId: 'sculptSlew', drawerId: 'slewDrawer', badgeId: 'slewActiveBadge' }
+            { checkId: 'mapPan', drawerId: 'panDrawer', badgeId: 'panActiveBadge' }
         ];
 
         toggleMap.forEach(({ checkId, drawerId, badgeId }) => {
@@ -334,10 +333,8 @@ export class DrawerControls {
             denseGate: parseFloat(getValue('denseGate', '50')),
             denseThresh: parseFloat(getValue('denseThresh', '20')),
 
-            sculptSlew: getChecked('sculptSlew'),
             slewAttack: parseFloat(getValue('slewAttack', '100')),
-            slewDecay: parseFloat(getValue('slewDecay', '500')),
-            sculptInvert: getChecked('sculptInvert')
+            slewDecay: parseFloat(getValue('slewDecay', '500'))
         };
     }
 }
