@@ -822,8 +822,10 @@ describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () 
     expect(loop[0].textContent).toMatch(/Loop:/);
     const toggle = bySlot(container, 'c2-vis-toggle');
     expect(toggle.length).toBe(1);
-    expect(toggle[0].getAttribute('role')).toBe('switch');
-    expect(toggle[0].textContent).toContain('Phrase Waveform');
+    expect(toggle[0].tagName).toBe('SPAN');
+    expect(toggle[0].hasAttribute('role')).toBe(false);
+    expect(toggle[0].hasAttribute('aria-checked')).toBe(false);
+    expect(toggle[0].textContent).toBe('PHRASE WAVEFORM');
     const source = bySlot(container, ZONE_C2.visualizerSourceToggle);
     expect(source.length).toBe(1);
     expect([...source[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['TRACK', 'MASTER']);

@@ -78,17 +78,15 @@ test.describe('Track C Phase 2B: TILT, 8-module declutter, Master Bus Console', 
     await expect(page.locator('[data-slot="master-comp-ratio"][data-detented="4"]')).toHaveCount(1);
   });
 
-  test('C2 Phrase Waveform is a single on/off toggle (VIZ OFF button retired)', async ({ page }) => {
+  test('C2 Phrase Waveform is a static non-interactive SPAN label (VIZ OFF button retired)', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    const toggle = page.locator('[data-slot="c2-vis-toggle"]');
-    await expect(toggle).toHaveCount(1);
-    await expect(toggle).toHaveText('Phrase Waveform');
+    const label = page.locator('[data-slot="c2-vis-toggle"]');
+    await expect(label).toHaveCount(1);
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText('PHRASE WAVEFORM');
+    expect(await label.evaluate((el) => el.tagName)).toBe('SPAN');
+    expect(await label.evaluate((el) => el.hasAttribute('role') || el.hasAttribute('aria-checked'))).toBe(false);
     await expect(page.locator('button', { hasText: 'VIZ OFF' })).toHaveCount(0);
-    const before = await toggle.getAttribute('aria-checked');
-    await toggle.click();
-    await expect(toggle).not.toHaveAttribute('aria-checked', before);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-checked', before);
   });
 
   test('SPATIAL and LIMITER headers carry decoupled power jewels that toggle without switching tabs', async ({ page }) => {

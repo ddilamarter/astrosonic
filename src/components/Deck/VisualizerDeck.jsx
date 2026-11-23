@@ -4,6 +4,7 @@ import { nerdBlurbs } from '../../data/telemetryLoader.js';
 import { DATASET_GROUPS } from '../Library/DatasetLibrary.jsx';
 import { SHAPER_PLATE_BASE, SHAPER_PLATE_ON, SHAPER_PLATE_OFF, SHAPER_PLATE_RECESSED, SHAPER_SIZE_LG, SHAPER_SIZE_SM } from '../Common/shaperPlate.js';
 import { SpectralVisualizer } from '../../ui/spectral-visualizer.js';
+import { SectionHeader } from '../Primitives/SectionHeader.jsx';
 
 const SUB_AUDIBLE_DATASETS = {
   'smbh-perseus': 'Infrasonic Signal: Enable Pitch mapping for audibility (57 Octaves Below Middle C)',
@@ -24,7 +25,6 @@ export function VisualizerDeck({ synth }) {
   const infoBlurbOpen = useAppStore((s) => s.infoBlurbOpen);
   const toggleInfoBlurb = useAppStore((s) => s.toggleInfoBlurb);
   const visMode = useAppStore((s) => s.visMode);
-  const setVisMode = useAppStore((s) => s.setVisMode);
   const visualizerSource = useAppStore((s) => s.visualizerSource);
   const setVisualizerSource = useAppStore((s) => s.setVisualizerSource);
   // Primitive selector: the viewed track id, always one that still exists (falls back to the first track).
@@ -217,34 +217,12 @@ export function VisualizerDeck({ synth }) {
           alignItems: 'center',
           gap: '6px',
           padding: '6px 12px',
-          background: 'rgba(0, 0, 0, 0.35)',
+          background: 'var(--panel-bg)',
           borderBottom: '1px solid var(--border)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            style={{
-              fontSize: '0.75rem',
-              color: 'var(--text-dim, var(--text-muted))',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              fontFamily: 'monospace'
-            }}
-          >
-            MODE:
-          </span>
-          <button
-            type="button"
-            data-slot="c2-vis-toggle"
-            role="switch"
-            aria-checked={visMode !== 'off'}
-            aria-label="Toggle Phrase Waveform"
-            title={visMode === 'off' ? 'Phrase Waveform OFF (click to enable)' : 'Phrase Waveform ON (click to disable)'}
-            onClick={() => setVisMode(visMode === 'off' ? 'timeline' : 'off')}
-            className={`${SHAPER_PLATE_BASE} ${SHAPER_SIZE_SM} ${visMode === 'off' ? SHAPER_PLATE_RECESSED : SHAPER_PLATE_ON}`}
-          >
-            Phrase Waveform
-          </button>
+          <SectionHeader as="span" data-slot="c2-vis-toggle">PHRASE WAVEFORM</SectionHeader>
         </div>
         <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
           <div
