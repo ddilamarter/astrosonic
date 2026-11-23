@@ -3603,6 +3603,11 @@ export class SynthEngine {
         const dGridBase = finiteOr(config ? config.denseGrid : undefined, 8);
         const dGateRatio = finiteOr(config ? config.denseGate : undefined, 50) / 100;
         const dThresh = isDensityMapped ? finiteOr(config ? config.denseThresh : undefined, 20) / 100 : 0;
+        // Sound Shaper RATCHET PULSE (09 RHYTHM): depth / gate swept per 32-sample block. Null when shaper is off.
+        const densityShaperCfg = (isDensityMapped && config && config.densityShaper && config.densityShaper.enabled) ? config.densityShaper : null;
+        const densityShaperBpm = Number(config ? config.tempo : NaN) || this.currentBpm || 120;
+        let densityShaperBlock = -1;
+        let densityShaperPulse = null;
         // Step grid for Rhythm: step-level normalized energies are precomputed per active custom branch below.
         const densityGridActive = isDensityMapped && dGridBase > 0 && audioDataSize > 0;
         const densityTotalSteps = densityGridActive ? Math.max(1e-6, dGridBase * totalBars) : 1;
@@ -3675,22 +3680,36 @@ export class SynthEngine {
             // Step-level Activity Threshold: sub-threshold steps mute entirely into rests.
             if (stepEnv < dThresh) return 0.0;
 
+            let effDepth = dDepth;
+            let effGateRatio = dGateRatio;
+            let makeupGain = 1.0;
+            if (densityShaperCfg) {
+                const blk = Math.floor(sampleIndex / 32);
+                if (blk !== densityShaperBlock) {
+                    densityShaperBlock = blk;
+                    densityShaperPulse = computeDensityRatchetPulse(dDepth, dGateRatio, densityShaperCfg, (blk * 32) / PCM_SR, densityShaperBpm);
+                }
+                effDepth = densityShaperPulse.targetDepth;
+                effGateRatio = densityShaperPulse.targetGate;
+                makeupGain = densityShaperPulse.makeupGain;
+            }
+
             const posInStep = (sampleIndex % stepSamples) / stepSamples;
 
             const rampLen = Math.min(0.1, 88 / stepSamples);
-            if (posInStep >= dGateRatio) return 0.0;
+            if (posInStep >= effGateRatio) return 0.0;
 
             let g = 1.0;
             if (posInStep < rampLen) g = posInStep / rampLen;
-            else if (posInStep > (dGateRatio - rampLen)) g = (dGateRatio - posInStep) / rampLen;
+            else if (posInStep > (effGateRatio - rampLen)) g = (effGateRatio - posInStep) / rampLen;
             g = Math.max(0, Math.min(1, g));
 
             // Peak Accent: 0% = uniform 0 dB hits, 100% = -18 dB ghost floor rising to 0 dB accents (2.4 curve).
             const GHOST_FLOOR = 0.125; // -18 dB ghost-note floor
             const accentCurve = Math.pow(stepEnv, 2.4);
             const accentTarget = GHOST_FLOOR + (1 - GHOST_FLOOR) * accentCurve;
-            const accentGain = (1 - dDepth) + dDepth * accentTarget;
-            return g * accentGain;
+            const accentGain = (1 - effDepth) + effDepth * accentTarget;
+            return g * accentGain * makeupGain;
         }
 
         function processDensity(sampleIndex, rawEnv) {
