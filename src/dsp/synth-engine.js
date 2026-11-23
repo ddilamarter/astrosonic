@@ -3614,6 +3614,8 @@ export class SynthEngine {
         const stepSamples = densityGridActive ? audioDataSize / densityTotalSteps : Math.max(1, audioDataSize);
         const stepCount = densityGridActive ? Math.max(1, Math.ceil(densityTotalSteps)) : 1;
         let stepNormEnergies = null;
+        // Deterministic two-pass stock capture: true only while Pass 1 (envelope extraction) is running.
+        let envCapturePass = false;
 
         // Sculpt module removed: invert / slew lanes are retired and stay identity.
         const isInvertMapped = false;
@@ -3713,7 +3715,7 @@ export class SynthEngine {
         }
 
         function processDensity(sampleIndex, rawEnv) {
-            if (!isDensityMapped) return 1.0;
+            if (!isDensityMapped || envCapturePass) return 1.0;
             // Parallel DRY/WET: out = dry * (1 - w) + gated * w (dry = ungated unity)
             return (1 - densityWet) + densityWet * densityGateValue(sampleIndex, rawEnv);
         }
@@ -3816,6 +3818,26 @@ export class SynthEngine {
         }
         // === [ END RAW BYPASS ] =============================================================
 
+        // Deterministic two-pass render for procedural stock datasets when 09 RHYTHM is active.
+        // Pass 1 (envCapturePass): run the envelope math, capture telemetryData, derive stepNormEnergies.
+        // Pass 2: reset PRNG + DSP state to the identical initial conditions and synthesize with the gate live.
+        const PROCEDURAL_STOCK_TYPES = new Set([
+            'sdo-quiet', 'sdo-flare', 'sdo-cme', 'pulsar-vela', 'pulsar-crab', 'pulsar-grs1915', 'magnetar-sgr',
+            'solar-parker', 'exo-hd189733b', 'exo-trappist', 'exo-kepler', 'exo-wasp', 'plasma-juno', 'plasma-cassini',
+            'transient-kic', 'cmb-planck', 'voyager-plasma', 'smbh-perseus', 'frb-repeater', 'quasar-3c273'
+        ]);
+        const isProceduralStock = PROCEDURAL_STOCK_TYPES.has(st.currentDataType) || st.currentDataType.startsWith('ligo');
+        const twoPassStockRender = densityGridActive && isProceduralStock;
+        const dspStateInit = twoPassStockRender ? { ...dspState } : null;
+        envCapturePass = twoPassStockRender;
+        for (let synthPass = 0; synthPass < (twoPassStockRender ? 2 : 1); synthPass++) {
+            if (synthPass > 0) {
+                prngSeed = 1337;
+                // Re-seed the PRNG and DSP state so Pass 2 draws the identical sequence as Pass 1.
+                Object.assign(dspState, dspStateInit);
+                svfS1 = 0; svfS2 = 0; lastSlewEnv = undefined;
+                densityShaperBlock = -1; densityShaperPulse = null;
+            }
         if (st.currentDataType === 'sdo-quiet') {
             let walk = 0; 
             let p1 = 0, p2 = 0, p3 = 0;
@@ -4592,6 +4614,32 @@ export class SynthEngine {
                 audioData[i] = Math.sin(phase) * 0.5;
             }
         }
+            if (envCapturePass) {
+                // Pass 1 result: deterministic envelope buffer -> per-step normalized energies (same rule as the custom branch).
+                const rawEnvBuf = new Float32Array(audioDataSize);
+                for (let i = 0; i < audioDataSize; i++) rawEnvBuf[i] = Math.max(0, Math.min(1, telemetryData[i]));
+                const stepPeak = new Float32Array(stepCount);
+                for (let idx = 0; idx < audioDataSize; idx++) {
+                    const s = Math.min(stepCount - 1, Math.floor(idx / stepSamples));
+                    if (rawEnvBuf[idx] > stepPeak[s]) stepPeak[s] = rawEnvBuf[idx];
+                }
+                let minStepPeak = Infinity;
+                let maxStepPeak = -Infinity;
+                for (let s = 0; s < stepCount; s++) {
+                    if (stepPeak[s] < minStepPeak) minStepPeak = stepPeak[s];
+                    if (stepPeak[s] > maxStepPeak) maxStepPeak = stepPeak[s];
+                }
+                stepNormEnergies = new Float32Array(stepCount);
+                const stepRange = maxStepPeak - minStepPeak;
+                for (let s = 0; s < stepCount; s++) {
+                    stepNormEnergies[s] = stepRange > 1e-4
+                        ? Math.max(0, Math.min(1, (stepPeak[s] - minStepPeak) / stepRange))
+                        : Math.max(0, Math.min(1, stepPeak[s]));
+                }
+                envCapturePass = false;
+            }
+        } // end deterministic two-pass stock render
+
 
         // 05 FILTER DRY/WET: dry copy captured before VOCAL WAH (offline static filter is bypassed, so this is pre-filter).
         // Blend runs whenever the module is mapped and mix < 100 (with or without the Sound Shaper).
