@@ -206,7 +206,7 @@ export const ZONE_C2_MODULE_TOOLTIPS = Object.freeze({
   pitch: 'Shifts octave register, scales pitch modulation depth, snaps notes to the active key, controls portamento glide or 5th/octave stepping, and shapes pitch contours with Vocal Glide.',
   filter: 'Sculpts brightness and resonance using Lowpass, Bandpass, or Highpass modes across a bounded frequency corridor with rhythmic Vocal Wah sweeps.',
   overdrive: 'Adds harmonic saturation and grit using Tweed, Octal, or Fuzz amp circuits with drive range, Mid Focus Sweep, Harmonic Warmth, and Grit Pulse shaping.',
-  density: 'Slices continuous telemetry into rhythmic patterns and gates using musical note divisions, ratchet depth, gate length, activity threshold, and Ratchet Pulse shaping.',
+  density: 'Slices continuous telemetry into rhythmic patterns and gates using musical note divisions, data-driven peak velocity accents, gate length, activity threshold, and Ratchet Pulse shaping.',
   delay: 'Generates tempo-synced stereo echoes (1/16 to 1/2, including dotted eighths) with feedback control and rhythmic Dub Throw swells.',
   reverb: 'Places the track inside a continuous morphable acoustic space—from tight studio rooms to infinite ambient clouds—with Pre-Delay, Decay, Size, Diffusion, Modulation, EQ damping, and Space Bloom shaping.',
   pan: 'Shapes stereo width and left-right placement using raw telemetry (DATA), mono-safe mid/side widening (MID WIDEN), or rhythmic panning (ORBIT) within a bounded stereo corridor.'

@@ -3660,21 +3660,27 @@ export class SynthEngine {
         }
 
         function densityGateValue(sampleIndex, rawEnv) {
-            if (rawEnv < dThresh) return 0.0; 
-            
-            const ratchetMult = 1 + Math.floor(rawEnv * dDepth * 3);
-            const totalSteps = Math.max(1, Math.round(dGridBase * totalBars) * ratchetMult);
+            if (dGridBase <= 0 || audioDataSize <= 0) return 0.0;
+            if (rawEnv < dThresh) return 0.0;
+
+            // Fixed MODE subdivision: dDepth never alters pulse speed (Peak Accent is velocity-only).
+            const totalSteps = Math.max(1e-6, dGridBase * totalBars);
             const stepSamples = audioDataSize / totalSteps;
             const posInStep = (sampleIndex % stepSamples) / stepSamples;
-            
-            const rampLen = Math.min(0.1, 88 / stepSamples); 
-            if (posInStep < dGateRatio) {
-                let g = 1.0;
-                if (posInStep < rampLen) g = posInStep / rampLen;
-                else if (posInStep > (dGateRatio - rampLen)) g = (dGateRatio - posInStep) / rampLen;
-                return Math.max(0, Math.min(1, g));
-            }
-            return 0.0;
+
+            const rampLen = Math.min(0.1, 88 / stepSamples);
+            if (posInStep >= dGateRatio) return 0.0;
+
+            let g = 1.0;
+            if (posInStep < rampLen) g = posInStep / rampLen;
+            else if (posInStep > (dGateRatio - rampLen)) g = (dGateRatio - posInStep) / rampLen;
+            g = Math.max(0, Math.min(1, g));
+
+            // Peak Accent: 0% = uniform velocity, 100% = dynamic data-driven accent curve.
+            const clampedEnv = Math.max(0, Math.min(1, rawEnv));
+            const accentCurve = Math.pow(clampedEnv, 1.35);
+            const accentGain = (1 - dDepth) + dDepth * accentCurve;
+            return g * accentGain;
         }
 
         function processDensity(sampleIndex, rawEnv) {
