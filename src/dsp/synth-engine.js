@@ -3603,6 +3603,12 @@ export class SynthEngine {
         const dGridBase = finiteOr(config ? config.denseGrid : undefined, 8);
         const dGateRatio = finiteOr(config ? config.denseGate : undefined, 50) / 100;
         const dThresh = isDensityMapped ? finiteOr(config ? config.denseThresh : undefined, 20) / 100 : 0;
+        // Step grid for Rhythm: step-level normalized energies are precomputed per active custom branch below.
+        const densityGridActive = isDensityMapped && dGridBase > 0 && audioDataSize > 0;
+        const densityTotalSteps = densityGridActive ? Math.max(1e-6, dGridBase * totalBars) : 1;
+        const stepSamples = densityGridActive ? audioDataSize / densityTotalSteps : Math.max(1, audioDataSize);
+        const stepCount = densityGridActive ? Math.max(1, Math.ceil(densityTotalSteps)) : 1;
+        let stepNormEnergies = null;
 
         // Sculpt module removed: invert / slew lanes are retired and stay identity.
         const isInvertMapped = false;
@@ -3661,11 +3667,14 @@ export class SynthEngine {
 
         function densityGateValue(sampleIndex, rawEnv) {
             if (dGridBase <= 0 || audioDataSize <= 0) return 0.0;
-            if (rawEnv < dThresh) return 0.0;
 
             // Fixed MODE subdivision: dDepth never alters pulse speed (Peak Accent is velocity-only).
-            const totalSteps = Math.max(1e-6, dGridBase * totalBars);
-            const stepSamples = audioDataSize / totalSteps;
+            const stepIdx = Math.min(stepCount - 1, Math.max(0, Math.floor(sampleIndex / stepSamples)));
+            const stepEnv = stepNormEnergies ? stepNormEnergies[stepIdx] : Math.max(0, Math.min(1, rawEnv));
+
+            // Step-level Activity Threshold: sub-threshold steps mute entirely into rests.
+            if (stepEnv < dThresh) return 0.0;
+
             const posInStep = (sampleIndex % stepSamples) / stepSamples;
 
             const rampLen = Math.min(0.1, 88 / stepSamples);
@@ -3676,10 +3685,11 @@ export class SynthEngine {
             else if (posInStep > (dGateRatio - rampLen)) g = (dGateRatio - posInStep) / rampLen;
             g = Math.max(0, Math.min(1, g));
 
-            // Peak Accent: 0% = uniform velocity, 100% = dynamic data-driven accent curve.
-            const clampedEnv = Math.max(0, Math.min(1, rawEnv));
-            const accentCurve = Math.pow(clampedEnv, 1.35);
-            const accentGain = (1 - dDepth) + dDepth * accentCurve;
+            // Peak Accent: 0% = uniform 0 dB hits, 100% = -18 dB ghost floor rising to 0 dB accents (2.4 curve).
+            const GHOST_FLOOR = 0.125; // -18 dB ghost-note floor
+            const accentCurve = Math.pow(stepEnv, 2.4);
+            const accentTarget = GHOST_FLOOR + (1 - GHOST_FLOOR) * accentCurve;
+            const accentGain = (1 - dDepth) + dDepth * accentTarget;
             return g * accentGain;
         }
 
@@ -4455,6 +4465,36 @@ export class SynthEngine {
             // Neutral audition gain whenever no dynamics module is shaping the sine (B == C parity)
             customNeutralGain = !isVelMapped && !isDensityMapped && !isFiltMapped;
             customLevelCal = true;
+            if (densityGridActive) {
+                // Same dataset envelope lookup as the per-sample `raw` below (processSlew/processInvert are identity here).
+                const datasetEnvAt = (idx) => {
+                    const p = tileCycles > 1
+                        ? (((idx * tileCycles) / audioDataSize) % 1) * last
+                        : (audioDataSize > 1 ? (idx / (audioDataSize - 1)) * last : 0);
+                    const a0 = Math.floor(p);
+                    const a1 = Math.min(last, a0 + 1);
+                    return Math.max(0, Math.min(1, samples[a0] + (samples[a1] - samples[a0]) * (p - a0)));
+                };
+                const stepPeak = new Float32Array(stepCount);
+                for (let idx = 0; idx < audioDataSize; idx++) {
+                    const s = Math.min(stepCount - 1, Math.floor(idx / stepSamples));
+                    const v = datasetEnvAt(idx);
+                    if (v > stepPeak[s]) stepPeak[s] = v;
+                }
+                let minStepPeak = Infinity;
+                let maxStepPeak = -Infinity;
+                for (let s = 0; s < stepCount; s++) {
+                    if (stepPeak[s] < minStepPeak) minStepPeak = stepPeak[s];
+                    if (stepPeak[s] > maxStepPeak) maxStepPeak = stepPeak[s];
+                }
+                stepNormEnergies = new Float32Array(stepCount);
+                const stepRange = maxStepPeak - minStepPeak;
+                for (let s = 0; s < stepCount; s++) {
+                    stepNormEnergies[s] = stepRange > 1e-4
+                        ? Math.max(0, Math.min(1, (stepPeak[s] - minStepPeak) / stepRange))
+                        : Math.max(0, Math.min(1, stepPeak[s]));
+                }
+            }
             if (isFiltMapped && config && config.filtDrawerCutoff) {
                 // Mean power of the live filter response over the frequencies this dataset actually plays
                 const probes = 64;
