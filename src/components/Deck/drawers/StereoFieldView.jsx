@@ -36,6 +36,7 @@ function StereoFieldControls() {
         ariaLow="Stereo corridor LEFT"
         ariaHigh="Stereo corridor RIGHT"
         lowParamKey="panLeft"
+        gestureKey="pan"
         highParamKey="panRight"
         onLowChange={(v) => s('panLeft', Math.min(v, p.panRight))}
         onHighChange={(v) => s('panRight', Math.max(v, p.panLeft))}

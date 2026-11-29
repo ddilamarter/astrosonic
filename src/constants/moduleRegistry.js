@@ -39,6 +39,16 @@ export const SIGNAL_FLOW_NODES = Object.freeze([
   Object.freeze({ label: '[REV]', post: true })
 ]);
 
+// Track Exciter mode ids (Zone C1 compact dropdown source of truth). 'harmonic' is the bypass default; unknown values normalize to it.
+export const EXCITER_MODES = Object.freeze(['harmonic', 'pulse', 'chime', 'shard', 'contour']);
+export const EXCITER_DISPLAY = Object.freeze({
+  harmonic: Object.freeze({ badge: 'HARMONIC', name: 'Harmonic' }),
+  pulse: Object.freeze({ badge: 'PULSE', name: 'Pulse' }),
+  chime: Object.freeze({ badge: 'CHIME', name: 'Chime' }),
+  shard: Object.freeze({ badge: 'SHARD', name: 'Shard' }),
+  contour: Object.freeze({ badge: 'CONTOUR', name: 'Contour' })
+});
+
 // Metric delay time divisions (beats; 1 beat = 1 quarter note at the current tempo)
 export const DELAY_TIMES = Object.freeze({
   '1/16': 0.25,

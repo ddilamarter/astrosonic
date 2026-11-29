@@ -15,8 +15,7 @@ const readDiagnostics = (page) => page.evaluate(() => window.__EOSS_PROBE__.getR
 // Flattens every live reverb wet / send gain into labelled entries. Only non-zero gains are returned (must be [] when muted).
 const liveWetGains = (d) => [
   ...d.tracks.map((t) => ({ label: `voice:${t.id}`, value: t.voiceReverbGain })),
-  { label: 'master:wetGainNode', value: d.master.wetGain },
-  ...d.labAuditions.map((a, i) => ({ label: `labAudition#${i}`, value: a.wetGain }))
+  { label: 'master:wetGainNode', value: d.master.wetGain }
 ].filter((g) => g.value !== null && g.value !== 0);
 
 test.describe('04 REVERB mute bleed (Failure-First probe)', () => {
@@ -41,7 +40,6 @@ test.describe('04 REVERB mute bleed (Failure-First probe)', () => {
       await chassis.scrollIntoViewIfNeeded();
       await chassis.click();
       await expect(page.locator(REVERB_LAB)).toBeVisible();
-      await expect.poll(async () => (await readDiagnostics(page)).labAuditions.length, { timeout: 15000 }).toBeGreaterThan(0);
       await page.evaluate(() => window.__EOSS_PROBE__.setTrackModuleMix('reverb', 100));
       await expect(page.locator(MIX_FADER)).toHaveAttribute('aria-valuenow', '100');
     });

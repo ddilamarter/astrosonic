@@ -336,13 +336,8 @@ export function summarizeReverbDiagnostics(synth, tracks = [], selectedTrackId =
       renderedWithReverb: st ? st.reverbState?.baked === true : null
     };
   });
-  const labAuditions = Array.from(synth?._labAuditions || []).map((e) => ({
-    wetGain: gainOf(e.wetGain),
-    enabled: e.enabled()
-  }));
   return {
     tracks: trackRows,
-    master: { wetGain: gainOf(synth?.wetGainNode), dryGain: gainOf(synth?.dryGainNode) },
-    labAuditions
+    master: { wetGain: gainOf(synth?.wetGainNode), dryGain: gainOf(synth?.dryGainNode) }
   };
 }

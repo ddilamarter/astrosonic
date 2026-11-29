@@ -6,6 +6,7 @@ import { TARGET_NAMES } from '../constants/moduleDspPhysics.js';
 import { DatasetPickerPopover } from './Common/DatasetPickerPopover.jsx';
 import { wheelSteppedValue } from './Common/SliderRow.jsx';
 import { SectionHeader } from './Primitives/SectionHeader.jsx';
+import { EXCITER_MODES, EXCITER_DISPLAY } from '../constants/moduleRegistry.js';
 
 // Short uppercase badge label from a dataset id, e.g. 'pulsar-vela' -> 'PULSAR', 'exo-kepler' -> 'KEPLER'
 const BADGE_OVERRIDES = { 'transient-kic': 'RED GIANT' };
@@ -56,6 +57,7 @@ export default function TrackManager() {
   const removeTrack = useAppStore((state) => state.removeTrack);
   const updateTrackMixer = useAppStore((state) => state.updateTrackMixer);
   const setTrackDataType = useAppStore((state) => state.setTrackDataType);
+  const setTrackExciterMode = useAppStore((state) => state.setTrackExciterMode);
   const renameTrack = useAppStore((state) => state.renameTrack);
   const overwriteTrack = useAppStore((state) => state.overwriteTrack);
   const customDatasets = useAppStore((s) => s.customDatasets || []);
@@ -298,6 +300,22 @@ export default function TrackManager() {
                     ⧉
                   </button>
 
+                  <select
+                    data-slot="c1-exciter-select"
+                    aria-label="Exciter mode"
+                    title="Exciter"
+                    value={track.exciterMode || 'harmonic'}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      setTrackExciterMode(track.id, e.target.value);
+                    }}
+                    className="max-w-[76px] px-1 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase bg-[var(--bg-color,#0d0f12)] border border-[var(--border,#2d3748)] text-[var(--text-muted,#94a3b8)] hover:text-[var(--text-main,#e2e8f0)]"
+                  >
+                    {EXCITER_MODES.map((mode) => (
+                      <option key={mode} value={mode}>{EXCITER_DISPLAY[mode].badge}</option>
+                    ))}
+                  </select>
                   {tracks.length > 1 && (
                     <button
                       onClick={(e) => {

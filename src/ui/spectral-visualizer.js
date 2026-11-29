@@ -4,6 +4,29 @@ import { useAppStore } from '../store/useAppStore.js';
 const SPEC_COL_WIDTH = 2;
 const SPEC_BINS = 128;
 
+/**
+ * Seconds between the AudioContext clock and what the speaker is actually emitting.
+ * outputLatency (device/OS) + baseLatency (render quantum) are both optional: missing,
+ * non-finite or negative values contribute 0 so the playhead degrades to the raw clock.
+ */
+export const getOutputLatencySec = (audioCtx) => {
+  const pick = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return pick(audioCtx?.outputLatency) + pick(audioCtx?.baseLatency);
+};
+
+/**
+ * Normalized playhead ratio (0..1) for a looping phrase, latency-compensated and never negative.
+ * Returns 0 for any non-finite elapsed time or non-positive duration.
+ */
+export const computePlayheadRatio = ({ currentTime, playStartTime, duration, audioCtx }) => {
+  if (!Number.isFinite(duration) || duration <= 0) return 0;
+  const rawElapsed = Number(currentTime) - Number(playStartTime);
+  const compensated = (Number.isFinite(rawElapsed) ? rawElapsed : 0) - getOutputLatencySec(audioCtx);
+  const clamped = Number.isFinite(compensated) ? Math.max(0, compensated) : 0;
+  const ratio = (clamped % duration) / duration;
+  return Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+};
+
 // Min-max normalises raw track datapoints to 0..1 for the instant analytical preview envelope.
 const normalizeDatapoints = (points) => {
   let lo = Infinity;
@@ -294,9 +317,13 @@ export class SpectralVisualizer {
       this._drawPlayhead(ctx, sx, h);
     } else if (synth && synth.isPlaying && synth.audioCtx) {
       const duration = this.synth.phraseDurationSec || (this.synth.barDuration * (this.synth.totalBars || 1)) || 4;
-      const rawElapsed = synth.audioCtx.currentTime - synth.playStartTime;
-      const elapsed = (Number.isFinite(rawElapsed) ? Math.max(0, rawElapsed) : 0) % duration;
-      const playheadX = Math.round((Math.max(0, elapsed) / duration) * w) + 0.5;
+      const ratio = computePlayheadRatio({
+        currentTime: synth.audioCtx.currentTime,
+        playStartTime: synth.playStartTime,
+        duration,
+        audioCtx: synth.audioCtx
+      });
+      const playheadX = Math.round(ratio * w) + 0.5;
       if (Number.isFinite(playheadX)) this._drawPlayhead(ctx, playheadX, h);
     }
   }

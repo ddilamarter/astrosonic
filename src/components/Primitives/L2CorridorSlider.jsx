@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { beginPointerParamGesture, settleParamGesture } from '../../utils/paramGesture.js';
 
 // RFC-014 Corridor Slider: dual-bracket range primitive shared by 05 FILTER (log, 65 Hz - 5 kHz),
 // 06 OVERDRIVE (linear drive 0-100 %) and 08 PAN (linear -100..100). Five static reticle ticks sit at
@@ -48,7 +49,7 @@ export function L2CorridorSlider({
   low, high, onLowChange, onHighChange, scale = 'linear', rangeMin, rangeMax,
   lowLabel = 'LOW', highLabel = 'HIGH', title = 'CORRIDOR', ariaLow = 'Corridor LOW', ariaHigh = 'Corridor HIGH',
   lowParamKey, highParamKey, lowDefault, highDefault, pipCount = 0, pipSnap = false, onPipSnapToggle,
-  showPipSnap = false, slots = {}, dataSlotPrefix = 'c2-corridor', targetMinNorm = null, targetMaxNorm = null, anchorNorm = null,
+  showPipSnap = false, slots = {}, dataSlotPrefix = 'c2-corridor', targetMinNorm = null, targetMaxNorm = null, anchorNorm = null, gestureKey = null,
 }) {
   const cfg = CORRIDOR_SCALES[scale] || CORRIDOR_SCALES.linear;
   const isLog = scale === 'log';
@@ -99,13 +100,14 @@ export function L2CorridorSlider({
   // Latest props for the non-passive wheel listener (React's onWheel cannot preventDefault).
   // Shift = 0.5 % fine trim; plain wheel = 2.5 % coarse step on the normalized track.
   const latestRef = useRef(null);
-  latestRef.current = { lowV, highV, lowPos, highPos, onLowChange, onHighChange };
+  latestRef.current = { lowV, highV, lowPos, highPos, onLowChange, onHighChange, gestureKey };
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
       const cur = latestRef.current;
       if (!cur || e.deltaY === 0) return;
+      if (cur.gestureKey) settleParamGesture(cur.gestureKey);
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       const x = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
@@ -166,7 +168,8 @@ export function L2CorridorSlider({
         className="relative h-6"
         style={{ width: '100%' }}
         data-slot={sl.track}
-        onPointerDown={raiseNearestHandle}
+        onPointerDown={(e) => { raiseNearestHandle(e); if (gestureKey) beginPointerParamGesture(gestureKey); }}
+        onKeyDown={gestureKey ? () => settleParamGesture(gestureKey) : undefined}
         onPointerMove={raiseNearestHandle}
       >
         <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full" style={{ background: 'var(--border)' }} />

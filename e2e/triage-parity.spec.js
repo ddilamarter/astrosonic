@@ -1,9 +1,8 @@
-// UAT parity (@audit): SWEEP RATE / TALK DEPTH interactivity, TALK DEPTH 2.5x scaling, and MID WIDEN corridor width.
+﻿// UAT parity (@audit): SWEEP RATE / TALK DEPTH interactivity, TALK DEPTH 2.5x scaling, and MID WIDEN corridor width.
 // Shared helpers live in e2e/helpers/triageReporter.js. Keep this file under 150 lines.
 import { test, expect } from '@playwright/test';
 import { CAPTURE_MS } from './helpers/triageReporter.js';
 
-const PLAY_BTN = '#playBtn';
 const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [role="button"][aria-expanded]`;
 const TALK_DEPTH_MIN_RATIO = 2.0;
 const MID_WIDEN_MIN_SWING = 0.05;
@@ -32,8 +31,10 @@ const openModule = async (page, mod) => {
 };
 const boot = async (page) => {
   await page.goto('/', { waitUntil: 'networkidle' });
-  await page.locator(PLAY_BTN).click();
-  await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying), { timeout: 15000 }).toBe(true);
+  // Transport is the global Spacebar toggle (App.jsx). Blur any focused control first so Space is not swallowed.
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying === true), { timeout: 15000 }).toBe(true);
 };
 const TALK_DEPTH_CAPTURE_MS = 2700;
 // Live DSP trajectory span per module (applied modulator target, the value TALK DEPTH drives):

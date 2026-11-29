@@ -25,9 +25,9 @@ function DensityControls() {
           <option value={32}>1/32 (Thirty-Second Roll)</option>
         </select>
       </div>
-      <DrawerFader paramKey="depth" label="Peak Accent" value={p.depth} min={0} max={100} defaultValue={75} unit="%" onChange={(v) => s('depth', v)} />
-      <DrawerFader paramKey="gate" label="Gate Length" value={p.gate} min={10} max={95} defaultValue={50} unit="%" onChange={(v) => s('gate', v)} />
-      <DrawerFader paramKey="thresh" label="Activity Threshold" value={p.thresh} min={0} max={90} defaultValue={20} unit="%" onChange={(v) => s('thresh', v)} />
+      <DrawerFader paramKey="depth" gestureKey="density" label="Peak Accent" value={p.depth} min={0} max={100} defaultValue={75} unit="%" onChange={(v) => s('depth', v)} />
+      <DrawerFader paramKey="gate" gestureKey="density" label="Gate Length" value={p.gate} min={10} max={95} defaultValue={50} unit="%" onChange={(v) => s('gate', v)} />
+      <DrawerFader paramKey="thresh" gestureKey="density" label="Activity Threshold" value={p.thresh} min={0} max={90} defaultValue={20} unit="%" onChange={(v) => s('thresh', v)} />
     </>
   );
 }

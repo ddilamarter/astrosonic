@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { beginPointerParamGesture, settleParamGesture } from '../../utils/paramGesture.js';
 
 // L2-FDR canonical console fader. Brushed aluminum cap in a milled well,
 // matching L2RotaryKnob hardware tokens.
@@ -23,6 +24,7 @@ export function L2Fader({
   steps,
   dataSlot = 'L2-FDR',
   hideReadout = false,
+  gestureKey = null,
 }) {
   const tier = SIZE_TIERS[size] || SIZE_TIERS.standard;
   const CAP_LONG = tier.capLong;
@@ -70,7 +72,7 @@ export function L2Fader({
 
   // Latest render values for native listeners and rAF callbacks (avoids stale closures).
   const latestRef = useRef(null);
-  latestRef.current = { clamped, emit, snap, steps, hasSteps, step, min, max, onChange, valueFromPointer };
+  latestRef.current = { clamped, emit, snap, steps, hasSteps, step, min, max, onChange, valueFromPointer, gestureKey };
   const rafRef = useRef(null);
   const pendingPointerRef = useRef(null);
 
@@ -106,6 +108,7 @@ export function L2Fader({
     const onWheel = (e) => {
       const cur = latestRef.current;
       if (!cur || !cur.onChange || e.deltaY === 0) return;
+      if (cur.gestureKey) settleParamGesture(cur.gestureKey);
       e.preventDefault();
       const dir = e.deltaY < 0 ? 1 : -1;
       const span = cur.max - cur.min;
@@ -131,6 +134,7 @@ export function L2Fader({
   }, []);
 
   const onPointerDown = (e) => {
+    if (gestureKey) beginPointerParamGesture(gestureKey);
     if (e.currentTarget.setPointerCapture) {
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     }
@@ -159,6 +163,7 @@ export function L2Fader({
     const inc = e.key === 'ArrowUp' || e.key === 'ArrowRight';
     const dec = e.key === 'ArrowDown' || e.key === 'ArrowLeft';
     if (!inc && !dec) return;
+    if (gestureKey) settleParamGesture(gestureKey);
     e.preventDefault();
     if (hasSteps) {
       const sorted = [...steps].sort((a, b) => a.value - b.value);

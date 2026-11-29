@@ -1,11 +1,10 @@
-// SHAPER_TRIAGE: 6-module Sound Shaper Sweep Auditor ("Watch + Listen") + UAT parity + MID WIDEN (@audit only).
+﻿// SHAPER_TRIAGE: 6-module Sound Shaper Sweep Auditor ("Watch + Listen") + UAT parity + MID WIDEN (@audit only).
 // Shared helpers live in e2e/helpers/triageReporter.js. Keep this file under 150 lines.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CAPTURE_MS, AUDIBLE_RMS_MIN, fmt, printPinpointTable, failedChecks } from './helpers/triageReporter.js';
 
-const PLAY_BTN = '#playBtn';
 const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [role="button"][aria-expanded]`;
 const SHAPER_MODULES = [
   { id: 'pitch', label: '02 PITCH' },
@@ -81,8 +80,10 @@ const boot = async (page) => {
   // Continuous pulsar carrier (real key; '02-pulsar-lighthouse' does not exist in presetLibrary/groupA.js).
   await page.locator('[data-slot="c0-preset-select"]').selectOption('02-pulsar-whistle');
   for (const m of SHAPER_MODULES) await resetModule(page, m);
-  await page.locator(PLAY_BTN).click();
-  await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying), { timeout: 15000 }).toBe(true);
+  // Transport is the global Spacebar toggle (App.jsx). Blur any focused control first so Space is not swallowed.
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying === true), { timeout: 15000 }).toBe(true);
   await settleAndAlign(page);
 };
 

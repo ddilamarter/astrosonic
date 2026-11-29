@@ -39,6 +39,7 @@ function OverdriveControls() {
         ariaHigh="Drive corridor MAX"
         lowParamKey="driveMin"
         highParamKey="driveMax"
+        gestureKey="overdrive"
         onLowChange={(v) => s('driveMin', Math.min(v, p.driveMax))}
         onHighChange={(v) => s('driveMax', Math.max(v, p.driveMin))}
         {...corridorTargetNorms({ scale: 'linear', low: p.driveMin, high: p.driveMax, rangeMin: 0, rangeMax: 100, shaper: p.soundShaper })}
@@ -46,8 +47,8 @@ function OverdriveControls() {
         dataSlotPrefix="c2-drive-corridor"
         slots={{ track: 'c2-drive-track', high: 'c2-drive-high', highSlot: 'c2-drawer-fader', pip: 'c2-drive-pip', pipSnap: 'c2-drive-pip-snap' }}
       />
-      <DrawerFader paramKey="tone" label="Mid Focus Sweep" value={p.tone} min={300} max={2500} step={50} defaultValue={800} unit=" Hz" onChange={(v) => s('tone', v)} />
-      <DrawerFader paramKey="warmth" label="Harmonic Warmth (Even Order)" value={p.warmth} min={0} max={20} defaultValue={5} unit="%" onChange={(v) => s('warmth', v)} />
+      <DrawerFader paramKey="tone" gestureKey="overdrive" label="Mid Focus Sweep" value={p.tone} min={300} max={2500} step={50} defaultValue={800} unit=" Hz" onChange={(v) => s('tone', v)} />
+      <DrawerFader paramKey="warmth" gestureKey="overdrive" label="Harmonic Warmth (Even Order)" value={p.warmth} min={0} max={20} defaultValue={5} unit="%" onChange={(v) => s('warmth', v)} />
     </>
   );
 }

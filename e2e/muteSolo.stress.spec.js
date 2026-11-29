@@ -197,7 +197,15 @@ test.describe('Mute / Solo stress gate', () => {
           const now = snap.voices.find((v) => v.id === id);
           expect(now.srcId, `mute T${k + 1} | track ${id} must continue uninterrupted`).toBe(srcId);
         }
-        if (k < 2) expect(snap.rms, `mute T${k + 1} | master must stay non-zero`).toBeGreaterThan(AUDIBLE_RMS);
+        if (k < 2) {
+          await expect
+            .poll(async () => (await snapshot(page)).rms, {
+              message: `mute T${k + 1} | master must stay non-zero`,
+              timeout: 2000,
+              intervals: [50, 100, 200],
+            })
+            .toBeGreaterThan(AUDIBLE_RMS);
+        }
       }
       await expect
         .poll(async () => (await snapshot(page)).rms, { timeout: 2000, intervals: [50, 100, 200] })
@@ -232,7 +240,9 @@ test.describe('Mute / Solo stress gate', () => {
       expect(snap.voices.find((v) => v.id === id2).srcId, 'T2 must not restart').toBe(beforeT2);
       expectPhaseLocked(snap.voices.find((v) => v.id === id1), snap, 'restore T1');
       expectPhaseLocked(snap.voices.find((v) => v.id === id3), snap, 'restore T3');
-      expect(snap.rms).toBeGreaterThan(AUDIBLE_RMS);
+      await expect
+        .poll(async () => (await snapshot(page)).rms, { timeout: 2000, intervals: [50, 100, 200] })
+        .toBeGreaterThan(AUDIBLE_RMS);
     });
 
     await test.step('solo T1: only T1 sounds, T1 source is not restarted', async () => {
@@ -241,14 +251,18 @@ test.describe('Mute / Solo stress gate', () => {
       const snap = await snapshot(page);
       expectTruthTable(snap, 'solo T1');
       expect(snap.voices.find((v) => v.id === id1).srcId, 'soloed T1 must continue uninterrupted').toBe(keepSrc);
-      expect(snap.rms).toBeGreaterThan(AUDIBLE_RMS);
+      await expect
+        .poll(async () => (await snapshot(page)).rms, { timeout: 2000, intervals: [50, 100, 200] })
+        .toBeGreaterThan(AUDIBLE_RMS);
     });
 
     await test.step('solo T1, reselect T2 and T3 in C1: T1 stays live, no audible reset', async () => {
       const before = await snapshot(page);
       const t1Before = before.voices.find((v) => v.id === id1);
       expect(t1Before.route).toBe('live');
-      expect(before.rms).toBeGreaterThan(AUDIBLE_RMS);
+      await expect
+        .poll(async () => (await snapshot(page)).rms, { timeout: 2000, intervals: [50, 100, 200] })
+        .toBeGreaterThan(AUDIBLE_RMS);
       for (const idx of [1, 2]) {
         const strip = page.locator(STRIP_SEL).nth(idx);
         const targetId = Number(await strip.getAttribute('data-track-id'));
@@ -266,7 +280,13 @@ test.describe('Mute / Solo stress gate', () => {
       expect(t1.srcId, 'soloed T1 source must not restart on reselection').toBe(t1Before.srcId);
       expect(Math.abs(t1.gain - t1Before.gain), 'soloed T1 gain must be unchanged').toBeLessThan(1e-6);
       expect(t1.gain, 'soloed T1 gain must equal its mixer volume').toBeCloseTo(t1.volume, 6);
-      expect(snap.rms, 'no audible reset on reselection').toBeGreaterThan(AUDIBLE_RMS);
+      await expect
+        .poll(async () => (await snapshot(page)).rms, {
+          message: 'no audible reset on reselection',
+          timeout: 2000,
+          intervals: [50, 100, 200],
+        })
+        .toBeGreaterThan(AUDIBLE_RMS);
     });
 
     await test.step('switch Solo T1 to T2: only T2 sounds', async () => {

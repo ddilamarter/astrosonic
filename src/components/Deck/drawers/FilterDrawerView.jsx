@@ -28,6 +28,7 @@ export function VocalSweepCorridor({ low, high, onLowChange, onHighChange, pipCo
       ariaLow="Sweep corridor LOW"
       ariaHigh="Sweep corridor HIGH"
       lowParamKey="cutoff"
+      gestureKey="filter"
       highParamKey="cutoffHigh"
       pipCount={pipCount}
       pipSnap={pipSnap}
@@ -61,7 +62,7 @@ function FilterControls() {
         </select>
       </div>
       <VocalSweepCorridor low={p.cutoff} high={p.cutoffHigh ?? 3400} onLowChange={(v) => s('cutoff', v)} onHighChange={(v) => s('cutoffHigh', v)} pipCount={filterPipCount(p.soundShaper)} pipSnap={Boolean(p.pipSnap)} onPipSnapToggle={() => s('pipSnap', !p.pipSnap)} anchorNorm={filterRestingAnchorNorm(p.soundShaper, p.cutoff, p.cutoffHigh ?? 3400)} {...corridorTargetNorms({ scale: 'log', low: p.cutoff, high: p.cutoffHigh ?? 3400, shaper: p.soundShaper })} />
-      <DrawerFader paramKey="resonance" label="Resonance (Q)" value={p.resonance} displayValue={Number(p.resonance).toFixed(1)} min={0.1} max={10} step={0.1} defaultValue={1.5} onChange={(v) => s('resonance', v)} />
+      <DrawerFader paramKey="resonance" gestureKey="filter" label="Resonance (Q)" value={p.resonance} displayValue={Number(p.resonance).toFixed(1)} min={0.1} max={10} step={0.1} defaultValue={1.5} onChange={(v) => s('resonance', v)} />
     </>
   );
 }

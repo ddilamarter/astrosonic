@@ -7,6 +7,7 @@ import { SHAPER_HEADER_MIX_MODULES, SHAPER_HEADER_MIX_DEFAULTS } from '../consta
 import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 import { REVERB_PRESETS, REVERB_PRESET_NAMES, resolveReverbShaperTarget } from '../dsp/reverbCircuits.js';
+import { EXCITER_MODES } from '../constants/moduleRegistry.js';
 const REVERB_CUSTOM_TRIGGER_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut', 'highDamp']);
 const REVERB_SYNC_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut']);
 // Loaded presets: if the 7 reverb values do not exactly match REVERB_PRESETS[preset], the track reverts its label to 'Custom'.
@@ -285,6 +286,10 @@ const migrateCorridorModule = (moduleName, mod) => {
   return mod;
 };
 
+// Zone C1 EXCITER modes (UI values). Anything unknown falls back to 'harmonic' (bypass).
+export const TRACK_EXCITER_MODES = EXCITER_MODES;
+const normalizeExciterMode = (mode) => (TRACK_EXCITER_MODES.includes(mode) ? mode : 'harmonic');
+
 const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = resolveDatasetId(rawDataType)) => ({
   id,
   name: `Track ${id}`,
@@ -295,6 +300,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
   ...stockTrackFields(dataType),
   modulationMatrix: getDatasetVectorConfig(dataType).defaultMatrix,
   mixer: { volume: 80, pan: 0, tilt: 0, mute: false, solo: false },
+  exciterMode: 'harmonic',
   mappingModules: {
     pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, glideMode: 'glide', coarse: 0, fine: 0, mix: 100, soundShaper: createSoundShaper() },
     velocity: { enabled: false, mode: 'expander', floor: 0, depth: 100, drive: 0, smooth: 10 },
@@ -361,6 +367,7 @@ const buildTracksFromSnapshot = (snapTracks) => snapTracks.slice(0, MAX_TRACKS).
   return {
     ...base,
     ...deepClone(t),
+    exciterMode: normalizeExciterMode(t?.exciterMode),
     dataType,
     ...stockTrackFields(dataType),
     mixer: { ...base.mixer, ...(t?.mixer || {}) },
@@ -859,6 +866,10 @@ export const useAppStore = create(persist((set, get) => ({
     const v = key === 'tilt' ? Math.max(-100, Math.min(100, Math.round(Number(val) || 0))) : val;
     return { tracks: s.tracks.map((t) => t.id === id ? { ...t, mixer: { ...t.mixer, [key]: v } } : t) };
   }),
+  setTrackExciterMode: (trackId, mode) => set((s) => {
+    const next = normalizeExciterMode(mode);
+    return { tracks: s.tracks.map((t) => (t.id === trackId ? { ...t, exciterMode: next } : t)) };
+  }),
   updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
     // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
     const val = (paramKey === 'mix' && SHAPER_HEADER_MIX_MODULES.includes(moduleName))
@@ -1288,6 +1299,12 @@ export const useAppStore = create(persist((set, get) => ({
         : t));
     }
     if (Array.isArray(merged.tracks)) merged.tracks = merged.tracks.slice(0, MAX_TRACKS); // 4-track ceiling
+    // Zone C1 EXCITER backfill: pre-exciter sessions (or invalid values) default to HARMONIC bypass.
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (t && t.exciterMode === normalizeExciterMode(t.exciterMode)
+        ? t
+        : { ...t, exciterMode: normalizeExciterMode(t?.exciterMode) }));
+    }
     merged.customDatasets = Array.isArray(merged.customDatasets) ? merged.customDatasets : [];
     const knownCustom = new Set(merged.customDatasets.map((d) => d?.id));
     const guardType = (dt) => (isCustomId(dt) && !knownCustom.has(dt) ? CUSTOM_FALLBACK_DATA_TYPE : dt);

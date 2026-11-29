@@ -7,14 +7,34 @@ import { useAppStore, selectMetricBar, computeMetricBar } from '../store/useAppS
 import { generateStandaloneMidiUri } from '../export/midi-export.js';
 import { generateStandaloneWavBlob, mixMasterBus } from '../export/wav-export.js';
 import { installEossProbe, summarizeReverbDiagnostics } from '../utils/eossProbe.js';
+import { isParamGestureActive, subscribeParamGesture } from '../utils/paramGesture.js';
 import { getVaultProbeBuffer } from '../components/archetypes/StagingBay/stagingAudio.js';
 
 // Header-mix modules whose enabled=false must force effective wet to 0 on the live taps (0% === module muted).
 const ENABLE_GATED_MIX_MODULES = ['overdrive', 'filter', 'density', 'delay'];
 // Live Sound Shaper modules whose voice flags must be re-captured on shaper/enable edits (no PCM regen needed).
-const LIVE_SHAPER_MODULES = ['overdrive', 'delay', 'pan'];
+const LIVE_SHAPER_MODULES = ['overdrive', 'filter', 'pitch', 'density', 'delay', 'pan'];
 // Trailing debounce for offline buffer regen while a DRY/WET fader is dragged or wheel-scrolled.
 const MIX_REGEN_DEBOUNCE_MS = 120;
+// Continuous drag / wheel keys: stream live every tick, defer the offline PCM regen until the gesture settles.
+const FILTER_GESTURE_KEYS = ['cutoff', 'cutoffHigh', 'resonance'];
+const PAN_GESTURE_KEYS = ['panLeft', 'panRight'];
+// 06 OVERDRIVE drag keys (DRIVE CORRIDOR MIN / MAX, Mid Focus tone, Harmonic Warmth): PCM regen deferred while held.
+const OVERDRIVE_GESTURE_KEYS = ['driveMin', 'driveMax', 'tone', 'warmth'];
+// 02 PITCH / 09 RHYTHM drag keys (Modulation Depth, Octave, Tune to Scale, Glide, Rhythm depth / gate / thresh).
+const PITCH_GESTURE_KEYS = ['depth', 'register', 'snap', 'glide'];
+// 02 PITCH keys that the live voice reads per control-rate tick (shaperBase / pitchGlideMode): streamed live, never a PCM regen.
+const PITCH_LIVE_KEYS = ['depth', 'glide', 'glideMode'];
+// 02 PITCH keys that change voice structure (playback rate / shaper flags): a deferred drag of these keeps the synth.start() restart on release.
+const PITCH_RESTART_KEYS = ['register', 'snap', 'soundShaper'];
+const DENSITY_GESTURE_KEYS = ['depth', 'gate', 'thresh'];
+// Module gesture key -> edits that defer the offline PCM regen while that gesture is held (Sound Shaper patches included).
+const GESTURE_DEFER_KEYS = Object.freeze({
+  pitch: [...PITCH_GESTURE_KEYS, 'soundShaper'],
+  filter: [...FILTER_GESTURE_KEYS, 'soundShaper'],
+  overdrive: [...OVERDRIVE_GESTURE_KEYS, 'soundShaper'],
+  density: [...DENSITY_GESTURE_KEYS, 'soundShaper'],
+});
 // 04 REVERB: live-only path. Maps the active track's reverb module (plus shaper state) onto the live
 // ConvolverNode bus; never triggers a full-track PCM rebuild.
 const liveReverbParams = (state) => {
@@ -44,6 +64,7 @@ export function useSynthEngine() {
   const isUpdatingRef = useRef(false);
   const pendingUpdateRef = useRef(false);
   const triggerBufferUpdateRef = useRef(null);
+  const flushRegenRef = useRef(null);
   // True while a full build is queued for the next animation frame (coalesces same-frame triggers)
   const buildScheduledRef = useRef(false);
 
@@ -238,6 +259,8 @@ export function useSynthEngine() {
         }
       } finally {
         isUpdatingRef.current = false;
+        // Hand a parked regen back to the queue (single kick, no per-frame polling)
+        flushRegenRef.current?.();
         // Replay any update requested while this render was in flight (prevents dropped updates)
         if (pendingUpdateRef.current) {
           pendingUpdateRef.current = false;
@@ -264,28 +287,30 @@ export function useSynthEngine() {
   useEffect(() => {
     const LIVE_BYPASS = {
       eq: { low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, topology: 'api' },
-      pan: { offset: 0 }
+      // pan has no LIVE_BYPASS entry: the strip position is driven by panCenter (see PAN_GESTURE_KEYS below)
     };
     // 10 DELAY is LIVE-ONLY (OFFLINE_DELAY_BYPASS = true): never in REGEN_MODULES, never debounced into PCM regen.
     const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'eq'];
-    const PAN_REGEN_KEYS = ['enabled', 'mode', 'panLeft', 'panRight', 'mix'];
+    const PAN_REGEN_KEYS = ['enabled', 'mode', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
+    const pitchRestartDeferred = new Set(); // 02 PITCH track ids whose held drag touched PITCH_RESTART_KEYS
+    // Continuous drag keys deferred while their gesture is active; released into pendingRegen once, on settle.
+    const deferredRegen = { pitch: new Set(), filter: new Set(), pan: new Set(), overdrive: new Set(), density: new Set() };
     let frame = null;
     let disposed = false;
 
     const flushRegen = () => {
       frame = null;
       if (disposed || pendingRegen.size === 0) return;
-      // A full render owns the shared per-track scratch buffers: wait a frame instead of racing it
-      if (isUpdatingRef.current) {
-        frame = requestAnimationFrame(flushRegen);
-        return;
-      }
+      // A full render owns the shared per-track scratch buffers: park here (no per-frame re-queue);
+      // the in-flight render's finally re-kicks the flush once via flushRegenRef.
+      if (isUpdatingRef.current) return;
       isUpdatingRef.current = true;
       const ids = [...pendingRegen];
       // Skip synth.start() only when every queued track is a pure dataset hot-swap
-      const skipRestart = ids.every((id) => hotSwapOnly.has(id));
+      const skipRestart = ids.every((id) => hotSwapOnly.has(id)) && !ids.some((id) => pitchRestartDeferred.has(id));
+      ids.forEach((id) => pitchRestartDeferred.delete(id));
       pendingRegen.clear();
       hotSwapOnly.clear();
 
@@ -321,18 +346,53 @@ export function useSynthEngine() {
 
     // Per-track trailing debounce for DRY/WET-only edits: live taps already glide every tick; the offline PCM
     // regen (voice.buffer / WAV export) fires only once the fader has settled for MIX_REGEN_DEBOUNCE_MS.
-    const mixTimers = new Map();
-    const scheduleMixRegen = (trackId) => {
+    const mixTimers = new Map(); // trackId -> { timer, moduleName, hotSwap }
+    // hotSwap: same-length PCM swap in place (02 PITCH mix / shaper) => flushRegen skips the synth.start() restart.
+    const scheduleMixRegen = (trackId, moduleName, hotSwap = false) => {
       const prev = mixTimers.get(trackId);
-      if (prev !== undefined) clearTimeout(prev);
-      mixTimers.set(trackId, setTimeout(() => {
+      if (prev !== undefined) clearTimeout(prev.timer);
+      const timer = setTimeout(() => {
         mixTimers.delete(trackId);
         if (disposed) return;
+        // Module gesture still held (drag paused past the debounce): hold the regen for the settle flush.
+        if (deferredRegen[moduleName] && isParamGestureActive(moduleName)) {
+          deferredRegen[moduleName].add(trackId);
+          if (hotSwap) hotSwapOnly.add(trackId);
+          return;
+        }
+        if (hotSwap) hotSwapOnly.add(trackId);
         pendingRegen.add(trackId);
         if (frame === null) frame = requestAnimationFrame(flushRegen);
-      }, MIX_REGEN_DEBOUNCE_MS));
+      }, MIX_REGEN_DEBOUNCE_MS);
+      mixTimers.set(trackId, { timer, moduleName, hotSwap });
     };
 
+
+    const unsubscribeGesture = subscribeParamGesture((key, active) => {
+      if (active || disposed) return;
+      // Mix taps still inside their trailing debounce when this module's gesture ends: commit now, not 120 ms later.
+      mixTimers.forEach((entry, trackId) => {
+        if (entry.moduleName !== key) return;
+        clearTimeout(entry.timer);
+        mixTimers.delete(trackId);
+        if (entry.hotSwap) hotSwapOnly.add(trackId);
+        pendingRegen.add(trackId);
+      });
+      const deferred = deferredRegen[key];
+      if (deferred) {
+        // The settle flush re-renders the whole track from live state (Set-coalesced: one regen per track).
+        deferred.forEach((trackId) => {
+          pendingRegen.add(trackId);
+          // 02 PITCH depth / glide drag is already live-streamed: the settle regen is a PCM hot-swap (no voice restart).
+          if (key === 'pitch' && !pitchRestartDeferred.has(trackId)) hotSwapOnly.add(trackId);
+        });
+        deferred.clear();
+      }
+      if (pendingRegen.size > 0 && frame === null) frame = requestAnimationFrame(flushRegen);
+    });
+    flushRegenRef.current = () => {
+      if (!disposed && pendingRegen.size > 0 && frame === null) frame = requestAnimationFrame(flushRegen);
+    };
 
     const unsubscribe = useAppStore.subscribe((state, prevState) => {
       // Stage 3: a (re)registered custom dataset re-renders only the tracks bound to it (rAF-debounced).
@@ -351,6 +411,11 @@ export function useSynthEngine() {
         if (!before) return;
 
         if (track.dataType !== before.dataType || track.dataSculpting !== before.dataSculpting) {
+          pendingRegen.add(track.id);
+          if (frame === null) frame = requestAnimationFrame(flushRegen);
+        }
+
+        if (track.exciterMode !== before.exciterMode) {
           pendingRegen.add(track.id);
           if (frame === null) frame = requestAnimationFrame(flushRegen);
         }
@@ -378,7 +443,7 @@ export function useSynthEngine() {
 
           // Module 05 drawer faders also drive the live strip filter (the CV detune is anchored to it)
           if (moduleName === 'filter') {
-            ['cutoff', 'resonance'].forEach((paramKey) => {
+            FILTER_GESTURE_KEYS.forEach((paramKey) => {
               if (changedKeys.includes(paramKey) && next[paramKey] !== undefined) {
                 synth.updateLiveParam(track.id, 'filter', paramKey, next[paramKey]);
               }
@@ -404,6 +469,10 @@ export function useSynthEngine() {
             synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
             return;
           }
+          // 02 PITCH depth / glide / glideMode: re-capture the live detune target now (control-rate modulator picks it up).
+          if (moduleName === 'pitch' && changedKeys.some((k) => PITCH_LIVE_KEYS.includes(k))) {
+            synth.syncLiveShaperState(track, getConfigSnapshot());
+          }
           // DRY/WET header mix: live dry/wet tap gains glide immediately; offline buffer re-renders via regen below.
           if (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && (changedKeys.includes('mix') || (ENABLE_GATED_MIX_MODULES.includes(moduleName) && changedKeys.includes('enabled')))) {
             const mixOff = ENABLE_GATED_MIX_MODULES.includes(moduleName) && next.enabled === false;
@@ -411,15 +480,50 @@ export function useSynthEngine() {
           }
           // DRY/WET-only edit: the live taps above already glided; defer the offline re-render (trailing debounce).
           if (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && changedKeys.length === 1 && changedKeys[0] === 'mix') {
-            scheduleMixRegen(track.id);
+            scheduleMixRegen(track.id, moduleName, moduleName === 'pitch');
             return;
           }
           if (REGEN_MODULES.includes(moduleName)) {
+            // 02 PITCH enable / shaper / depth / glide / glideMode while playing: live state already applied above (no
+            // voice restart needed); the PCM bake is coalesced into one trailing hot-swap regen instead of a full restart.
+            if (moduleName === 'pitch' && synth.isPlaying && changedKeys.every((k) => k === 'enabled' || k === 'soundShaper' || PITCH_LIVE_KEYS.includes(k))) {
+              scheduleMixRegen(track.id, moduleName, true);
+              return;
+            }
+            // Shaper-only toggle while the transport plays: voice flags were re-captured live above, so the offline
+            // bake (parity) is coalesced into one trailing regen instead of an immediate full-track PCM rebuild.
+            if (LIVE_SHAPER_MODULES.includes(moduleName) && changedKeys.length === 1 && changedKeys[0] === 'soundShaper' && synth.isPlaying) {
+              scheduleMixRegen(track.id, moduleName);
+              return;
+            }
+            // Drag / wheel keys (pitch, filter, overdrive, density): PCM regen held while the module gesture is active, flushed once on release.
+            const deferKeys = GESTURE_DEFER_KEYS[moduleName];
+            if (deferKeys && changedKeys.every((k) => deferKeys.includes(k)) && isParamGestureActive(moduleName)) {
+              deferredRegen[moduleName].add(track.id);
+              if (moduleName === 'pitch' && changedKeys.some((k) => PITCH_RESTART_KEYS.includes(k))) pitchRestartDeferred.add(track.id);
+              return;
+            }
+            // Discrete change: this immediate regen reads live state and supersedes any held drag entry.
+            deferredRegen[moduleName]?.delete(track.id);
+            hotSwapOnly.delete(track.id); // a discrete edit always restarts voices; drop any stale hot-swap flag
             pendingRegen.add(track.id);
             if (frame === null) frame = requestAnimationFrame(flushRegen);
             return;
           }
 
+          // Stereo Field corridor LEFT / RIGHT: the centre streams to the live panner every tick (panCenter);
+          // the PCM regen is deferred while the gesture is held and committed once on release.
+          if (moduleName === 'pan' && changedKeys.some((k) => PAN_GESTURE_KEYS.includes(k))) {
+            const centre = (Number(next.panLeft ?? -50) + Number(next.panRight ?? 50)) / 2;
+            synth.updateLiveParam(track.id, 'pan', 'panCenter', state.rackBypassed || next.enabled === false ? 0 : centre);
+            if (changedKeys.every((k) => PAN_GESTURE_KEYS.includes(k)) && isParamGestureActive('pan')) {
+              deferredRegen.pan.add(track.id);
+              return;
+            }
+            pendingRegen.add(track.id);
+            if (frame === null) frame = requestAnimationFrame(flushRegen);
+            return;
+          }
           if (moduleName === 'pan' && changedKeys.some((k) => PAN_REGEN_KEYS.includes(k))) {
             pendingRegen.add(track.id);
             if (frame === null) frame = requestAnimationFrame(flushRegen);
@@ -439,9 +543,11 @@ export function useSynthEngine() {
 
     return () => {
       disposed = true;
+      flushRegenRef.current = null;
       unsubscribe();
-      mixTimers.forEach((timer) => clearTimeout(timer));
+      mixTimers.forEach((entry) => clearTimeout(entry.timer));
       mixTimers.clear();
+      unsubscribeGesture();
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [synth, irEngine, getConfigSnapshot]);

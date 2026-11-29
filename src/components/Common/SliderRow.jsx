@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { beginPointerParamGesture, settleParamGesture } from '../../utils/paramGesture.js';
 
 // Scroll-wheel stepping: ~2.5% of (max - min) per notch, ~0.5% fine-tune when Shift is held.
 const WHEEL_STEP_RATIO = 0.025;
@@ -36,7 +37,8 @@ export function SliderRow({
   headerAction,
   detents,
   anchorNorm = null,
-  targetNorm = null
+  targetNorm = null,
+  gestureKey = null
 }) {
   const handleDoubleClick = () => {
     if (defaultValue !== undefined && onChange) {
@@ -47,13 +49,14 @@ export function SliderRow({
   // Non-passive wheel listener (React's onWheel is passive, so preventDefault would be ignored).
   const rowRef = useRef(null);
   const latestRef = useRef(null);
-  latestRef.current = { value, min, max, step, onChange };
+  latestRef.current = { value, min, max, step, onChange, gestureKey };
   useEffect(() => {
     const el = rowRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
       const cur = latestRef.current;
       if (!cur || !cur.onChange) return;
+      if (cur.gestureKey) settleParamGesture(cur.gestureKey);
       e.preventDefault();
       const next = wheelSteppedValue({ value: cur.value, min: cur.min, max: cur.max, step: cur.step, deltaY: e.deltaY, shiftKey: e.shiftKey });
       if (next !== Number(cur.value)) cur.onChange(next);
@@ -86,6 +89,8 @@ export function SliderRow({
           value={value}
           onChange={(e) => onChange && onChange(Number(e.target.value))}
           onDoubleClick={handleDoubleClick}
+          onPointerDown={gestureKey ? () => beginPointerParamGesture(gestureKey) : undefined}
+          onKeyDown={gestureKey ? () => settleParamGesture(gestureKey) : undefined}
           title="Double-click to reset"
         />
         {Number.isFinite(anchorNorm) && (

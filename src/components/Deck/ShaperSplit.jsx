@@ -25,6 +25,8 @@ export const SHAPER_MACROS = Object.freeze({
 
 // Modules whose left-bay header carries the compact inline DRY/WET mix fader (02 / 05 / 06 / 08 / 09 / 10).
 const HEADER_MIX_MODULES = new Set(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
+// DRY/WET gestures for these modules stream live and defer the offline PCM regen; delay / reverb stay live-only (no gesture).
+const MIX_GESTURE_MODULES = new Set(['pitch', 'filter', 'overdrive', 'pan', 'density']);
 
 // Macro target -> rendered fader data-param-key (pitch.slew drives Glide; pan.width drives Modulation Depth).
 const TARGET_PARAM_KEYS = Object.freeze({ slew: 'glide', width: 'depth' });
@@ -243,6 +245,10 @@ export function ShaperSplit({ moduleName, children }) {
   const [invertPref, setInvertPref] = useState(false);
   const depthInverted = Number(depth) !== 0 ? Number(depth) < 0 : invertPref;
   const writeDepth = (mag, inverted) => updateTrackSoundShaper(trackId, moduleName, { depth: mag === 0 ? 0 : (inverted ? -1 : 1) * (mag / 100) });
+  // Polarity follows the store whenever depth is non-zero, so a stale local pref never survives a store write.
+  useEffect(() => {
+    if (Number(depth) !== 0) setInvertPref(Number(depth) < 0);
+  }, [depth]);
   const toggleInvert = () => {
     const next = !depthInverted;
     setInvertPref(next);
@@ -524,6 +530,7 @@ export function ShaperSplit({ moduleName, children }) {
                 value={mixValue}
                 onChange={handleMixChange}
                 dataSlot="c2-module-mix-fader"
+                gestureKey={MIX_GESTURE_MODULES.has(moduleName) ? moduleName : null}
                 hideReadout
               />
               {moduleName === 'reverb' && reverbTarget === 'wet' && enabled && (
@@ -597,7 +604,7 @@ export function ShaperSplit({ moduleName, children }) {
           </button>
         </div>
         {moduleName === 'reverb' && (
-          <div className={`flex items-center gap-3 pl-px transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none select-none'}`} data-slot="c2-shaper-target-row" aria-disabled={!enabled}>
+          <div className={`flex items-center gap-3 px-1 py-0.5 transition-opacity ${enabled ? '' : 'opacity-40 pointer-events-none select-none'}`} data-slot="c2-shaper-target-row" aria-disabled={!enabled}>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">TARGET</span>
             <div className="flex shrink-0" role="radiogroup" aria-label="Sound Shaper target" data-slot="c2-shaper-target">
                 {REVERB_SHAPER_TARGETS.map((t, idx) => (
@@ -727,6 +734,7 @@ export function ShaperSplit({ moduleName, children }) {
           <SliderRow
             dataSlot="c2-shaper-rate"
             label="SWEEP RATE"
+            gestureKey={moduleName}
             value={Math.round(rate * 5) / 5}
             displayValue={getFreeWaveBarLabel(rate)}
             min={0}
@@ -741,6 +749,7 @@ export function ShaperSplit({ moduleName, children }) {
           <SliderRow
             dataSlot="c2-shaper-rate"
             label="DECAY / RATE"
+            gestureKey={moduleName}
             value={rateValue}
             min={0}
             max={100}
@@ -753,6 +762,7 @@ export function ShaperSplit({ moduleName, children }) {
         <SliderRow
           dataSlot="c2-shaper-depth"
           label="TALK DEPTH"
+          gestureKey={moduleName}
           headerAction={<button type="button" data-slot="c2-shaper-depth-invert" aria-pressed={depthInverted} title="Invert TALK DEPTH: sweep below the anchor" onClick={toggleInvert} className={`btn-hw btn-hw-sm whitespace-nowrap shrink-0${depthInverted ? ' is-active' : ''}`}>[ INV ]</button>}
           value={depthMag}
           displayValue={moduleName === 'pan' ? `${depthInverted && depthMag > 0 ? '-' : ''}${depthMag}%` : `${Math.abs(Math.round((Number(depth) || 0) * 100))}%`}

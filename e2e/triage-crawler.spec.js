@@ -28,7 +28,6 @@ const MIX_FADER = `${REVERB_LAB} [data-slot="c2-module-mix"] [data-slot="c2-modu
 const liveWetCount = (d) => [
   ...d.tracks.map((t) => t.voiceReverbGain),
   d.master.wetGain,
-  ...d.labAuditions.map((a) => a.wetGain)
 ].filter((g) => g !== null && g !== 0).length;
 const probe = (page, fn, arg) => page.evaluate(([name, a]) => window.__EOSS_PROBE__[name](a), [fn, arg]);
 // Close every open floating lab so the rack C2 jewel is not covered by a lab overlay.

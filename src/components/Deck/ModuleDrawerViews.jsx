@@ -34,10 +34,10 @@ function PitchControls() {
   const telemetry = pitchTelemetryNorms(p.depth, { ...createSoundShaper(), ...(p.soundShaper || {}) });
   return (
     <>
-      <DrawerFader paramKey="depth" label="Modulation Depth" value={p.depth} min={0} max={100} defaultValue={50} unit="%" anchorNorm={telemetry.anchorNorm} targetNorm={telemetry.targetNorm} onChange={(v) => s('depth', v)} />
-      <DrawerFader paramKey="register" label="Octave" value={p.register} displayValue={`${p.register > 0 ? '+' : ''}${p.register} (${p.register === 0 ? 'Normal' : p.register > 0 ? 'High' : 'Sub'})`} min={-2} max={2} defaultValue={0} onChange={(v) => s('register', v)} />
-      <DrawerFader paramKey="snap" label="Tune to Scale" value={p.snap} displayValue={`${p.snap}% (${p.snap === 0 ? 'Raw Drift' : p.snap === 100 ? 'Quantized' : 'Blended'})`} min={0} max={100} defaultValue={0} onChange={(v) => s('snap', v)} />
-      <DrawerFader paramKey="glide" label="Glide / Portamento" value={p.glide} min={0} max={200} step={5} defaultValue={0} unit=" ms" onChange={(v) => s('glide', v)} />
+      <DrawerFader paramKey="depth" gestureKey="pitch" label="Modulation Depth" value={p.depth} min={0} max={100} defaultValue={50} unit="%" anchorNorm={telemetry.anchorNorm} targetNorm={telemetry.targetNorm} onChange={(v) => s('depth', v)} />
+      <DrawerFader paramKey="register" gestureKey="pitch" label="Octave" value={p.register} displayValue={`${p.register > 0 ? '+' : ''}${p.register} (${p.register === 0 ? 'Normal' : p.register > 0 ? 'High' : 'Sub'})`} min={-2} max={2} defaultValue={0} onChange={(v) => s('register', v)} />
+      <DrawerFader paramKey="snap" gestureKey="pitch" label="Tune to Scale" value={p.snap} displayValue={`${p.snap}% (${p.snap === 0 ? 'Raw Drift' : p.snap === 100 ? 'Quantized' : 'Blended'})`} min={0} max={100} defaultValue={0} onChange={(v) => s('snap', v)} />
+      <DrawerFader paramKey="glide" gestureKey="pitch" label="Glide / Portamento" value={p.glide} min={0} max={200} step={5} defaultValue={0} unit=" ms" onChange={(v) => s('glide', v)} />
       <div className="mode-dropdown-bar" style={{ marginTop: '8px' }}>
         <span className="mode-dropdown-label">Glide Mode</span>
         <div role="radiogroup" aria-label="Pitch glide mode" data-slot="c2-pitch-glide-mode" className="flex gap-1">
