@@ -4,7 +4,6 @@ import { ShaperSplit, reverbTelemetryNorms } from '../Deck/ShaperSplit.jsx';
 import { DrawerFader } from '../Deck/ModuleDrawerViews.jsx';
 import { REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S, REVERB_PRESET_NAMES, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ, resolveReverbMode, resolveReverbShaperTarget, buildReverbCircuitIR, decayFromNorm, normFromDecay } from '../../dsp/reverbCircuits.js';
 import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
-import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 
 // Compact 2-bay 04 REVERB (SPACE BLOOM). Pure presentation over mappingModules.reverb (the single canonical source).
 const PREVIEW_H = 28;
@@ -73,38 +72,6 @@ export function ReverbLabView() {
     const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, modulation, sampleRate: 44100 });
     drawPreview(canvasRef.current, ir, preDelay, color);
   }, [mode, decay, highDamp, preDelay, lowCut, size, diffusion, modulation, color]);
-
-  // Always-live in-situ audition (SynthEngine.createLabAudition): while the transport plays, the track-sum bus is
-  // streamed through the same circuit IR (wet tail only). Live knobs push through handle.update() without a rebuild.
-  const auditionRef = useRef(null);
-  const auditionParamsRef = useRef({});
-  auditionParamsRef.current = { preDelay, damp: highDamp, lowCut, mix, enabled: rev.enabled !== false && !rackBypassed };
-  const isPlaying = useAppStore((s) => s.isPlaying);
-  useEffect(() => {
-    const stop = () => {
-      const a = auditionRef.current;
-      if (a) { try { a.handle.stop(); } catch (e) { /* noop */ } auditionRef.current = null; }
-    };
-    if (!isPlaying) { stop(); return undefined; }
-    let cancelled = false;
-    (async () => {
-      const synth = getActiveSynthEngine();
-      if (!synth) return;
-      synth.initAudioContext();
-      if (synth.audioCtx.state === 'suspended') await synth.audioCtx.resume();
-      if (cancelled) return;
-      stop();
-      const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, modulation, sampleRate: 44100 });
-      const handle = synth.createLabAudition({ buffer: ir, ...auditionParamsRef.current });
-      if (handle) auditionRef.current = { handle };
-    })();
-    return () => { cancelled = true; stop(); };
-  }, [isPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const a = auditionRef.current;
-    if (a?.handle) a.handle.update(auditionParamsRef.current);
-  }, [preDelay, highDamp, lowCut, mix, rev.enabled, rackBypassed]);
 
   const shaperTarget = resolveReverbShaperTarget(useAppStore((s) => s.reverbShaperTarget));
   const diffTel = reverbTelemetryNorms(diffusion, shaper, 'diffusion');

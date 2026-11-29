@@ -70,6 +70,31 @@ export function resolveDatasetId(id) {
   return Object.prototype.hasOwnProperty.call(LEGACY_DATASET_ALIASES, id) ? LEGACY_DATASET_ALIASES[id] : id;
 }
 
+/** Physical-exciter domain for each locked stock category; any other category resolves to 'neutral'. */
+const EXCITER_DOMAIN_BY_CATEGORY = Object.freeze({
+  'pulsars-magnetars': 'pulsar',
+  'gravitational-waves': 'gravitational',
+  'exoplanet-transits': 'exoplanet',
+  'solar-heliophysics': 'solar',
+  'cosmological-surveys': 'cosmological',
+  'orbital-resonances': 'orbital'
+});
+
+/**
+ * Maps a stock category id (or a stock/legacy dataset id) to its physical-exciter domain.
+ * Custom, unknown, or non-string inputs resolve to 'neutral'.
+ */
+export function resolveExciterDomain(input) {
+  if (typeof input !== 'string') return 'neutral';
+  const category = STOCK_CATEGORIES.some((c) => c.id === input)
+    ? input
+    : REGISTRY_BY_ID.get(resolveDatasetId(input))?.category;
+  return category && Object.prototype.hasOwnProperty.call(EXCITER_DOMAIN_BY_CATEGORY, category)
+    ? EXCITER_DOMAIN_BY_CATEGORY[category]
+    : 'neutral';
+}
+
+
 /**
  * Loads a stock target from the telemetry registry (accepts legacy ids via the alias map).
  * Returns null for unknown ids (e.g. custom_ ingests).

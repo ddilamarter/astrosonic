@@ -1,4 +1,5 @@
-import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
+import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId, resolveExciterDomain } from '../data/telemetryLoader.js';
+import { createPhysicalExciterState, renderExciterSample, EXCITER_MODES } from './physicalExciter.js';
 import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
 import {
     computeFilterVocalWah, computeOverdriveGritPulse, computeDelayDubThrow,
@@ -760,146 +761,6 @@ export class SynthEngine {
     }
 
 
-
-    /**
-     * Reverb Lab in-situ audition. Builds an isolated send/return on the synth AudioContext:
-     *   masterSumNode (tap) -> send -> predelay -> convolver -> lowpass -> highpass -> wet -> masterGain
-     * Always live: only the wet tail is added (the dry signal already plays through the normal chain).
-     * `buffer` may be any AudioBuffer-like object (getChannelData / numberOfChannels / length / sampleRate).
-     * Returns { ctx, startedAt, duration, update(params), setBuffer(buf), stop() }.
-     */
-    createLabAudition({ buffer, preDelay = 0, damp = 20000, lowCut = 20, mix = 30, enabled = true } = {}) {
-        this.initAudioContext();
-        const ctx = this.audioCtx;
-        if (!buffer || !this.masterGainNode) return null;
-
-        const toCtxBuffer = (src) => {
-            const ch = Math.min(2, src.numberOfChannels || 1);
-            const ratio = src.sampleRate / ctx.sampleRate;
-            const len = Math.max(1, Math.floor(src.length / ratio));
-            const out = ctx.createBuffer(ch, len, ctx.sampleRate);
-            for (let c = 0; c < ch; c++) {
-                const s = src.getChannelData(c);
-                const d = out.getChannelData(c);
-                if (ratio === 1) {
-                    d.set(s.subarray(0, len));
-                } else {
-                    for (let i = 0; i < len; i++) {
-                        const p = i * ratio;
-                        const i0 = Math.floor(p);
-                        const f = p - i0;
-                        d[i] = (s[i0] || 0) * (1 - f) + (s[Math.min(s.length - 1, i0 + 1)] || 0) * f;
-                    }
-                }
-            }
-            return out;
-        };
-
-        const send = ctx.createGain();
-        const delay = ctx.createDelay(1.0);
-        let convolver = ctx.createConvolver();
-        convolver.normalize = true;
-        convolver.buffer = toCtxBuffer(buffer);
-        const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        // Live DAMP lowpass on the wet return (parks at 20 kHz = transparent; swept by the WET/DAMP shaper tick).
-        const dampFilter = ctx.createBiquadFilter();
-        dampFilter.type = 'lowpass';
-        dampFilter.frequency.value = 20000;
-        dampFilter.Q.value = 0.707;
-        const wet = ctx.createGain(); wet.gain.value = 0;
-        const out = ctx.createGain();
-        out.gain.value = 1.0;
-
-        send.connect(delay);
-        delay.connect(convolver);
-        convolver.connect(lp);
-        lp.connect(hp);
-        hp.connect(dampFilter);
-        dampFilter.connect(wet);
-        wet.connect(out);
-
-        this.masterSumNode.connect(send);
-        out.connect(this.masterGainNode);
-
-        // Live-audition registry (read-only probe surface): wet gain + module-enabled state per open Reverb Lab handle.
-        let labEnabled = enabled;
-        let labWetBase = 0;
-        const labEntry = {
-            wetGain: wet,
-            enabled: () => labEnabled,
-            // Live WET shaper: gates / ducks the audition return with the same reverbWetGain the offline render uses.
-            applyShaper: (timeSec) => {
-                if (!labEnabled) return;
-                const tr = (useAppStore.getState().tracks || []).find((x) => x.id === useAppStore.getState().selectedTrackId) || (useAppStore.getState().tracks || [])[0];
-                const rv = tr?.mappingModules?.reverb;
-                const st = useAppStore.getState();
-                const shaperLive = Boolean(rv?.soundShaper?.enabled) && st.rackBypassed !== true;
-                const target = resolveReverbShaperTarget(st.reverbShaperTarget);
-                const on = shaperLive && target === 'wet';
-                const g = on ? reverbWetGain(rv.soundShaper, timeSec, this.currentBpm || 120) : 1;
-                wet.gain.cancelScheduledValues(ctx.currentTime);
-                wet.gain.setTargetAtTime(labWetBase * g, ctx.currentTime, 0.008);
-                // DAMP: log-sweep 500 Hz..18 kHz with the shaper excursion (INV / TALK DEPTH respected); else park at 20 kHz.
-                const sweep = shaperLive && target === 'highDamp';
-                const e = sweep ? reverbShaperExcursion(rv.soundShaper, timeSec, this.currentBpm || 120) : 0;
-                const lo = Math.log(500); const hi = Math.log(18000);
-                const modFreqHz = sweep ? Math.exp(lo + (hi - lo) * e) : 20000;
-                dampFilter.frequency.setTargetAtTime(modFreqHz, ctx.currentTime, 0.015);
-            },
-        };
-        this._labAuditions = this._labAuditions || new Set();
-        this._labAuditions.add(labEntry);
-        const update = (p = {}) => {
-            if (p.enabled !== undefined) labEnabled = p.enabled !== false;
-            const t = ctx.currentTime;
-            const mixN = Math.max(0, Math.min(100, Number(p.mix ?? mix))) / 100;
-            const theta = mixN * (Math.PI / 2);
-            const hz = Math.max(800, Math.min(20000, Number(p.damp ?? damp) || 20000));
-            const lc = Math.max(20, Math.min(1000, Number(p.lowCut ?? lowCut) || 20));
-            const pd = Math.max(0, Math.min(1, Number(p.preDelay ?? preDelay) / 1000));
-            delay.delayTime.setTargetAtTime(pd, t, 0.01);
-            lp.frequency.setTargetAtTime(hz, t, 0.01);
-            hp.frequency.setTargetAtTime(lc, t, 0.01);
-            labWetBase = labEnabled ? Math.sin(theta) * 0.8 : 0;
-            wet.gain.setTargetAtTime(labWetBase, t, labEnabled ? 0.01 : 0.015);
-        };
-        update({});
-
-        const handle = {
-            ctx,
-            startedAt: ctx.currentTime,
-            duration: buffer.duration || buffer.length / buffer.sampleRate,
-            update,
-            setBuffer: (newBuffer) => {
-                if (!newBuffer || !this.audioCtx) return;
-                try {
-                    // Disconnect and rebuild the convolver to avoid Blink InvalidStateError on re-assignment
-                    if (convolver) {
-                        try { delay.disconnect(convolver); } catch (e) { /* not connected */ }
-                        try { convolver.disconnect(); } catch (e) { /* not connected */ }
-                    }
-                    convolver = this.audioCtx.createConvolver();
-                    convolver.normalize = true;
-                    convolver.buffer = toCtxBuffer(newBuffer);
-                    delay.connect(convolver);
-                    convolver.connect(lp);
-                } catch (e) {
-                    console.warn('[LiveAudition] Convolver swap handled:', e);
-                }
-            },
-            stop: () => {
-                this._labAuditions?.delete(labEntry);
-                try { this.masterSumNode.disconnect(send); } catch (e) { /* noop */ }
-                [send, delay, convolver, lp, hp, wet, out].forEach((n) => {
-                    try { n && n.disconnect(); } catch (e) { /* noop */ }
-                });
-            },
-        };
-        return handle;
-    }
 
     /**
      * Auto-initializing Getter for Master Analyser Node
@@ -1847,25 +1708,111 @@ export class SynthEngine {
      * 02 PITCH DRY/WET (offline): renders the unshifted PCM (mapPitch off, fresh DSP state) and blends it into the
      * shifted PCM in place: out = dry * (1 - w) + wet * w, w = mix / 100. Returns the dry L/R channels.
      */
+    /**
+     * Mix-only cache key for the 02 PITCH wet + unshifted dry renders. Every input except pitch.mix feeds the key, so a
+     * DRY/WET-only edit reuses the cached renders and only re-blends. Returns null (no cache) when it cannot serialize.
+     */
+    _pitchRawSignature(track, cfg, st) {
+        try {
+            const mm = track.mappingModules || {};
+            const mmKey = mm.pitch ? { ...mm, pitch: { ...mm.pitch, mix: 0 } } : mm;
+            const cfgKey = { ...cfg, pitchMix: 0 };
+            delete cfgKey.irEngineInstance;
+            return JSON.stringify([cfgKey, { ...track, mappingModules: mmKey }, st.audioDataSize,
+                st.customRecipe ?? null, st.customArchetype ?? null, st.customPeriodMs ?? null]);
+        } catch (err) {
+            return null;
+        }
+    }
+
+    /**
+     * Serialized key for everything upstream of the post-shaper stage. Excludes only the pitch shaper (signed depth,
+     * so [ INV ] re-uses the synthesis) and pitch.mix (DRY/WET blends after synthesis). Null when it cannot serialize.
+     */
+    _pitchPreShaperSignature(track, cfg, st) {
+        try {
+            const mm = track.mappingModules || {};
+            const mmKey = mm.pitch ? { ...mm, pitch: { ...mm.pitch, mix: 0, soundShaper: null } } : mm;
+            const cfgKey = { ...cfg, pitchMix: 0, pitchShaper: null };
+            delete cfgKey.irEngineInstance;
+            return JSON.stringify([cfgKey, { ...track, mappingModules: mmKey }, st.audioDataSize,
+                st.customRecipe ?? null, st.customArchetype ?? null, st.customPeriodMs ?? null]);
+        } catch (err) {
+            return null;
+        }
+    }
+
+    /**
+     * Copies every field the post-shaper stage reads (arrays by value, state objects by deep copy) so a cache hit
+     * re-runs only the post stage with identical inputs. No shared mutable references with the live render state.
+     */
+    _snapshotPreShaperState(st) {
+        const size = st.audioDataSize;
+        return {
+            audioData: st.audioData.slice(0, size),
+            audioDataL: st.audioDataL.slice(0, size),
+            audioDataR: st.audioDataR.slice(0, size),
+            telemetryData: st.telemetryData.slice(0, size),
+            dspState: JSON.parse(JSON.stringify(st.dspState)),
+            repeatMode: st.repeatMode,
+            tileCycles: st.tileCycles,
+            reverbState: JSON.parse(JSON.stringify(st.reverbState, (k, v) => (k === 'irEngine' ? null : v))),
+            reverbIrEngine: st.reverbState ? st.reverbState.irEngine : null,
+            postCarry: st.postCarry ? { ...st.postCarry } : null,
+        };
+    }
+
+    _restorePreShaperState(st, snap) {
+        const size = st.audioDataSize;
+        st.audioData.set(snap.audioData.subarray(0, size));
+        st.audioDataL.set(snap.audioDataL.subarray(0, size));
+        st.audioDataR.set(snap.audioDataR.subarray(0, size));
+        st.telemetryData.set(snap.telemetryData.subarray(0, size));
+        st.dspState = JSON.parse(JSON.stringify(snap.dspState));
+        st.repeatMode = snap.repeatMode;
+        st.tileCycles = snap.tileCycles;
+        st.reverbState = { ...JSON.parse(JSON.stringify(snap.reverbState)), irEngine: snap.reverbIrEngine };
+        st.postCarry = snap.postCarry ? { ...snap.postCarry } : null;
+    }
+
+    /** Copies the live render arrays (shifted PCM + telemetry) so a later render can reuse them without re-rendering. */
+    _snapshotPitchWet(st) {
+        const size = st.audioDataSize;
+        return {
+            m: st.audioData.slice(0, size),
+            l: st.audioDataL.slice(0, size),
+            r: st.audioDataR.slice(0, size),
+            tel: st.telemetryData.slice(0, size),
+        };
+    }
+
+    _restorePitchWet(st, wet) {
+        st.telemetryData.set(wet.tel);
+        st.audioData.set(wet.m);
+        st.audioDataL.set(wet.l);
+        st.audioDataR.set(wet.r);
+    }
+
+    /**
+     * 02 PITCH DRY/WET (offline): blends the unshifted PCM into the shifted PCM already held in st (out = dry * (1 - w) +
+     * wet * w). The unshifted render is memoised on st.pitchRawCache.dry, so a mix-only edit costs a blend, not a render.
+     */
     async _renderPitchDryPCM(st, cfg, pitchMix) {
         const size = st.audioDataSize;
-        const wetM = st.audioData.slice(0, size);
-        const wetL = st.audioDataL.slice(0, size);
-        const wetR = st.audioDataR.slice(0, size);
-        const telWet = st.telemetryData.slice(0, size);
-        st.dspState = JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE));
-        await this._renderTrackPCM(st, { ...cfg, mapPitch: false });
-        const dryM = st.audioData.slice(0, size);
-        const dryL = st.audioDataL.slice(0, size);
-        const dryR = st.audioDataR.slice(0, size);
-        st.telemetryData.set(telWet);
-        st.audioData.set(wetM);
-        st.audioDataL.set(wetL);
-        st.audioDataR.set(wetR);
-        dspMixBlend(st.audioData, dryM, size, pitchMix);
-        dspMixBlend(st.audioDataL, dryL, size, pitchMix);
-        dspMixBlend(st.audioDataR, dryR, size, pitchMix);
-        return { l: dryL, r: dryR };
+        const entry = st.pitchRawCache || null;
+        let dry = entry ? entry.dry : null;
+        if (!dry) {
+            const wet = entry ? entry.wet : this._snapshotPitchWet(st);
+            st.dspState = JSON.parse(JSON.stringify(DSP_STATE_TEMPLATE));
+            await this._renderTrackPCM(st, { ...cfg, mapPitch: false });
+            dry = this._snapshotPitchWet(st);
+            if (entry) entry.dry = dry;
+            this._restorePitchWet(st, wet);
+        }
+        dspMixBlend(st.audioData, dry.m, size, pitchMix);
+        dspMixBlend(st.audioDataL, dry.l, size, pitchMix);
+        dspMixBlend(st.audioDataR, dry.r, size, pitchMix);
+        return { l: dry.l, r: dry.r };
     }
 
     /** Halts, disconnects and nulls the 02 PITCH parallel dry voice and its gain (idempotent). */
@@ -2373,7 +2320,6 @@ export class SynthEngine {
                 this._applyModuleShaperLive(voice, clock.timeSec);
                 this._recordDspTap(trackId, voice);
             }
-            if (this._labAuditions) this._labAuditions.forEach((a) => a.applyShaper?.(clock.timeSec));
             this._applyLiveReverbShaper(clock.timeSec);
         }, 20);
     }
@@ -3222,9 +3168,14 @@ export class SynthEngine {
         cfg.isBypassed = flags.isBypassed; // pass to _renderTrackPCM for RAW path decision
         // Vault / custom_* sanitized assets with every Zone C2 module idle (or [ RAW ]) share the Vault RAW calibration.
         const anyC2Active = TRACK_FLAG_MODULES.some((k) => Boolean(flags[k]));
-        cfg.vaultRawRoute = String(track?.dataType || '').startsWith('custom_') && !anyC2Active;
+        // Zone C1 EXCITER: non-harmonic exciters bypass the Vault RAW preview so they actually render (mirrors TerraSonic).
+        const exciterMode = EXCITER_MODES.includes(track?.exciterMode) ? track.exciterMode : 'harmonic';
+        cfg.vaultRawRoute = String(track?.dataType || '').startsWith('custom_') && !anyC2Active && exciterMode === 'harmonic';
         // C1 TILT (-100..+100 %). RAW bypass is applied in _renderTrackPCM via isBypassed.
         cfg.tilt = Math.max(-100, Math.min(100, Number(track?.mixer?.tilt) || 0));
+        // Zone C1 EXCITER: HARMONIC (default) is a bypass; the domain comes from the track's dataset category.
+        cfg.exciterMode = exciterMode;
+        cfg.exciterDomain = resolveExciterDomain(track?.dataType);
         
         // C2 Dynamics full parameter wiring (expander vs compressor topology, floor, depth, drive, smooth)
         if (cfg.dynComp && mm.velocity) {
@@ -3303,8 +3254,29 @@ export class SynthEngine {
             }
         }
 
-        await this._renderTrackPCM(st, cfg);
         const pitchMix = cfg.mapPitch ? dspMixWet(cfg.pitchMix) : 100;
+        // Identical inputs (every field except pitch.mix) reuse the cached shifted render: a DRY/WET-only edit re-blends.
+        const pitchSig = cfg.mapPitch ? this._pitchRawSignature(track, cfg, st) : null;
+        // Pre-shaper cache: synthesis is keyed without the post-shaper inputs (pitch shaper incl. signed depth, mix).
+        const preSig = cfg.mapPitch ? this._pitchPreShaperSignature(track, cfg, st) : null;
+        if (preSig && st.pitchPreShaperCache && st.pitchPreShaperCache.sig === preSig) {
+            this._restorePreShaperState(st, st.pitchPreShaperCache.snap);
+            const hitExciterDspMode = (cfg.exciterMode && cfg.exciterMode !== 'harmonic' && EXCITER_MODES.includes(cfg.exciterMode)) ? cfg.exciterMode : undefined;
+            await this._renderTrackPostShaperPCM(st, cfg, hitExciterDspMode);
+            const prevDry = st.pitchRawCache && st.pitchRawCache.dryKey === preSig ? st.pitchRawCache.dry : null;
+            st.pitchRawCache = pitchSig ? { sig: pitchSig, dryKey: preSig, wet: this._snapshotPitchWet(st), dry: prevDry } : null;
+        } else if (pitchSig && st.pitchRawCache && st.pitchRawCache.sig === pitchSig) {
+            this._restorePitchWet(st, st.pitchRawCache.wet);
+        } else {
+            st.pitchPreShaperCache = null;
+            st.pitchPreShaperSig = preSig;
+            try {
+                await this._renderTrackPCM(st, cfg);
+            } finally {
+                st.pitchPreShaperSig = null;
+            }
+            st.pitchRawCache = pitchSig ? { sig: pitchSig, dryKey: preSig, wet: this._snapshotPitchWet(st), dry: null } : null;
+        }
         const pitchDry = (cfg.mapPitch && pitchMix < 100) ? await this._renderPitchDryPCM(st, cfg, pitchMix) : null;
 
         const buffer = this.audioCtx.createBuffer(2, st.audioDataSize, 44100);
@@ -4641,6 +4613,31 @@ export class SynthEngine {
         } // end deterministic two-pass stock render
 
 
+        // Zone C1 EXCITER: non-harmonic modes REPLACE the HARMONIC signal with the telemetry-driven exciter source BEFORE Filter so Filter shapes the exciter output.
+        // HARMONIC / invalid skips state creation and per-sample calls entirely (bit-identical bypass).
+        // Non-harmonic exciters (pulse / chime / shard / contour) are rendered per-sample here, with pitch, velocity and rhythm
+        // flowing through the same processFreq / processVelocity / processDensity stages used by the other modules.
+        const exciterDspMode = (config && config.exciterMode && config.exciterMode !== 'harmonic' && EXCITER_MODES.includes(config.exciterMode))
+            ? config.exciterMode : undefined;
+        if (exciterDspMode) {
+            const exciterState = createPhysicalExciterState(PCM_SR, exciterDspMode, undefined, { domain: config.exciterDomain });
+            const exciterVel = { val: 0 };
+            // Per-sample pitch path: Octave, Tune to Scale and Glide all flow through processFreq (clean state at the register).
+            const exciterPitch = { val: tonicFreq * octMultiplier };
+            for (let i = 0; i < audioDataSize; i++) {
+                const env = telemetryData[i] || 0;
+                const sampleFreq = processFreq(tonicFreq * octMultiplier, exciterPitch);
+                const rawExciter = renderExciterSample(exciterState, {
+                    val: env,
+                    freq: sampleFreq,
+                    velGain: processVelocity(env, exciterVel)
+                });
+                // Rhythm gates the exciter output directly (dry = unity), so resting steps fall silent.
+                const denseGain = processDensity(i, env);
+                audioData[i] = Math.max(-1, Math.min(1, rawExciter * denseGain));
+            }
+        }
+
         // 05 FILTER DRY/WET: dry copy captured before VOCAL WAH (offline static filter is bypassed, so this is pre-filter).
         // Blend runs whenever the module is mapped and mix < 100 (with or without the Sound Shaper).
         const filterMix = (config && config.mapFilter) ? dspMixWet(config.filterMix) : 100;
@@ -4667,6 +4664,27 @@ export class SynthEngine {
             const rawScale = (PREVIEW_BUFFER_PEAK * panLawComp * customFilterMakeup) / 0.8;
             for (let i = 0; i < audioDataSize; i++) audioData[i] *= rawScale;
         }
+
+        // Carry synthesis-scope locals for the post-shaper stage (snapshot only; the stage still runs inline here).
+        st.postCarry = { customNeutralGain, customLevelCal, customFilterMakeup };
+        // Pre-shaper snapshot (one-shot): taken after synthesis and BEFORE _renderTrackPostShaperPCM mutates audioData.
+        // Only the wet render of a pre-shaper cache miss arms st.pitchPreShaperSig, so dry / other passes never capture.
+        if (st.pitchPreShaperSig && config && config.mapPitch) {
+            st.pitchPreShaperCache = { sig: st.pitchPreShaperSig, snap: this._snapshotPreShaperState(st) };
+        }
+        st.pitchPreShaperSig = null;
+
+        await this._renderTrackPostShaperPCM(st, config, exciterDspMode);
+    }
+
+    /**
+     * Post-synthesis stage of _renderTrackPCM: Sound Shaper pitch (VOCAL GLIDE), overdrive, delay (bypassed offline),
+     * density, tilt, pan, reverb, EQ, compressor and loop tail-wrap, in the original order. Reads only st and config
+     * plus the exciterDspMode flag; the synthesis-scope carries live on st.postCarry (set before the shaper).
+     */
+    async _renderTrackPostShaperPCM(st, config, exciterDspMode) {
+        const audioDataSize = st.audioDataSize;
+        const audioData = st.audioData;
 
         // 02 PITCH VOCAL GLIDE (shaper ON only): post-render variable-rate resampler, matching live sourceNode.detune
         // DRY/WET harmonizer: when mix < 100 the unshifted dry copy is captured here and blended back after the shift.
@@ -4745,7 +4763,8 @@ export class SynthEngine {
         // 0% === module off: mix 0 or enabled=false skips the gate and the blend (dry = ungated signal, delta < 1e-6)
         const densityOn = Boolean(config && config.mapDensity);
         const densityMix = densityOn ? dspMixWet(config.densityMix) : 0;
-        const densityGateActive = Boolean(config && config.kineticGate && densityOn && densityMix > 0);
+        // Non-harmonic exciter tracks are already gated per-sample at the exciter stage (line ~4519); skip the redundant post-normalization gate to avoid double-gating.
+        const densityGateActive = Boolean(config && config.kineticGate && densityOn && densityMix > 0) && !exciterDspMode;
         const densityDryBuf = (densityGateActive && densityMix < 100) ? audioData.slice(0, audioDataSize) : null;
         if (densityGateActive) {
             const bpmGate = Number(config.tempo) || this.currentBpm || 120;
