@@ -325,6 +325,14 @@ export function summarizeReverbDiagnostics(synth, tracks = [], selectedTrackId =
     const rev = t?.mappingModules?.reverb || {};
     const voice = synth?.trackVoices?.get(t.id) || null;
     const st = synth?._renderStates?.get(t.id) || null;
+    const depths = voice?.modNodes?.reverbDepth || {};
+    // Reverb-wet attenuverters are keyed by mod destination label (matches /RVB|REVERB/); collect every one that carries a stored reverb depth.
+    const attenuverters = Object.entries(voice?.modNodes?.bySource || {}).flatMap(([sourceId, byDest]) =>
+      Object.keys(byDest || {})
+        .filter((destKey) => /RVB|REVERB/i.test(destKey) && depths[sourceId]?.[destKey] !== undefined)
+        .map((destKey) => byDest[destKey])
+    ).filter(Boolean);
+    const shaper = voice?.reverbLive?.shaper || null;
     return {
       id: t.id,
       selected: t.id === selectedTrackId,
@@ -333,7 +341,12 @@ export function summarizeReverbDiagnostics(synth, tracks = [], selectedTrackId =
       voiceReverbEnabled: voice ? voice.reverbEnabled === true : null,
       voiceReverbGain: gainOf(voice?.reverbGain),
       hasVoiceBuffer: Boolean(voice?.buffer),
-      renderedWithReverb: st ? st.reverbState?.baked === true : null
+      renderedWithReverb: st ? st.reverbState?.baked === true : null,
+      reverbModDepth: Object.values(depths).flatMap((byDest) => Object.values(byDest || {})),
+      reverbAttenuverterGain: attenuverters.map((n) => gainOf(n)),
+      shaperEnabled: Boolean(shaper && shaper.enabled),
+      shaperTarget: voice?.reverbLive?.shaperTarget ?? null,
+      shaperDepth: Number(shaper?.depth) || 0
     };
   });
   return {

@@ -6,7 +6,7 @@ import { L2Fader } from '../Primitives/L2Fader.jsx';
 import { normalizeModuleMix } from '../../store/useAppStore.js';
 import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js';
 import {
-  computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel,
+  computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel, shaperTimeSec,
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
 } from '../../dsp/soundShaperEngine.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
@@ -79,6 +79,11 @@ export const GHOST_NEEDLE_COUNT = Object.freeze({ pitch: 2, overdrive: 1, pan: 1
 // 08 PAN corridor thumbs report a 0-1000 track index; these bounds map it to the -100..+100 UI units.
 const PAN_RANGE_MIN = -100;
 const PAN_RANGE_MAX = 100;
+
+// DRY/WET header fader geometry (L2Fader compact, horizontal, length 96): the rail sits on the real travel, not a fixed width.
+// Cap half-width is CAP_LONG/2 = 12px (compact capLong 24); travel = length = 96px.
+const MIX_FADER_TRAVEL_PX = 96;
+const MIX_FADER_CAP_HALF = 12;
 
 // Left Bay corridor/fader thumb: the data-param-key sits on the <input> itself (L2CorridorSlider) or on a wrapper.
 const faderInput = (bay, key) => bay.querySelector(
@@ -428,7 +433,7 @@ export function ShaperSplit({ moduleName, children }) {
       if (!bay) return;
       const target = resolveReverbShaperTarget(useAppStore.getState().reverbShaperTarget);
       const anchor = target === 'wet'
-        ? bay.querySelector('[data-slot="c2-wet-pip-rail"]')
+        ? bay.querySelector('[data-slot="c2-module-mix-fader-slit"]') // WET ghost rides the real DRY/WET fader travel (slit spans exactly the cap travel)
         : faderInput(bay, REVERB_TARGET_KEY[target]);
       if (!anchor) return;
       // WET anchors on the DRY/WET mix (%). SIZE / DIFF are already 0..100 %. HIGH DAMP's slider runs in Hz, so map it onto its 0..100 % track.
@@ -477,6 +482,7 @@ export function ShaperSplit({ moduleName, children }) {
       const bpm = Math.max(40, Number(useAppStore.getState().bpm) || 120);
       const stepSec = stepSecondsFor(cfg.stepDiv, bpm);
       const timeSec = clock.timeSec;
+      const shaperT = shaperTimeSec(cfg, clock);
       const pos = (timeSec / stepSec) % STEP_COUNT;
       const activeIdx = Math.floor(pos);
       stepRefs.current.forEach((el, k) => {
@@ -486,13 +492,13 @@ export function ShaperSplit({ moduleName, children }) {
         el.style.transform = on ? 'scale(1.1)' : 'scale(1)';
         el.style.boxShadow = on ? '0 0 10px var(--accent)' : 'none';
       });
-      if (isVocalWah) renderVocalWah(cfg, timeSec, bpm);
-      else if (moduleName === 'pan') renderPanOrbit(cfg, timeSec, bpm);
-      else if (moduleName === 'overdrive') renderOverdriveGrit(cfg, timeSec, bpm);
-      else if (moduleName === 'delay') renderDelayDub(cfg, timeSec, bpm);
-      else if (moduleName === 'pitch') renderPitchDepth(cfg, timeSec, bpm);
-      else if (moduleName === 'reverb') renderReverbBloom(cfg, timeSec, bpm);
-      else renderFaderGhosts(cfg, timeSec, bpm);
+      if (isVocalWah) renderVocalWah(cfg, shaperT, bpm);
+      else if (moduleName === 'pan') renderPanOrbit(cfg, shaperT, bpm);
+      else if (moduleName === 'overdrive') renderOverdriveGrit(cfg, shaperT, bpm);
+      else if (moduleName === 'delay') renderDelayDub(cfg, shaperT, bpm);
+      else if (moduleName === 'pitch') renderPitchDepth(cfg, shaperT, bpm);
+      else if (moduleName === 'reverb') renderReverbBloom(cfg, shaperT, bpm);
+      else renderFaderGhosts(cfg, shaperT, bpm);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -537,7 +543,7 @@ export function ShaperSplit({ moduleName, children }) {
                 <div
                   data-slot="c2-wet-pip-rail"
                   className="pointer-events-none absolute"
-                  style={{ left: 12, width: 96, top: '50%', height: 0 }}
+                  style={{ left: MIX_FADER_CAP_HALF, width: MIX_FADER_TRAVEL_PX, top: '50%', height: 0 }}
                 >
                   <div
                     data-slot="c2-anchor-dot"

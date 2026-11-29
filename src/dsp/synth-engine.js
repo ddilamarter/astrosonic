@@ -3,7 +3,7 @@ import { createPhysicalExciterState, renderExciterSample, EXCITER_MODES } from '
 import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
 import {
     computeFilterVocalWah, computeOverdriveGritPulse, computeDelayDubThrow,
-    computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper,
+    computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper, shaperTimeSec,
 } from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
 import { buildReverbCircuitIR, reverbWetGain, reverbShaperExcursion, resolveReverbShaperTarget, resolveReverbMode, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S } from './reverbCircuits.js';
@@ -1237,7 +1237,7 @@ export class SynthEngine {
         // 04 REVERB: per-voice insert from THIS track's mappingModules.reverb (RAW / disabled => send hard-closed).
         this._applyVoiceReverb(voice, resolveTrackReverbParams(track, globalConfig || this._lastGlobalConfig || {}));
         this._applyDelayGate(voice, track, globalConfig);
-        if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
+        if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec());
         this._syncModuleShaperState(voice, track, flags);
         // 06 OVERDRIVE DRY/WET: seed the live taps from the track (disabled / RAW => 0% wet, clean dry path)
         if (this.audioCtx && voice.driveDryGain) {
@@ -1260,7 +1260,7 @@ export class SynthEngine {
             const ptW = flags.pitch ? dspMixTaper(track?.mappingModules?.pitch?.mix) : 1;
             this._applyMixTaps(voice, 'pitch', ptW);
         }
-        if (this.isPlaying) this._applyModuleShaperLive(voice, this.getShaperClockSec().timeSec);
+        if (this.isPlaying) this._applyModuleShaperLive(voice, this.getShaperClockSec());
         this._enforcePitchMute(voice);
         voice.mixerPan = this._panToNode(track.pan ?? track.mixer?.pan ?? 0);
         // Pan module 'offset' (-100..100) nudges the strip position on top of the mixer pan
@@ -2181,7 +2181,7 @@ export class SynthEngine {
             return;
         }
         voice._wahEngaged = true;
-        const t = Number.isFinite(timeSec) ? timeSec : 0;
+        const t = shaperTimeSec(shaper, timeSec);
         const wah = computeFilterVocalWah(voice.drawerCutoff, voice.drawerCutoffHigh, voice.filterBaseQ, shaper, t, this.currentBpm || 120, { pipSnap: Boolean(voice.filterPipSnap) });
         const glide = (param, target) => {
             if (!param || typeof param.setTargetAtTime !== 'function') return;
@@ -2251,14 +2251,14 @@ export class SynthEngine {
             param.setTargetAtTime(target, now, TAU);
         };
         const bpm = this.currentBpm || 120;
-        const t = Number.isFinite(timeSec) ? timeSec : 0;
+        const tOf = (sh) => shaperTimeSec(sh, timeSec);
         const base = voice.shaperBase || {};
 
         // GRIT PULSE is gated by the 06 OVERDRIVE wet ratio: at 0% mix the dry path stays clean (no drive/tone sweep).
         const od = voice.overdriveShaper;
         const odActive = Boolean(od && voice.overdriveEnabled && (voice.overdriveWet ?? 1) > 0.001);
         if (odActive) {
-            const r = computeOverdriveGritPulse(base.driveMin ?? 0.15, base.tone ?? 800, od, t, bpm, base.driveMax ?? 0.85);
+            const r = computeOverdriveGritPulse(base.driveMin ?? 0.15, base.tone ?? 800, od, tOf(od), bpm, base.driveMax ?? 0.85);
             this._setLiveTap(voice, 'targetDrive', r.targetDrive);
             // Audible GRIT PULSE: pre-gain surge plus the live saturation curve nearest to targetDrive (mode-specific shape).
             // Surge is scaled by the wet ratio so DRY/WET = 0% keeps the dry path unity-gain (clean).
@@ -2273,7 +2273,7 @@ export class SynthEngine {
 
         const dl = voice.delayShaper;
         if (dl && voice.delayEnabled) {
-            const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, t, bpm);
+            const r = computeDelayDubThrow(base.delayMix ?? 0, base.delayFb ?? 0, dl, tOf(dl), bpm);
             const inMute = now < (voice.delayTimeMuteUntil || 0);
             if (!inMute) glide(voice.delayWet?.gain, r.targetMix);
             glide(voice.delayDry?.gain, 1 - r.targetMix);
@@ -2293,7 +2293,7 @@ export class SynthEngine {
 
         const pn = voice.panShaper;
         if (pn && voice.panEnabled) {
-            const r = computePanSpatialOrbit(base.panOffset ?? 0, base.panDepth ?? 1, pn, t, bpm);
+            const r = computePanSpatialOrbit(base.panOffset ?? 0, base.panDepth ?? 1, pn, tOf(pn), bpm);
             // Live strip follows the same corridor orbit the PCM renders (r.targetOffset is -1..1 inside [panLeft, panRight]).
             this._setLiveTap(voice, 'targetOffset', r.targetOffset);
             glide(voice.pannerNode?.pan, Math.max(-1, Math.min(1, (voice.mixerPan || 0) + r.targetOffset)));
@@ -2305,7 +2305,7 @@ export class SynthEngine {
 
         const dn = voice.densityShaper;
         if (dn && voice.densityEnabled) {
-            const r = computeDensityRatchetPulse(base.gateDepth ?? 0.75, base.gateLen ?? 0.5, dn, t, bpm);
+            const r = computeDensityRatchetPulse(base.gateDepth ?? 0.75, base.gateLen ?? 0.5, dn, tOf(dn), bpm);
             this._setLiveTap(voice, 'targetDepth', r.targetDepth);
             glide(voice.gateNode?.gain, ratchetClosedGain(r.targetDepth) * r.makeupGain);
         } else if (voice.densityShaperEngaged) {
@@ -2316,7 +2316,7 @@ export class SynthEngine {
 
         const pt = voice.pitchShaper;
         if (pt && voice.pitchEnabled) {
-            const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, t, bpm, voice.pitchGlideMode);
+            const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, tOf(pt), bpm, voice.pitchGlideMode);
             this._setLiveTap(voice, 'detuneCents', r.detuneCents);
             glide(voice.sourceNode?.detune, r.detuneCents);
         } else if (voice.pitchShaperEngaged) {
@@ -2346,15 +2346,16 @@ export class SynthEngine {
     /** Current phrase-wrapped transport clock for the Sound Shaper (live and UI share this source). */
     getShaperClockSec() {
         const isPlaying = Boolean(this.isPlaying);
-        if (!isPlaying || !this.audioCtx) return { isPlaying, timeSec: 0 };
+        if (!isPlaying || !this.audioCtx) return { isPlaying, timeSec: 0, elapsedSec: 0 };
         const loop = Math.max(0.25, this.phraseDurationSec || 8);
         const elapsed = this.audioCtx.currentTime - (this.playStartTime || 0);
-        return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop };
+        // timeSec is phrase-wrapped (pattern presets); elapsedSec is unwrapped (FREE WAVE sweeps across phrase wraps).
+        return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop, elapsedSec: Math.max(0, elapsed) };
     }
 
     /**
      * Live Sound Shaper on the 04 REVERB bus (WET | SIZE | DIFF | DAMP). Pure AudioParam ramps, no buffer work.
-     * WET gates the global wet gain; DAMP log-sweeps the live damp filter (500 Hz..18 kHz); SIZE / DIFF apply a
+     * WET gates each voice's reverb send (wetLaw x reverbWetGain); DAMP log-sweeps the live damp filter (500 Hz..18 kHz); SIZE / DIFF apply a
      * subtle per-voice wet contour. Parks at the static anchor when the shaper is off, so static edits stay intact.
      */
     _applyLiveReverbShaper(timeSec) {
@@ -2365,7 +2366,7 @@ export class SynthEngine {
         const live = Boolean(rs.enable && shaper && shaper.enabled);
         const target = rs.shaperTarget || 'wet';
         const bpm = this.currentBpm || 120;
-        const e = live ? reverbShaperExcursion(shaper, timeSec, bpm) : 0;
+        const e = live ? reverbShaperExcursion(shaper, shaperTimeSec(shaper, timeSec), bpm) : 0;
         const TAU = 0.015;
 
         if (this.liveReverbDampFilter) {
@@ -2378,8 +2379,8 @@ export class SynthEngine {
         }
 
         const wetBase = rs.enable ? Math.pow(Math.max(0, Math.min(1, rs.wetRatio)), 1.35) : 0;
-        const wetGain = live && target === 'wet' ? reverbWetGain(shaper, timeSec, bpm) : 1;
-        this.wetGainNode.gain.setTargetAtTime(wetBase * wetGain, now, TAU);
+        // Master wet stays static: WET modulation is applied per voice below (the master reverb bus has no audible destination).
+        this.wetGainNode.gain.setTargetAtTime(wetBase, now, TAU);
 
         // Per-voice 04 REVERB: each voice shapes its own send from its own track's wet law, shaper and damping.
         for (const voice of this.trackVoices.values()) {
@@ -2388,13 +2389,16 @@ export class SynthEngine {
             const vShaper = vl.shaper;
             const vLive = Boolean(vShaper && vShaper.enabled);
             const vTarget = vl.shaperTarget || 'wet';
-            const vE = vLive ? reverbShaperExcursion(vShaper, timeSec, bpm) : 0;
+            const vT = shaperTimeSec(vShaper, timeSec);
+            const vE = vLive ? reverbShaperExcursion(vShaper, vT, bpm) : 0;
+            // WET: this voice's send follows reverbWetGain (1 when off). wetLaw 0 (0%) stays silent since it multiplies through.
+            const vWet = vLive && vTarget === 'wet' ? reverbWetGain(vShaper, vT, bpm) : 1;
             // SIZE / DIFF: subtle per-voice wet contour (+/- 25%), applied on top of this voice's static wet law.
             const contour = vLive && (vTarget === 'size' || vTarget === 'diffusion') ? 1 + 0.25 * (vE * 2 - 1) : 1;
             const dampHz = vLive && vTarget === 'highDamp'
                 ? Math.exp(Math.log(500) + (Math.log(18000) - Math.log(500)) * vE)
                 : Math.max(500, Math.min(18000, vl.highDamp || 12000));
-            voice.reverbGain.gain.setTargetAtTime(Math.max(0, vl.wetLaw * contour), now, TAU);
+            voice.reverbGain.gain.setTargetAtTime(Math.max(0, vl.wetLaw * contour * vWet), now, TAU);
             if (voice.reverbDampFilter) voice.reverbDampFilter.frequency.setTargetAtTime(dampHz, now, TAU);
         }
     }
@@ -2407,11 +2411,11 @@ export class SynthEngine {
             const clock = this.getShaperClockSec();
             for (const [trackId, voice] of this.trackVoices.entries()) {
                 if (voice._route !== 'live') continue;
-                this._applyShaperFilterLive(voice, clock.timeSec);
-                this._applyModuleShaperLive(voice, clock.timeSec);
+                this._applyShaperFilterLive(voice, clock);
+                this._applyModuleShaperLive(voice, clock);
                 this._recordDspTap(trackId, voice);
             }
-            this._applyLiveReverbShaper(clock.timeSec);
+            this._applyLiveReverbShaper(clock);
         }, 20);
     }
 

@@ -47,6 +47,13 @@ export function freeWaveCycleSec(rate, bpm) {
   return FREE_BAR_CYCLES[freeWaveIndex(rate)] * FREE_BEATS_PER_BAR * (60 / Math.max(40, Number(bpm) || 120));
 }
 
+/** Transport time for one Sound Shaper. FREE WAVE reads the unwrapped elapsed clock (no sine reset at a phrase wrap); patterns keep the phrase-wrapped step clock. Accepts a {timeSec, elapsedSec} clock or a bare number. */
+export function shaperTimeSec(shaper, clock) {
+  if (typeof clock === 'number') return Number.isFinite(clock) ? clock : 0;
+  if (shaper?.preset === 'free') return Math.max(0, Number(clock?.elapsedSec) || 0);
+  return Number.isFinite(clock?.timeSec) ? clock.timeSec : 0;
+}
+
 /** UI badge for the FREE WAVE bar-locked cycle (e.g. '1 BAR', '2 BARS'). */
 export function getFreeWaveBarLabel(rate) {
   return FREE_BAR_LABELS[freeWaveIndex(rate)];

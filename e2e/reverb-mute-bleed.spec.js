@@ -51,6 +51,15 @@ test.describe('04 REVERB mute bleed (Failure-First probe)', () => {
         return d.tracks.filter((t) => !t.enabled && t.renderedWithReverb === true).map((t) => t.id);
       }, { timeout: 10000 }).toEqual([]);
     });
+
+    await test.step('probe: reverb-wet modulation depth and attenuverter stay closed while muted', async () => {
+      // Muted send must hard-close every reverb-wet attenuverter (CV zeroed by _writeReverbModGain), regardless of stored depth.
+      await expect.poll(async () => {
+        const d = await readDiagnostics(page);
+        const sel = d.tracks.find((t) => t.selected);
+        return (sel?.reverbAttenuverterGain ?? []).filter((v) => v !== null && v !== 0);
+      }, { timeout: 10000 }).toEqual([]);
+    });
   });
 
 
