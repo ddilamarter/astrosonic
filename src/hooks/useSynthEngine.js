@@ -35,8 +35,8 @@ const GESTURE_DEFER_KEYS = Object.freeze({
   overdrive: [...OVERDRIVE_GESTURE_KEYS, 'soundShaper'],
   density: [...DENSITY_GESTURE_KEYS, 'soundShaper'],
 });
-// 04 REVERB: live-only path. Maps the active track's reverb module (plus shaper state) onto the live
-// ConvolverNode bus; never triggers a full-track PCM rebuild.
+// 04 REVERB: live-only path. Maps the SELECTED track's reverb module onto the shared ConvolverNode bus relay only.
+// Per-track voice sends are driven by updateLiveTrackReverb; never triggers a full-track PCM rebuild.
 const liveReverbParams = (state) => {
   const t = (state.tracks || []).find((tr) => tr.id === state.selectedTrackId) || (state.tracks || [])[0];
   const r = t?.mappingModules?.reverb || {};
@@ -76,7 +76,6 @@ export function useSynthEngine() {
   const masterVolume = useAppStore((s) => s.masterVolume);
   const selectedTrackId = useAppStore((s) => s.selectedTrackId);
   const spatial = useAppStore((s) => s.spatial);
-  const reverb = useAppStore((s) => s.reverb);
   const eq = useAppStore((s) => s.eq);
   const getConfigSnapshot = useAppStore((s) => s.getConfigSnapshot);
   const tracks = useAppStore((s) => s.tracks);
@@ -196,15 +195,15 @@ export function useSynthEngine() {
     }
   }, [synth, eq.topology, eq.bands, eq.enabled]);
 
-  // 2b. Live Reverb Insert (active track's mappingModules.reverb -> Wet/Dry GainNodes + Convolver)
-  const trackReverb = useAppStore((s) => {
-    const t = (s.tracks || []).find((tr) => tr.id === s.selectedTrackId) || (s.tracks || [])[0];
-    return t?.mappingModules?.reverb;
-  });
+  // 2b. Live Reverb Insert: every track's own mappingModules.reverb drives its own voice (per-voice send).
+  // The selected track only feeds the global bus relay. RAW / shaper-target edits re-apply to all voices.
   useEffect(() => {
     if (!synthRef.current) return;
-    synthRef.current.updateLiveReverb(liveReverbParams(useAppStore.getState()));
-  }, [trackReverb, rackBypassed, reverbShaperTarget]);
+    const state = useAppStore.getState();
+    const config = state.getConfigSnapshot();
+    (state.tracks || []).forEach((t) => synthRef.current.updateLiveTrackReverb(t.id, t, config));
+    synthRef.current.updateLiveReverb(liveReverbParams(state));
+  }, [rackBypassed, reverbShaperTarget]);
 
   // 2c-bis. Global Rack Bypass: immediate relay flip (dry/wet gains) + CV depth zeroing + pan restore.
   // The full PCM regeneration below (rackBypassed is a trigger dependency) applies RAW / FX to buffers.
@@ -466,7 +465,10 @@ export function useSynthEngine() {
               pendingRegen.add(track.id);
               if (frame === null) frame = requestAnimationFrame(flushRegen);
             }
-            synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
+            synth.updateLiveTrackReverb(track.id, track, getConfigSnapshot());
+            if (track.id === useAppStore.getState().selectedTrackId) {
+              synth.updateLiveReverb(liveReverbParams(useAppStore.getState()));
+            }
             return;
           }
           // 02 PITCH depth / glide / glideMode: re-capture the live detune target now (control-rate modulator picks it up).
@@ -562,9 +564,7 @@ export function useSynthEngine() {
     bpm,
     totalBars,
     scale,
-    reverb,
     rackBypassed, // Global RAW / FX bypass regenerates every track
-    // 04 REVERB shaper target (WET / SIZE / DAMP) is live-only: routed via updateLiveReverb, never regenerates PCM
     trackRenderKey // Track set changes (add / remove) only
   ]);
 

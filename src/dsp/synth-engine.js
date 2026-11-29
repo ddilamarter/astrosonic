@@ -203,6 +203,30 @@ export function resolveTrackFlags(track, globalConfig) {
     return flags;
 }
 
+/**
+ * 04 REVERB live parameters for ONE track. Single mapping shared by the per-voice insert (updateLiveTrackReverb)
+ * and the selected-track bus. enabled honours RAW via resolveTrackFlags; the shaper target is the global UI selector.
+ */
+export function resolveTrackReverbParams(track, globalConfig) {
+    const r = (track && track.mappingModules && track.mappingModules.reverb) || {};
+    return {
+        enabled: resolveTrackFlags(track, globalConfig).reverb,
+        mix: Number(r.mix ?? 30),
+        decay: Number(r.decay ?? 2.0),
+        damping: Number(r.damping ?? 6000),
+        preDelay: Number(r.preDelay ?? 0),
+        size: Number(r.size ?? 35),
+        diffusion: Number(r.diffusion ?? 50),
+        modulation: Number(r.modulation ?? 25),
+        lowCut: Number(r.lowCut ?? 150),
+        highDamp: Number(r.highDamp ?? r.damping ?? 12000),
+        mode: r.mode || 'freeverb',
+        preset: r.preset || 'station',
+        shaper: r.soundShaper || null,
+        shaperTarget: globalConfig?.reverbShaperTarget,
+    };
+}
+
 const PCM_SR = 44100;
 export const DELAY_FB_CEILING = 0.88;
 
@@ -585,7 +609,6 @@ export class SynthEngine {
             this.wetGainNode.gain.cancelScheduledValues(now);
             this.dryGainNode.gain.setTargetAtTime(1, now, 0.008);
             this.wetGainNode.gain.setTargetAtTime(0, now, 0.008);
-            this._applyLiveReverbIRToVoices(null, 0);
             return;
         }
 
@@ -601,7 +624,6 @@ export class SynthEngine {
         const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
         // Perceptual DRY/WET curve (0 at 0%, pow(mix, 1.35) above); glides via setTargetAtTime, no buffer rebuild.
         const wetLaw = mixNorm > 0 ? Math.pow(mixNorm, 1.35) : 0;
-        for (const voice of this.trackVoices.values()) voice.reverbEnabled = true;
         const wetParam = this.wetGainNode.gain;
         const dryParam = this.dryGainNode.gain;
         if (wetParam.cancelAndHoldAtTime) wetParam.cancelAndHoldAtTime(now); else wetParam.cancelScheduledValues(now);
@@ -616,33 +638,78 @@ export class SynthEngine {
                 this._reverbIRTimer = null;
                 const ir = this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion, modulation);
                 this.reverbNode.buffer = ir;
-                this._applyLiveReverbIRToVoices(ir, wetLaw);
             }, 80);
-        } else {
-            this._applyLiveReverbIRToVoices(null, wetLaw);
         }
     }
 
     /**
-     * Pushes the live reverb IR into every per-voice convolver and sets the per-voice wet send.
-     * ir=null keeps the current convolver buffer (mix-only edit). Voices muted by 04 REVERB keep wet 0.
+     * Per-track 04 REVERB insert. Enable state, dry/wet law, damping and the Sound Shaper come from THIS voice's
+     * own mappingModules.reverb (resolveTrackReverbParams). The selected track never overrides other voices.
      */
-    _applyLiveReverbIRToVoices(ir, wetLaw) {
-        if (!this.audioCtx) return;
+    _applyVoiceReverb(voice, p) {
+        if (!voice) return;
+        const enabled = Boolean(p && p.enabled);
+        const mixNorm = Math.max(0, Math.min(100, Number(p && p.mix) || 0)) / 100;
+        if (!voice.reverbLive) voice.reverbLive = { enabled: false, wetLaw: 0, irKey: null, irTimer: null };
+        const live = voice.reverbLive;
+        live.enabled = enabled;
+        voice.reverbEnabled = enabled;
+        live.wetLaw = enabled && mixNorm > 0 ? Math.pow(mixNorm, 1.35) : 0;
+        live.highDamp = Number.isFinite(Number(p && p.highDamp)) ? Number(p.highDamp) : 12000;
+        live.shaper = (p && p.shaper) || null;
+        live.shaperTarget = resolveReverbShaperTarget(p && p.shaperTarget);
+        if (!this.audioCtx || !voice.reverbGain || !voice.reverbConvolver) return;
+        if (!enabled) {
+            clearTimeout(live.irTimer);
+            live.irTimer = null;
+            live.irKey = null;
+            const tOff = this.audioCtx.currentTime;
+            voice.reverbGain.gain.cancelScheduledValues(tOff);
+            voice.reverbGain.gain.setValueAtTime(0, tOff);
+            return;
+        }
+        this._rampVoiceReverbSend(voice);
+        const decay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(p.decay) || 2));
+        const damp = Number(p.damping) > 100 ? Number(p.damping) : 6000;
+        const pre = Math.max(0, Number(p.preDelay) || 0);
+        const mode = resolveReverbMode(p.mode);
+        const size = Number.isFinite(Number(p.size)) ? Number(p.size) : 35;
+        const lowCut = Number.isFinite(Number(p.lowCut)) ? Number(p.lowCut) : 150;
+        const diffusion = Number.isFinite(Number(p.diffusion)) ? Number(p.diffusion) : 50;
+        const modulation = Number.isFinite(Number(p.modulation)) ? Number(p.modulation) : 25;
+        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
+        if (key === live.irKey && voice.reverbConvolver.buffer) return;
+        live.irKey = key;
+        clearTimeout(live.irTimer);
+        live.irTimer = null;
+        const buildIR = () => this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion, modulation);
+        if (!voice.reverbConvolver.buffer) {
+            voice.reverbConvolver.buffer = buildIR();
+            return;
+        }
+        // IR-shaping edits trail by 80 ms so a slider drag swaps this voice's convolver buffer once per settle.
+        live.irTimer = setTimeout(() => {
+            live.irTimer = null;
+            voice.reverbConvolver.buffer = buildIR();
+        }, 80);
+    }
+
+    /** Ramps ONE voice's 04 REVERB send to its own wet law (0 while that track's reverb is disabled). */
+    _rampVoiceReverbSend(voice) {
+        const live = voice.reverbLive;
+        if (!this.audioCtx || !voice.reverbGain || !live) return;
         const now = this.audioCtx.currentTime;
-        let activeIR = ir || this.reverbNode?.buffer;
-        if (!activeIR && this.reverbState.enable) {
-            activeIR = this._buildReverbIR(this.reverbState.decaySec, this.reverbState.dampHz, this.reverbState.irPreDelay, this.reverbState.mode, this.reverbState.size, this.reverbState.lowCut, this.reverbState.diffusion, this.reverbState.modulation);
-            if (this.reverbNode) this.reverbNode.buffer = activeIR;
-        }
-        for (const voice of this.trackVoices.values()) {
-            if (!voice.reverbConvolver || !voice.reverbGain) continue;
-            if (activeIR && (ir || !voice.reverbConvolver.buffer)) voice.reverbConvolver.buffer = activeIR;
-            const on = voice.reverbEnabled !== false && this.reverbState.enable;
-            const revParam = voice.reverbGain.gain;
-            if (revParam.cancelAndHoldAtTime) revParam.cancelAndHoldAtTime(now); else revParam.cancelScheduledValues(now);
-            revParam.setTargetAtTime(on ? wetLaw : 0, now, 0.015);
-        }
+        const revParam = voice.reverbGain.gain;
+        if (revParam.cancelAndHoldAtTime) revParam.cancelAndHoldAtTime(now); else revParam.cancelScheduledValues(now);
+        revParam.setTargetAtTime(live.enabled ? live.wetLaw : 0, now, 0.015);
+    }
+
+    /** Live 04 REVERB update for ONE track (enable / mix / IR / shaper). Other voices are never touched. */
+    updateLiveTrackReverb(trackId, track, globalConfig = null) {
+        if (globalConfig) this._lastGlobalConfig = globalConfig;
+        const voice = this.trackVoices.get(trackId);
+        if (!voice || !track) return;
+        this._applyVoiceReverb(voice, resolveTrackReverbParams(track, globalConfig || this._lastGlobalConfig || {}));
     }
 
     /**
@@ -1143,13 +1210,8 @@ export class SynthEngine {
             }
             this._resetFilterWahNodes(voice, now);
         }
-        // 04 REVERB: the per-voice wet send is hard-closed while reverb.enabled is false (incl. RAW); flushed on toggle-off.
-        voice.reverbEnabled = Boolean(flags.reverb);
-        if (!voice.reverbEnabled && this.audioCtx && voice.reverbGain) {
-            const tRvb = this.audioCtx.currentTime;
-            voice.reverbGain.gain.cancelScheduledValues(tRvb);
-            voice.reverbGain.gain.setValueAtTime(0, tRvb);
-        }
+        // 04 REVERB: per-voice insert from THIS track's mappingModules.reverb (RAW / disabled => send hard-closed).
+        this._applyVoiceReverb(voice, resolveTrackReverbParams(track, globalConfig || this._lastGlobalConfig || {}));
         this._applyDelayGate(voice, track, globalConfig);
         if (voice.filterShaper && this.isPlaying) this._applyShaperFilterLive(voice, this.getShaperClockSec().timeSec);
         this._syncModuleShaperState(voice, track, flags);
@@ -2295,15 +2357,20 @@ export class SynthEngine {
         const wetGain = live && target === 'wet' ? reverbWetGain(shaper, timeSec, bpm) : 1;
         this.wetGainNode.gain.setTargetAtTime(wetBase * wetGain, now, TAU);
 
-        // SIZE / DIFF: subtle per-voice wet contour (+/- 25%), applied on top of the static per-voice wet law.
-        const contour = live && (target === 'size' || target === 'diffusion') ? 1 + 0.25 * (e * 2 - 1) : 1;
-        const voiceWet = rs.enable ? Math.pow(Math.max(0, Math.min(1, rs.wetRatio)), 1.35) * contour : 0;
-        const dampHz = live && target === 'highDamp'
-            ? Math.exp(Math.log(500) + (Math.log(18000) - Math.log(500)) * e)
-            : Math.max(500, Math.min(18000, rs.highDamp || 12000));
+        // Per-voice 04 REVERB: each voice shapes its own send from its own track's wet law, shaper and damping.
         for (const voice of this.trackVoices.values()) {
-            if (!voice.reverbGain || voice.reverbEnabled === false) continue;
-            voice.reverbGain.gain.setTargetAtTime(Math.max(0, voiceWet), now, TAU);
+            const vl = voice.reverbLive;
+            if (!voice.reverbGain || !vl || !vl.enabled) continue;
+            const vShaper = vl.shaper;
+            const vLive = Boolean(vShaper && vShaper.enabled);
+            const vTarget = vl.shaperTarget || 'wet';
+            const vE = vLive ? reverbShaperExcursion(vShaper, timeSec, bpm) : 0;
+            // SIZE / DIFF: subtle per-voice wet contour (+/- 25%), applied on top of this voice's static wet law.
+            const contour = vLive && (vTarget === 'size' || vTarget === 'diffusion') ? 1 + 0.25 * (vE * 2 - 1) : 1;
+            const dampHz = vLive && vTarget === 'highDamp'
+                ? Math.exp(Math.log(500) + (Math.log(18000) - Math.log(500)) * vE)
+                : Math.max(500, Math.min(18000, vl.highDamp || 12000));
+            voice.reverbGain.gain.setTargetAtTime(Math.max(0, vl.wetLaw * contour), now, TAU);
             if (voice.reverbDampFilter) voice.reverbDampFilter.frequency.setTargetAtTime(dampHz, now, TAU);
         }
     }
@@ -2733,6 +2800,7 @@ export class SynthEngine {
         if (moduleName === 'reverb' && paramKey === 'enabled') {
             const on = val !== false && val !== 'false' && val !== 0;
             voice.reverbEnabled = on;
+            if (voice.reverbLive) voice.reverbLive.enabled = on;
             if (!on && voice.reverbGain) {
                 const tRv = this.audioCtx.currentTime;
                 voice.reverbGain.gain.cancelScheduledValues(tRv);
