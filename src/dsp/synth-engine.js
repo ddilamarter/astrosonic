@@ -217,7 +217,6 @@ export function resolveTrackReverbParams(track, globalConfig) {
         preDelay: Number(r.preDelay ?? 0),
         size: Number(r.size ?? 35),
         diffusion: Number(r.diffusion ?? 50),
-        modulation: Number(r.modulation ?? 25),
         lowCut: Number(r.lowCut ?? 150),
         highDamp: Number(r.highDamp ?? r.damping ?? 12000),
         mode: r.mode || 'freeverb',
@@ -566,9 +565,9 @@ export class SynthEngine {
         return { env, highDampHz: 18000 };
     }
 
-    _buildReverbIR(decaySec, dampHz, preDelayMs, mode = 'room', size = 35, lowCutHz = 150, diffusion = 50, modulation = 25) {
+    _buildReverbIR(decaySec, dampHz, preDelayMs, mode = 'room', size = 35, lowCutHz = 150, diffusion = 50) {
         const sr = this.audioCtx.sampleRate;
-        const ir = buildReverbCircuitIR({ mode, decaySec, highDampHz: dampHz, preDelayMs, lowCutHz, size, diffusion, modulation, sampleRate: sr });
+        const ir = buildReverbCircuitIR({ mode, decaySec, highDampHz: dampHz, preDelayMs, lowCutHz, size, diffusion, sampleRate: sr });
         const buffer = this.audioCtx.createBuffer(2, ir.length, sr);
         buffer.getChannelData(0).set(ir.getChannelData(0));
         buffer.getChannelData(1).set(ir.getChannelData(1));
@@ -593,7 +592,6 @@ export class SynthEngine {
             this.reverbState.size = Number.isFinite(Number(params.size)) ? Number(params.size) : 35;
             this.reverbState.lowCut = Number.isFinite(Number(params.lowCut)) ? Number(params.lowCut) : 150;
             this.reverbState.diffusion = Number.isFinite(Number(params.diffusion)) ? Number(params.diffusion) : 50;
-            this.reverbState.modulation = Number.isFinite(Number(params.modulation)) ? Number(params.modulation) : 25;
             this.reverbState.highDamp = Number.isFinite(Number(params.highDamp)) ? Number(params.highDamp) : 12000;
             this.reverbState.shaper = params.shaper || null;
             this.reverbState.shaperTarget = resolveReverbShaperTarget(params.shaperTarget);
@@ -620,8 +618,7 @@ export class SynthEngine {
         const size = this.reverbState.size;
         const lowCut = this.reverbState.lowCut;
         const diffusion = this.reverbState.diffusion;
-        const modulation = this.reverbState.modulation;
-        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
+        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}`;
         // Perceptual DRY/WET curve (0 at 0%, pow(mix, 1.35) above); glides via setTargetAtTime, no buffer rebuild.
         const wetLaw = mixNorm > 0 ? Math.pow(mixNorm, 1.35) : 0;
         const wetParam = this.wetGainNode.gain;
@@ -636,7 +633,7 @@ export class SynthEngine {
             clearTimeout(this._reverbIRTimer);
             this._reverbIRTimer = setTimeout(() => {
                 this._reverbIRTimer = null;
-                const ir = this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion, modulation);
+                const ir = this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion);
                 this.reverbNode.buffer = ir;
             }, 80);
         }
@@ -676,13 +673,12 @@ export class SynthEngine {
         const size = Number.isFinite(Number(p.size)) ? Number(p.size) : 35;
         const lowCut = Number.isFinite(Number(p.lowCut)) ? Number(p.lowCut) : 150;
         const diffusion = Number.isFinite(Number(p.diffusion)) ? Number(p.diffusion) : 50;
-        const modulation = Number.isFinite(Number(p.modulation)) ? Number(p.modulation) : 25;
-        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}|${modulation}`;
+        const key = `${mode}|${decay.toFixed(2)}|${Math.round(damp)}|${pre}|${size}|${lowCut}|${diffusion}`;
         if (key === live.irKey && voice.reverbConvolver.buffer) return;
         live.irKey = key;
         clearTimeout(live.irTimer);
         live.irTimer = null;
-        const buildIR = () => this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion, modulation);
+        const buildIR = () => this._buildReverbIR(decay, damp, pre, mode, size, lowCut, diffusion);
         if (!voice.reverbConvolver.buffer) {
             voice.reverbConvolver.buffer = buildIR();
             return;
@@ -3192,7 +3188,6 @@ export class SynthEngine {
             cfg.reverbSize = Number(rm.size ?? 35);
             cfg.reverbLowCut = Number(rm.lowCut ?? 150);
             cfg.reverbDiffusion = Number(rm.diffusion ?? 50);
-            cfg.reverbModulation = Number(rm.modulation ?? 25);
             cfg.reverbHighDamp = Number(rm.highDamp ?? rm.damping ?? 12000);
             cfg.reverbDecay = Math.max(REVERB_DECAY_MIN_S, Math.min(REVERB_DECAY_MAX_S, Number(rm.decay) || 2.0));
             cfg.reverbPreDelay = Math.max(0, Math.min(250, Number(rm.preDelay) || 0));
@@ -3590,7 +3585,6 @@ export class SynthEngine {
             st.reverbState.size = Number.isFinite(Number(config.reverbSize)) ? Number(config.reverbSize) : 35;
             st.reverbState.lowCut = Number.isFinite(Number(config.reverbLowCut)) ? Number(config.reverbLowCut) : 150;
       st.reverbState.diffusion = Number.isFinite(Number(config.reverbDiffusion)) ? Number(config.reverbDiffusion) : 50;
-      st.reverbState.modulation = Number.isFinite(Number(config.reverbModulation)) ? Number(config.reverbModulation) : 25;
       st.reverbState.highDamp = Number.isFinite(Number(config.reverbHighDamp)) ? Number(config.reverbHighDamp) : 12000;
         }
 
@@ -4896,7 +4890,7 @@ export class SynthEngine {
                         st.reverbState.enable, st.reverbState.decaySec,
                         st.reverbState.dampHz, st.reverbState.wetRatio,
                         st.reverbState.mode, st.reverbState.size ?? 35,
-                        { preDelayMs: st.reverbState.irPreDelay, lowCutHz: st.reverbState.lowCut, diffusion: st.reverbState.diffusion, modulation: st.reverbState.modulation, highDampHz: st.reverbState.highDamp, bloomEnv: this._reverbBloomEnvelope(st, config, st.audioDataSize), morph: this._reverbMorph(st, st.audioDataSize) }
+                        { preDelayMs: st.reverbState.irPreDelay, lowCutHz: st.reverbState.lowCut, diffusion: st.reverbState.diffusion, highDampHz: st.reverbState.highDamp, bloomEnv: this._reverbBloomEnvelope(st, config, st.audioDataSize), morph: this._reverbMorph(st, st.audioDataSize) }
                     );
                 }
             });

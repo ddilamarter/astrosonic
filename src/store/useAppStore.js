@@ -8,8 +8,8 @@ import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchet
 import { FACTORY_GLOBAL_PRESETS, GLOBAL_USER_PRESETS_KEY, DEFAULT_GLOBAL_PRESET_KEY } from '../constants/factoryPresets.js';
 import { REVERB_PRESETS, REVERB_PRESET_NAMES, resolveReverbShaperTarget } from '../dsp/reverbCircuits.js';
 import { EXCITER_MODES } from '../constants/moduleRegistry.js';
-const REVERB_CUSTOM_TRIGGER_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut', 'highDamp']);
-const REVERB_SYNC_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut']);
+const REVERB_CUSTOM_TRIGGER_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'lowCut', 'highDamp']);
+const REVERB_SYNC_KEYS = Object.freeze(['preDelay', 'decay', 'size', 'diffusion', 'lowCut']);
 // Loaded presets: if the 7 reverb values do not exactly match REVERB_PRESETS[preset], the track reverts its label to 'Custom'.
 const syncTrackReverbPresetName = (track) => {
   const rev = track?.mappingModules?.reverb;

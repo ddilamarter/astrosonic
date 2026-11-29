@@ -54,7 +54,6 @@ export function ReverbLabView() {
   const preDelay = Math.max(0, Math.min(250, Number(rev.preDelay ?? 6)));
   const size = Math.max(0, Math.min(100, Number(rev.size ?? 12)));
   const diffusion = Math.max(0, Math.min(100, Number(rev.diffusion ?? 25)));
-  const modulation = Math.max(0, Math.min(100, Number(rev.modulation ?? 0)));
   const lowCut = Math.max(20, Math.min(400, Number(rev.lowCut ?? 110)));
   const highDamp = Math.max(REVERB_HIGHDAMP_MIN_HZ, Math.min(REVERB_HIGHDAMP_MAX_HZ, Number(rev.highDamp ?? rev.damping ?? 9500)));
   const presetName = rev.preset === 'Custom' || REVERB_PRESET_NAMES.includes(rev.preset) ? rev.preset : 'Custom';
@@ -69,9 +68,9 @@ export function ReverbLabView() {
 
   // Live 44px preview: the same circuit IR the convolver plays, redrawn when any shaping control changes.
   useEffect(() => {
-    const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, modulation, sampleRate: 44100 });
+    const ir = buildReverbCircuitIR({ mode, decaySec: decay, highDampHz: highDamp, preDelayMs: preDelay, lowCutHz: lowCut, size, diffusion, sampleRate: 44100 });
     drawPreview(canvasRef.current, ir, preDelay, color);
-  }, [mode, decay, highDamp, preDelay, lowCut, size, diffusion, modulation, color]);
+  }, [mode, decay, highDamp, preDelay, lowCut, size, diffusion, color]);
 
   const shaperTarget = resolveReverbShaperTarget(useAppStore((s) => s.reverbShaperTarget));
   const diffTel = reverbTelemetryNorms(diffusion, shaper, 'diffusion');
@@ -84,7 +83,6 @@ export function ReverbLabView() {
     { key: 'decay', label: 'DECAY', min: 0, max: 100, step: 1, value: Math.round(normFromDecay(mode, decay) * 100), displayValue: `${decay.toFixed(2)} s`, unit: '', defaultValue: Math.round(normFromDecay(mode, 0.35) * 100) },
     { key: 'size', label: 'SIZE', min: 0, max: 100, step: 1, value: size, unit: '%', defaultValue: 12 },
     { key: 'diffusion', label: 'DIFFUSION', min: 0, max: 100, step: 1, value: diffusion, unit: '%', defaultValue: 25 },
-    { key: 'modulation', label: 'MODULATION', min: 0, max: 100, step: 1, value: modulation, unit: '%', defaultValue: 0 },
     { key: 'lowCut', label: 'LOW CUT', min: 20, max: 400, step: 1, value: lowCut, unit: ' Hz', defaultValue: 110 },
     { key: 'highDamp', label: 'HIGH DAMP', min: REVERB_HIGHDAMP_MIN_HZ, max: REVERB_HIGHDAMP_MAX_HZ, step: 100, value: highDamp, displayValue: `${(highDamp / 1000).toFixed(1)} kHz`, unit: '', defaultValue: 9500 },
   ];
@@ -145,13 +143,12 @@ export function ReverbLabView() {
           {renderFader(faders[0])}
           {renderFader(faders[1])}
           {renderFader(faders[2])}
-          <div className="grid grid-cols-2 gap-3" data-slot="reverb-diff-mod-row">
+          <div className="grid grid-cols-1 gap-3" data-slot="reverb-diff-mod-row">
             {renderFader(faders[3])}
-            {renderFader(faders[4])}
           </div>
           <div className="grid grid-cols-2 gap-3" data-slot="reverb-filter-row">
+            {renderFader(faders[4])}
             {renderFader(faders[5])}
-            {renderFader(faders[6])}
           </div>
         </div>
       </ShaperSplit>

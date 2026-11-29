@@ -48,7 +48,6 @@ const liveReverbParams = (state) => {
     preDelay: Number(r.preDelay ?? 0),
     size: Number(r.size ?? 35),
     diffusion: Number(r.diffusion ?? 50),
-    modulation: Number(r.modulation ?? 25),
     lowCut: Number(r.lowCut ?? 150),
     highDamp: Number(r.highDamp ?? r.damping ?? 12000),
     mode: r.mode || 'freeverb',

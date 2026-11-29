@@ -251,7 +251,6 @@ export function applyReverb(audioDataL, audioDataR, audioDataSize, enableReverb,
         lowCutHz: opts.lowCutHz ?? 150,
         size,
         diffusion: opts.diffusion,
-        modulation: opts.modulation,
         sampleRate: SR,
     };
     const wetTrim = circuitParams(params, SR).wetTrim;

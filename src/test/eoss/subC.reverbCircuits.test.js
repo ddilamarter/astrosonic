@@ -210,7 +210,7 @@ describe('Sub-C EOSS: 04 REVERB factory presets + 4-target routing', () => {
     expect(REVERB_PRESET_NAMES).toEqual(['Tight Studio Room', 'Warm Chamber', 'Bright Vocal Plate', 'Infinite Ambient Cloud']);
     const sigs = REVERB_PRESET_NAMES.map((name) => {
       const p = REVERB_PRESETS[name];
-      const ir = buildReverbCircuitIR({ mode: 'ambient', decaySec: p.decay, size: p.size, diffusion: p.diffusion, modulation: p.modulation, lowCutHz: p.lowCut, highDampHz: p.highDamp, preDelayMs: p.preDelay, sampleRate: SR });
+      const ir = buildReverbCircuitIR({ mode: 'ambient', decaySec: p.decay, size: p.size, diffusion: p.diffusion, lowCutHz: p.lowCut, highDampHz: p.highDamp, preDelayMs: p.preDelay, sampleRate: SR });
       const L = ir.getChannelData(0); const R = ir.getChannelData(1);
       expect(finite(L) && finite(R)).toBe(true);
       expect(Array.from(L)).not.toEqual(Array.from(R));
@@ -272,7 +272,7 @@ describe('Sub-C EOSS: 04 REVERB FFT overlap-add convolver benchmark', () => {
   it('applyReverb renders a 10 s stereo buffer in < 500 ms (warm IR cache)', () => {
     const N = 480000;
     const p = REVERB_PRESETS['Tight Studio Room'];
-    const opts = { preDelayMs: p.preDelay, lowCutHz: p.lowCut, highDampHz: p.highDamp, diffusion: p.diffusion, modulation: p.modulation };
+    const opts = { preDelayMs: p.preDelay, lowCutHz: p.lowCut, highDampHz: p.highDamp, diffusion: p.diffusion };
     const mk = () => {
       const L = new Float32Array(N); const R = new Float32Array(N);
       for (let i = 0; i < N; i++) { L[i] = Math.sin(i * 0.01) * 0.5; R[i] = Math.cos(i * 0.013) * 0.5; }

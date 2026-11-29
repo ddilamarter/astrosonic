@@ -580,7 +580,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     });
   });
 
-  it('Reverb header opens the unified Reverb Lab window with all 7 live drawer faders', () => {
+  it('Reverb header opens the unified Reverb Lab window with all 6 live drawer faders', () => {
     act(() => useAppStore.getState().closeFloatingLab('REVERB'));
     const { container } = render(<><MappingDeck /><FloatingLabModal /></>);
     const strip = bySlot(container, ZONE_C2.moduleStrip).find((s) => s.getAttribute('data-module-id') === 'reverb');
@@ -589,10 +589,10 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
     const labWindow = document.querySelector('[data-lab-type="REVERB"]');
     expect(labWindow).not.toBeNull();
     expect(bySlot(labWindow, 'c2-drawer-fader').map((n) => n.getAttribute('data-param-key'))).toEqual([
-      'preDelay', 'decay', 'size', 'diffusion', 'modulation', 'lowCut', 'highDamp'
+      'preDelay', 'decay', 'size', 'diffusion', 'lowCut', 'highDamp'
     ]);
     const labText = labWindow.textContent;
-    ['PRE-DELAY', 'DECAY', 'SIZE', 'DIFFUSION', 'MODULATION', 'LOW CUT', 'HIGH DAMP'].forEach((t) => {
+    ['PRE-DELAY', 'DECAY', 'SIZE', 'DIFFUSION', 'LOW CUT', 'HIGH DAMP'].forEach((t) => {
       expect(labText, `drawer label ${t}`).toContain(t);
     });
     expect(bySlot(container, 'c2-module-strip').find((s) => s.getAttribute('data-module-id') === 'reverb').textContent).not.toMatch(/CONV|ALG|POST-FX/);

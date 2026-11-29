@@ -60,9 +60,6 @@ export const AMBIENT_FDN = Object.freeze({
   sizeMinNorm: 8 / 110,
   diffuserMs: Object.freeze([3.1, 5.3, 7.9, 11.7]),
   diffuserCoefMax: 0.72,
-  lfoHzMin: 0.12,
-  lfoHzMax: 0.78,
-  modDepthMsMax: 1.2,
   bloomMsMin: 18,
   bloomMsMax: 45,
 });
@@ -90,14 +87,13 @@ export function resolveReverbMode(mode) {
 }
 
 /** Resolves the normalized unified-network parameters shared by the live IR and the offline render. Legacy `mode` resolves to the same engine. */
-export function circuitParams({ mode, decaySec, dampHz, highDampHz, preDelayMs, lowCutHz, size, diffusion, modulation } = {}, sampleRate = 44100) {
+export function circuitParams({ mode, decaySec, dampHz, highDampHz, preDelayMs, lowCutHz, size, diffusion } = {}, sampleRate = 44100) {
   const sizeNorm = clamp(Number(size) || 0, 0, 100) / 100;
   const sizeK = AMBIENT_FDN.sizeMinNorm + (1 - AMBIENT_FDN.sizeMinNorm) * sizeNorm; // SIZE 0% -> ~8 ms longest line, 100% -> 110 ms
   const decay = clamp(Number(decaySec) || 2.0, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S);
   const high = clamp(Number(highDampHz ?? dampHz) || REVERB_HIGHDAMP_MAX_HZ, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ);
   const lowCut = clamp(Number(lowCutHz) || REVERB_LOWCUT_MIN_HZ, REVERB_LOWCUT_MIN_HZ, REVERB_LOWCUT_MAX_HZ);
   const diff = clamp(Number(diffusion ?? 50) || 0, 0, 100) / 100;
-  const mod = clamp(Number(modulation ?? 25) || 0, 0, 100) / 100;
   return {
     mode: resolveReverbMode(mode),
     sampleRate,
@@ -106,26 +102,12 @@ export function circuitParams({ mode, decaySec, dampHz, highDampHz, preDelayMs, 
     preSamples: Math.floor((clamp(Number(preDelayMs) || 0, 0, REVERB_PREDELAY_MAX_MS) / 1000) * sampleRate),
     lowCutCoef: 1 - Math.exp((-2 * Math.PI * lowCut) / sampleRate),
     diffNorm: diff,
-    depthMs: AMBIENT_FDN.modDepthMsMax * mod,
     wetTrim: 0.6 + 0.4 * sizeNorm,
     sizeK,
     sizeNorm,
     highDampHz: high,
     lowCutHz: lowCut,
   };
-}
-
-export function ambientChannelModulation(depthMsMax = AMBIENT_FDN.modDepthMsMax) {
-  const { channels, lfoHzMin, lfoHzMax } = AMBIENT_FDN;
-  return Array.from({ length: channels }, (_, k) => {
-    const u = k / (channels - 1);
-    return {
-      hz: lfoHzMin + (lfoHzMax - lfoHzMin) * u,
-      depthMs: depthMsMax * (1 - 0.5 * u),
-      phase: (2 * Math.PI * k) / channels,
-      quadrature: k % 2 === 1, // odd lines run on cos(), even lines on sin(): pairs sit 90 degrees apart
-    };
-  });
 }
 
 /** Deterministic per-channel PRNG (mulberry32 style). The channel index seeds an independent noise stream for L and R. */
@@ -367,11 +349,11 @@ export function reverbShapedParam(target, shaper, base, timeSec, bpm) {
   return base;
 }
 
-/** 04 REVERB factory presets: 7 continuous controls each (PRE-DELAY ms, DECAY s, SIZE %, DIFFUSION %, MODULATION %, LOW CUT Hz, HIGH DAMP Hz). */
+/** 04 REVERB factory presets: 7 continuous controls each (PRE-DELAY ms, DECAY s, SIZE %, DIFFUSION %, LOW CUT Hz, HIGH DAMP Hz). */
 export const REVERB_PRESETS = Object.freeze({
-  'Tight Studio Room': Object.freeze({ preDelay: 6, decay: 0.35, size: 12, diffusion: 25, modulation: 0, lowCut: 110, highDamp: 9500 }),
-  'Warm Chamber': Object.freeze({ preDelay: 18, decay: 1.65, size: 46, diffusion: 62, modulation: 18, lowCut: 90, highDamp: 2800 }),
-  'Bright Vocal Plate': Object.freeze({ preDelay: 24, decay: 2.40, size: 58, diffusion: 92, modulation: 42, lowCut: 160, highDamp: 14500 }),
-  'Infinite Ambient Cloud': Object.freeze({ preDelay: 45, decay: 12.5, size: 96, diffusion: 98, modulation: 78, lowCut: 120, highDamp: 1800 }),
+  'Tight Studio Room': Object.freeze({ preDelay: 6, decay: 0.35, size: 12, diffusion: 25, lowCut: 110, highDamp: 9500 }),
+  'Warm Chamber': Object.freeze({ preDelay: 18, decay: 1.65, size: 46, diffusion: 62, lowCut: 90, highDamp: 2800 }),
+  'Bright Vocal Plate': Object.freeze({ preDelay: 24, decay: 2.40, size: 58, diffusion: 92, lowCut: 160, highDamp: 14500 }),
+  'Infinite Ambient Cloud': Object.freeze({ preDelay: 45, decay: 12.5, size: 96, diffusion: 98, lowCut: 120, highDamp: 1800 }),
 });
 export const REVERB_PRESET_NAMES = Object.freeze(Object.keys(REVERB_PRESETS));
