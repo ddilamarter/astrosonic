@@ -655,6 +655,7 @@ export class SynthEngine {
         live.highDamp = Number.isFinite(Number(p && p.highDamp)) ? Number(p.highDamp) : 12000;
         live.shaper = (p && p.shaper) || null;
         live.shaperTarget = resolveReverbShaperTarget(p && p.shaperTarget);
+        this._gateVoiceReverbMod(voice);
         if (!this.audioCtx || !voice.reverbGain || !voice.reverbConvolver) return;
         if (!enabled) {
             clearTimeout(live.irTimer);
@@ -698,6 +699,33 @@ export class SynthEngine {
         const revParam = voice.reverbGain.gain;
         if (revParam.cancelAndHoldAtTime) revParam.cancelAndHoldAtTime(now); else revParam.cancelScheduledValues(now);
         revParam.setTargetAtTime(live.enabled ? live.wetLaw : 0, now, 0.015);
+    }
+
+    /** True while this voice's 04 REVERB send can carry signal (enabled and a non-zero wet law). */
+    _isVoiceReverbOpen(voice) {
+        const live = voice && voice.reverbLive;
+        return Boolean(live && live.enabled && live.wetLaw > 0);
+    }
+
+    /** Writes ONE reverb-wet attenuverter. A closed send (disabled or 0% mix) hard-zeroes the CV so no modulation reaches it. */
+    _writeReverbModGain(voice, att, target, now, tau) {
+        const value = this._isVoiceReverbOpen(voice) ? target : 0;
+        att.gain.cancelScheduledValues(now);
+        if (tau === null) att.gain.setValueAtTime(value, now);
+        else att.gain.setTargetAtTime(value, now, tau);
+    }
+
+    /** Re-gates every stored reverb-wet modulation depth on ONE voice against its current send state. */
+    _gateVoiceReverbMod(voice) {
+        const mod = voice && voice.modNodes;
+        if (!mod || !mod.reverbDepth || !this.audioCtx) return;
+        const now = this.audioCtx.currentTime;
+        Object.entries(mod.reverbDepth).forEach(([sourceId, byDest]) => {
+            Object.entries(byDest).forEach(([destKey, depthEff]) => {
+                const att = mod.bySource?.[sourceId]?.[destKey];
+                if (att) this._writeReverbModGain(voice, att, depthEff, now, 0.015);
+            });
+        });
     }
 
     /** Live 04 REVERB update for ONE track (enable / mix / IR / shaper). Other voices are never touched. */
@@ -2502,6 +2530,13 @@ export class SynthEngine {
                 att.connect(info.param);
                 mod.bySource[sourceId][t.dest] = att;
                 if (!mod.attenuverters[t.dest]) mod.attenuverters[t.dest] = att;
+                if (info.type === 'reverb-wet') {
+                    const target = (t.muted || !this._isAmalgamationEnabled() || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
+                    if (!mod.reverbDepth) mod.reverbDepth = {};
+                    if (!mod.reverbDepth[sourceId]) mod.reverbDepth[sourceId] = {};
+                    mod.reverbDepth[sourceId][t.dest] = target;
+                    this._writeReverbModGain(voice, att, target, this.audioCtx.currentTime, null);
+                }
             });
 
             cvSource.start(startTime, duration ? seek % duration : 0);
@@ -2636,9 +2671,12 @@ export class SynthEngine {
 
         // 0. REVERB WET BLOOM / EQ MID PRESENCE
         if (info.type === 'reverb-wet') {
-            const targetGain = Math.max(0, Math.min(1.0, depthEff / 100));
-            attNode.gain.cancelScheduledValues(now);
-            attNode.gain.setTargetAtTime(targetGain, now, tau);
+            // Send-gated: the target is stored for re-gating; a closed send (disabled or 0% mix) drives the CV to 0.
+            const target = Math.max(0, Math.min(1.0, depthEff / 100));
+            if (!mod.reverbDepth) mod.reverbDepth = {};
+            if (!mod.reverbDepth[sourceId]) mod.reverbDepth[sourceId] = {};
+            mod.reverbDepth[sourceId][destKey] = target;
+            this._writeReverbModGain(voice, attNode, target, now, tau);
             return true;
         }
         if (info.type === 'eq-gain') {

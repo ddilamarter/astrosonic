@@ -52,4 +52,32 @@ test.describe('04 REVERB mute bleed (Failure-First probe)', () => {
       }, { timeout: 10000 }).toEqual([]);
     });
   });
+
+
+  test('DRY/WET 0% keeps 04 REVERB silent while the track stays enabled', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+
+    await test.step('start playback with 04 REVERB enabled on the selected track', async () => {
+      await page.locator(PLAY_BTN).click();
+      await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying), { timeout: 15000 }).toBe(true);
+      const jewel = page.locator(POWER_JEWEL).first();
+      await jewel.scrollIntoViewIfNeeded();
+      if ((await jewel.getAttribute('aria-checked')) !== 'true') await jewel.click();
+      await expect(jewel).toHaveAttribute('aria-checked', 'true');
+      await expect.poll(async () => (await readDiagnostics(page)).tracks.find((t) => t.selected)?.enabled, { timeout: 10000 }).toBe(true);
+    });
+
+    await test.step('open 04 REVERB and drive DRY/WET to 0%', async () => {
+      const chassis = page.locator(REVERB_CHASSIS).first();
+      await chassis.scrollIntoViewIfNeeded();
+      await chassis.click();
+      await expect(page.locator(REVERB_LAB)).toBeVisible();
+      await page.evaluate(() => window.__EOSS_PROBE__.setTrackModuleMix('reverb', 0));
+      await expect(page.locator(MIX_FADER)).toHaveAttribute('aria-valuenow', '0');
+    });
+
+    await test.step('probe: zero live reverb send at DRY/WET 0% while enabled', async () => {
+      await expect.poll(async () => liveWetGains(await readDiagnostics(page)), { timeout: 10000 }).toEqual([]);
+    });
+  });
 });
