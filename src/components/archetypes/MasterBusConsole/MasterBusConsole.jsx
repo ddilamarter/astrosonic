@@ -1,13 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { L2RotaryKnob } from '../../Primitives/L2RotaryKnob.jsx';
 import { SectionHeader, SECTION_HEADER_SANS } from '../../Primitives/SectionHeader.jsx';
-import { computeEqResponseCurve, COMP_RATIOS, SC_FILTER_HZ } from '../../../dsp/MasterBusEngine.js';
+import { computeEqResponseCurve, COMP_RATIOS, SC_FILTER_HZ, EQ_HZ_RANGE, EQ_GAIN_MAX_DB, clampBandHz } from '../../../dsp/MasterBusEngine.js';
 import { Tooltip } from '../../Common/Tooltip.jsx';
 
 // L2 MasterBusConsole archetype. Fills 100% of Zone C3 inner width (no fixed width), height capped at 620px.
 // Zones: meter bridge (96px) | processor bay (215px) | output strip (128px) | dock (flex-1).
 const CHASSIS_CLASS = 'w-full h-full max-h-[620px] flex flex-col overflow-hidden';
-const EQ_FREQS = Array.from({ length: 64 }, (_, i) => 20 * Math.pow(1000, i / 63));
 const LIMITER_MODE_ORDER = ['clean', 'warm', 'brickwall'];
 const LIMITER_LABEL = { clean: 'CLN', warm: 'WRM', brickwall: 'BRK' };
 
@@ -21,7 +20,7 @@ const RATIO_DETENTS = COMP_RATIOS.map((r) => ({ value: r, label: `${r}:1` }));
 
 // Header tooltips (L2-style, knob-by-knob). Rendered through the shared <Tooltip tip={...} /> bubble.
 const COMP_TIP = 'Stereo VCA bus compressor. THRESHOLD: sets the level where compression starts. MAKEUP: restores output volume after compression. RATIO: sets compression strength (2:1 to 10:1). ATTACK / RELEASE: sets how fast gain clamps and recovers. FILTER: exempts low bass below the cutoff from triggering compression.';
-const EQ_TIP = '4-band master EQ. SUB HPF: cuts sub-audible rumble (20–120 Hz). LOW: boosts or cuts bass weight (±6 dB). MID TILT: pivots midrange warmth vs. clarity (±6 dB). AIR: boosts or cuts high-frequency shimmer (±6 dB).';
+const EQ_TIP = 'Master EQ. Four wide bells: drag a numbered node left or right to set its frequency, and up or down to set its gain (±6 dB). Sub HPF stays fixed at the bottom of the chain.';
 const SPATIAL_TIP = 'Stereo field processor. For WIDTH, turn left to narrow toward mono (0%) or right to widen the stereo image (200%). For MONO, turn up to center all bass below the cutoff (0–300 Hz) for a tight low end.';
 const LIMITER_TIP = 'L2-style brickwall limiter. For PUSH, turn up to drive the mix harder into the limiter for louder output. For CEIL, set the hard maximum output ceiling (-6.0 to -0.1 dB). Click [CLN / WRM / BRK] to switch transparent, warm, or hard brickwall character.';
 
@@ -103,26 +102,124 @@ function BarMeter({ value, max, color }) {
   );
 }
 
-// Live EQ curve. Uses the same computeEqResponseCurve transfer function as the DSP and tests.
-const EqCurve = React.memo(function EqCurve({ params }) {
-  const db = computeEqResponseCurve(params, EQ_FREQS);
-  const W = 240, H = 86, MAX = 12;
-  const xOf = (i) => (i / (EQ_FREQS.length - 1)) * W;
-  const yOf = (v) => H / 2 - (Math.max(-MAX, Math.min(MAX, v)) / MAX) * (H / 2 - 4);
-  const path = db.map((v, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`).join(' ');
-  const area = `${path} L ${W} ${H / 2} L 0 ${H / 2} Z`;
+// Log-frequency mapping for the EQ curve: 20 Hz .. 20 kHz across the plot width.
+const EQ_LOG_MIN = Math.log10(20);
+const EQ_LOG_MAX = Math.log10(20000);
+const EQ_PLOT_W = 240;
+const EQ_PLOT_H = 128;
+const EQ_DB_MAX = EQ_GAIN_MAX_DB;
+const xOfHz = (hz) => ((Math.log10(hz) - EQ_LOG_MIN) / (EQ_LOG_MAX - EQ_LOG_MIN)) * EQ_PLOT_W;
+const hzOfX = (x) => Math.pow(10, EQ_LOG_MIN + (x / EQ_PLOT_W) * (EQ_LOG_MAX - EQ_LOG_MIN));
+const yOfDb = (db) => EQ_PLOT_H / 2 - (Math.max(-EQ_DB_MAX, Math.min(EQ_DB_MAX, db)) / EQ_DB_MAX) * (EQ_PLOT_H / 2 - 8);
+const dbOfY = (y) => ((EQ_PLOT_H / 2 - y) / (EQ_PLOT_H / 2 - 8)) * EQ_DB_MAX;
+const EQ_AXIS_LABELS = [{ hz: 100, text: '100Hz' }, { hz: 500, text: '500Hz' }, { hz: 2000, text: '2k' }, { hz: 10000, text: '10k' }];
+// Four numbered nodes: index 1..4 maps to LOW, LO-MID, HI-MID, HIGH. `key` names the Hz field, `gainKey` the dB field.
+const EQ_NODES = [
+  { n: 1, key: 'lowHz', gainKey: 'low', range: EQ_HZ_RANGE.low },
+  { n: 2, key: 'midLowHz', gainKey: 'lowMid', range: EQ_HZ_RANGE.midLow },
+  { n: 3, key: 'midHighHz', gainKey: 'mid', range: EQ_HZ_RANGE.midHigh },
+  { n: 4, key: 'airHz', gainKey: 'air', range: EQ_HZ_RANGE.air },
+];
+
+// Interactive EQ curve: pointer-drag nodes (x = frequency, y = gain). Shares computeEqResponseCurve with the DSP.
+const EqCurve = React.memo(function EqCurve({ params, nodes, onNodeMove, disabled }) {
+  const svgRef = useRef(null);
+  const [drag, setDrag] = useState(null);
+  const frequencies = useMemo(() => Array.from({ length: 96 }, (_, i) => hzOfX((i / 95) * EQ_PLOT_W)), []);
+  const db = computeEqResponseCurve(params, frequencies);
+  const path = db.map((v, i) => `${i === 0 ? 'M' : 'L'} ${((i / 95) * EQ_PLOT_W).toFixed(1)} ${yOfDb(v).toFixed(1)}`).join(' ');
+  const area = `${path} L ${EQ_PLOT_W} ${EQ_PLOT_H / 2} L 0 ${EQ_PLOT_H / 2} Z`;
+  const toPlot = (e) => {
+    const rect = svgRef.current.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(EQ_PLOT_W, ((e.clientX - rect.left) / rect.width) * EQ_PLOT_W)),
+      y: Math.max(0, Math.min(EQ_PLOT_H, ((e.clientY - rect.top) / rect.height) * EQ_PLOT_H)),
+    };
+  };
+  const onPointerDown = (node) => (e) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDrag(node.n);
+  };
+  const onPointerMove = (e) => {
+    if (drag === null || disabled) return;
+    const { x, y } = toPlot(e);
+    const spec = EQ_NODES[drag - 1];
+    const db = Math.max(-EQ_GAIN_MAX_DB, Math.min(EQ_GAIN_MAX_DB, Math.round(dbOfY(y) * 10) / 10));
+    onNodeMove(spec, { hz: clampBandHz(hzOfX(x), spec.range), db });
+  };
+  const endDrag = () => setDrag(null);
+  // Double-click resets the band to its default centre frequency and 0 dB. Clears any drag latch first.
+  const onNodeReset = (node) => (e) => {
+    if (disabled) return;
+    e.preventDefault();
+    setDrag(null);
+    onNodeMove(node, { hz: node.range.def, db: 0 });
+  };
   return (
-    <svg data-slot="c3-eq-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full block" style={{ height: 54, boxSizing: 'border-box', background: '#0a0d12', border: '1px solid #242b35' }}>
-      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="#2c3a57" strokeDasharray="3 3" />
-      <path d={area} fill="rgba(0,229,255,0.12)" />
-      <path d={path} fill="none" stroke="#00e5ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <div
+      ref={svgRef}
+      data-slot="c3-eq-curve"
+      className="w-full relative"
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      style={{ height: EQ_PLOT_H, boxSizing: 'border-box', background: '#0a0d12', border: '1px solid #242b35', touchAction: 'none', userSelect: 'none', overflow: 'hidden' }}
+    >
+      <svg viewBox={`0 0 ${EQ_PLOT_W} ${EQ_PLOT_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full block" style={{ pointerEvents: 'none' }}>
+        <line x1="0" x2={EQ_PLOT_W} y1={EQ_PLOT_H / 2} y2={EQ_PLOT_H / 2} stroke="#2c3a57" strokeDasharray="3 3" />
+        {EQ_AXIS_LABELS.map((a) => (
+          <line key={a.hz} x1={xOfHz(a.hz)} x2={xOfHz(a.hz)} y1="0" y2={EQ_PLOT_H} stroke="#1b2332" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        ))}
+        <path d={area} fill="rgba(0,229,255,0.12)" />
+        <path d={path} fill="none" stroke="#00e5ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {nodes.map((node, i) => {
+        const spec = EQ_NODES[i];
+        const active = drag === spec.n;
+        return (
+          <div
+            key={spec.n}
+            role="slider"
+            aria-label={`Node ${spec.n} frequency and gain`}
+            data-slot={`c3-eq-node-${spec.n}`}
+            data-hz={Math.round(node.hz)}
+            data-db={node.db.toFixed(1)}
+            onPointerDown={onPointerDown(spec)}
+            onDoubleClick={onNodeReset(spec)}
+            style={{
+              position: 'absolute', left: `${(xOfHz(node.hz) / EQ_PLOT_W) * 100}%`, top: yOfDb(node.db),
+              transform: 'translate(-50%, -50%)', width: 16, height: 16, borderRadius: '50%', boxSizing: 'border-box',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'monospace', fontSize: 9, lineHeight: 1,
+              color: active ? '#0a0d12' : '#00e5ff', background: active ? '#00e5ff' : '#0a0d12', border: '1px solid #00e5ff',
+              boxShadow: active ? '0 0 6px #00e5ff' : 'none', cursor: disabled ? 'default' : 'grab',
+            }}
+          >
+            {spec.n}
+          </div>
+        );
+      })}
+      {EQ_AXIS_LABELS.map((a) => (
+        <span key={a.hz} style={{ ...labelStyle, position: 'absolute', left: `${(xOfHz(a.hz) / EQ_PLOT_W) * 100}%`, bottom: 1, transform: 'translateX(-50%)', fontSize: 7, pointerEvents: 'none' }}>{a.text}</span>
+      ))}
+    </div>
   );
 });
+
+// Signed dB readout: +X.XdB / -X.XdB / 0.0dB. Values inside +/-0.05 dB read as 0.0dB.
+const fmtDb = (v) => {
+  const r = Math.round((Number.isFinite(v) ? v : 0) * 10) / 10;
+  if (r === 0) return '0.0dB';
+  return `${r > 0 ? '+' : '-'}${Math.abs(r).toFixed(1)}dB`;
+};
+const EQ_READOUT = { fontFamily: 'monospace', fontSize: 8, color: '#00e5ff', whiteSpace: 'nowrap' };
+const EQ_HZ_LABEL = (hz) => (hz >= 1000 ? `${Number((hz / 1000).toFixed(1))}k` : `${Math.round(hz)}Hz`);
 
 const DEFAULT_STATE = {
   compBypass: false, eqBypass: false, thresh: -20, attack: 10, release: 150, ratio: 2, makeup: 0,
   sub: 20, low: 0, mid: 0, air: 0, width: 1, mono: 0, push: 0, ceil: -0.1, limiterMode: 'clean',
+  lowHz: EQ_HZ_RANGE.low.def, midLowHz: EQ_HZ_RANGE.midLow.def, midHighHz: EQ_HZ_RANGE.midHigh.def, airHz: EQ_HZ_RANGE.air.def,
 };
 
 // Master bus console. Uncontrolled by default; pass `value` and `onChange` to control state.
@@ -137,11 +234,42 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
     if (onChange) onChange(next);
     else setInternal(next);
   };
+  // Normalized EQ state for the UI and the curve (mirrors the DSP clamps in MasterBusEngine).
+  // Four wide bells: low = LOW, midLow = LO-MID, midHigh = HI-MID, air = HIGH. Sub HPF stays in the chain.
+  const eqOff = p.eqEnabled === false || p.eqBypass === true;
+  const lowHz = clampBandHz(p.lowHz, EQ_HZ_RANGE.low);
+  const midLowHz = clampBandHz(p.midLowHz, EQ_HZ_RANGE.midLow);
+  const midHighHz = clampBandHz(p.midHighHz, EQ_HZ_RANGE.midHigh);
+  const airHz = clampBandHz(p.airHz, EQ_HZ_RANGE.air);
+  const gainOf = (v) => (Number.isFinite(Number(v)) ? Math.max(-EQ_GAIN_MAX_DB, Math.min(EQ_GAIN_MAX_DB, Number(v))) : 0);
+  const lowGain = gainOf(p.low);
+  const lowMidGain = gainOf(p.lowMid);
+  const midGain = gainOf(p.mid);
+  const airGain = gainOf(p.air);
   // Memoized on the EQ parameters only: meter frames never re-run the curve transfer math.
   const eqParams = useMemo(
-    () => ({ eqBypass: !p.eqEnabled, subHpfHz: p.sub, lowShelfDb: p.low, midTiltDb: p.mid, airShelfDb: p.air }),
-    [p.eqEnabled, p.sub, p.low, p.mid, p.air]
+    () => ({
+      eqBypass: eqOff, subHpfHz: p.sub, lowHz, lowShelfDb: lowGain, midLowHz, midLowDb: lowMidGain,
+      midHighHz, midTiltDb: midGain, airHz, airShelfDb: airGain,
+    }),
+    [eqOff, p.sub, lowHz, lowGain, midLowHz, lowMidGain, midHighHz, midGain, airHz, airGain]
   );
+  const eqNodes = useMemo(
+    () => [
+      { hz: lowHz, db: lowGain },
+      { hz: midLowHz, db: lowMidGain },
+      { hz: midHighHz, db: midGain },
+      { hz: airHz, db: airGain },
+    ],
+    [lowHz, lowGain, midLowHz, lowMidGain, midHighHz, midGain, airHz, airGain]
+  );
+  // Drag handler: node 1..4 writes its frequency and gain keys through the shared set().
+  // Stable identity across meter frames so the memoized EqCurve never re-runs the transfer curve.
+  const onEqNodeMove = useCallback((spec, { hz, db }) => {
+    const next = { ...p, [spec.key]: hz, [spec.gainKey]: db };
+    if (onChange) onChange(next);
+    else setInternal(next);
+  }, [p, onChange]);
   // Smoothed meter ballistics (fast attack ~20 ms, exponential release ~280 ms). Only the displayed
   // values are smoothed; the live AudioParam path is never touched by meter frames.
   const rawGr = Number.isFinite(meters?.grDb) ? meters.grDb : 0;
@@ -246,13 +374,23 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
             </div>
           </div>
         ) : (
-          <div data-slot="c3-eq-view" style={{ padding: 6, opacity: p.eqBypass ? 0.35 : 1, pointerEvents: p.eqBypass ? 'none' : 'auto' }}>
-            <EqCurve params={eqParams} />
-            <div style={{ display: 'flex', justifyContent: 'space-around', marginTop: 4 }}>
+          <div data-slot="c3-eq-view" style={{ padding: 6, position: 'relative', opacity: eqOff ? 0.35 : 1, pointerEvents: eqOff ? 'none' : 'auto' }}>
+            <EqCurve params={eqParams} nodes={eqNodes} onNodeMove={onEqNodeMove} disabled={eqOff} />
+            {/* Minimal telemetry: one readout per node (freq / gain). Sub HPF and gain knobs are kept in the DOM, visually hidden. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, marginTop: 6 }}>
+              {EQ_NODES.map((spec, i) => (
+                <div key={spec.n} data-slot={`c3-eq-telemetry-${spec.n}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                  <span style={{ ...labelStyle, fontSize: 7 }}>{spec.n}</span>
+                  <span style={{ ...EQ_READOUT, fontSize: 8 }}>{EQ_HZ_LABEL(eqNodes[i].hz)}</span>
+                  <span style={{ ...EQ_READOUT, fontSize: 8 }}>{fmtDb(eqNodes[i].db)}</span>
+                </div>
+              ))}
+            </div>
+            <div aria-hidden="true" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', opacity: 0, pointerEvents: 'none' }}>
               <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-sub" label="Sub HPF" min={20} max={120} step={1} unit="Hz" value={p.sub} onChange={(v) => set('sub', v)} />
-              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-low" label="Low" min={-6} max={6} step={0.1} unit="dB" value={p.low} onChange={(v) => set('low', v)} />
-              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-mid" label="Mid Tilt" min={-6} max={6} step={0.1} unit="dB" value={p.mid} onChange={(v) => set('mid', v)} />
-              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-air" label="Air" min={-6} max={6} step={0.1} unit="dB" value={p.air} onChange={(v) => set('air', v)} />
+              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-low" label="Gain" min={-EQ_GAIN_MAX_DB} max={EQ_GAIN_MAX_DB} step={0.1} unit="dB" value={lowGain} onChange={(v) => set('low', v)} />
+              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-mid" label="Gain" min={-EQ_GAIN_MAX_DB} max={EQ_GAIN_MAX_DB} step={0.1} unit="dB" value={midGain} onChange={(v) => set('mid', v)} />
+              <L2RotaryKnob size="micro" mode="continuous" dataSlot="master-eq-air" label="Gain" min={-EQ_GAIN_MAX_DB} max={EQ_GAIN_MAX_DB} step={0.1} unit="dB" value={airGain} onChange={(v) => set('air', v)} />
             </div>
           </div>
         )}

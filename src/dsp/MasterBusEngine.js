@@ -3,7 +3,16 @@
 // Pure helpers below are shared by the UI curve renderer and the unit tests.
 
 export const DEFAULT_SAMPLE_RATE = 48000;
-export const EQ_FREQ = Object.freeze({ lowShelfHz: 110, midHz: 1000, midQ: 0.6, airDefaultHz: 12000 });
+// Master EQ: four fixed-Q wide peaking bells (LOW, LO-MID, HI-MID, HIGH). Each bell has a continuous
+// centre frequency clamped to its band range and a gain of +/-EQ_GAIN_MAX_DB. Q is fixed for every bell.
+export const EQ_Q = 0.8;
+export const EQ_GAIN_MAX_DB = 6;
+export const EQ_HZ_RANGE = Object.freeze({
+  low: Object.freeze({ min: 40, max: 300, def: 120 }),
+  midLow: Object.freeze({ min: 150, max: 1000, def: 500 }),
+  midHigh: Object.freeze({ min: 800, max: 4000, def: 2000 }),
+  air: Object.freeze({ min: 3000, max: 16000, def: 8000 }),
+});
 export const LIMITER_MODES = Object.freeze(['clean', 'warm', 'brickwall']);
 export const LIMITER_WARM_DRIVE = 2.5;
 export const LIMITER_CLEAN_DRIVE = 1.0;
@@ -11,6 +20,9 @@ export const COMP_RATIOS = Object.freeze([2, 4, 6, 10]);
 export const SC_FILTER_HZ = Object.freeze([20, 60, 100, 160]);
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// Clamps a band centre frequency to its range; non-finite input yields the band default.
+export const clampBandHz = (v, range) => clamp(Number.isFinite(Number(v)) ? Number(v) : range.def, range.min, range.max);
 
 // RBJ audio-EQ cookbook biquad coefficients, normalized so a0 = 1.
 const normalize = (b0, b1, b2, a0, a1, a2) => ({
@@ -85,14 +97,26 @@ export function biquadMagnitudeDb(c, freqHz, sampleRate) {
   return 10 * Math.log10(Math.max(num / den, 1e-30));
 }
 
-// Builds the four EQ stage coefficient sets from UI params.
+// Default EQ fields used when a partial params object omits them (keeps buildEqCoeffs total).
+const EQ_DEFAULTS = Object.freeze({
+  subHpfHz: 20,
+  lowShelfDb: 0, lowHz: EQ_HZ_RANGE.low.def,
+  midLowDb: 0, midLowHz: EQ_HZ_RANGE.midLow.def,
+  midTiltDb: 0, midHighHz: EQ_HZ_RANGE.midHigh.def,
+  airShelfDb: 0, airHz: EQ_HZ_RANGE.air.def,
+});
+
+// Builds the EQ stage coefficient sets: Sub HPF, then four fixed-Q wide peaking bells.
+// Gain keys are kept for backward compatibility: lowShelfDb = LOW, midLowDb = LO-MID,
+// midTiltDb = HI-MID, airShelfDb = HIGH.
 export function buildEqCoeffs(params, sampleRate = DEFAULT_SAMPLE_RATE) {
-  const p = { subHpfHz: 20, lowShelfDb: 0, midTiltDb: 0, airShelfDb: 0, airHz: EQ_FREQ.airDefaultHz, ...params };
+  const p = { ...EQ_DEFAULTS, ...params };
   return [
     highpassCoeffs(clamp(p.subHpfHz, 20, 120), sampleRate),
-    lowShelfCoeffs(EQ_FREQ.lowShelfHz, clamp(p.lowShelfDb, -6, 6), sampleRate),
-    peakingCoeffs(EQ_FREQ.midHz, clamp(p.midTiltDb, -6, 6), EQ_FREQ.midQ, sampleRate),
-    highShelfCoeffs(clamp(p.airHz, 10000, 16000), clamp(p.airShelfDb, -6, 6), sampleRate),
+    peakingCoeffs(clampBandHz(p.lowHz, EQ_HZ_RANGE.low), clamp(p.lowShelfDb, -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB), EQ_Q, sampleRate),
+    peakingCoeffs(clampBandHz(p.midLowHz, EQ_HZ_RANGE.midLow), clamp(p.midLowDb, -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB), EQ_Q, sampleRate),
+    peakingCoeffs(clampBandHz(p.midHighHz, EQ_HZ_RANGE.midHigh), clamp(p.midTiltDb, -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB), EQ_Q, sampleRate),
+    peakingCoeffs(clampBandHz(p.airHz, EQ_HZ_RANGE.air), clamp(p.airShelfDb, -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB), EQ_Q, sampleRate),
   ];
 }
 
@@ -164,9 +188,13 @@ export const DEFAULT_MASTER_PARAMS = Object.freeze({
   compBypass: false,
   subHpfHz: 20,
   lowShelfDb: 0,
+  lowHz: EQ_HZ_RANGE.low.def,
+  midLowDb: 0,
+  midLowHz: EQ_HZ_RANGE.midLow.def,
   midTiltDb: 0,
+  midHighHz: EQ_HZ_RANGE.midHigh.def,
   airShelfDb: 0,
-  airHz: EQ_FREQ.airDefaultHz,
+  airHz: EQ_HZ_RANGE.air.def,
   thresholdDb: -20,
   kneeDb: 6,
   ratio: 2,
@@ -193,8 +221,13 @@ export function mapConsoleToMasterParams(s) {
     compBypass: src.compEnabled === false,
     subHpfHz: has('sub') ? src.sub : DEFAULT_MASTER_PARAMS.subHpfHz,
     lowShelfDb: has('low') ? src.low : DEFAULT_MASTER_PARAMS.lowShelfDb,
+    lowHz: has('lowHz') ? src.lowHz : DEFAULT_MASTER_PARAMS.lowHz,
     midTiltDb: has('mid') ? src.mid : DEFAULT_MASTER_PARAMS.midTiltDb,
+    midHighHz: has('midHighHz') ? src.midHighHz : DEFAULT_MASTER_PARAMS.midHighHz,
     airShelfDb: has('air') ? src.air : DEFAULT_MASTER_PARAMS.airShelfDb,
+    airHz: has('airHz') ? src.airHz : DEFAULT_MASTER_PARAMS.airHz,
+    midLowHz: has('midLowHz') ? src.midLowHz : DEFAULT_MASTER_PARAMS.midLowHz,
+    midLowDb: has('lowMid') ? src.lowMid : DEFAULT_MASTER_PARAMS.midLowDb,
     thresholdDb: has('thresh') ? src.thresh : DEFAULT_MASTER_PARAMS.thresholdDb,
     ratio: has('ratio') ? src.ratio : DEFAULT_MASTER_PARAMS.ratio,
     attackMs: has('attack') ? src.attack : DEFAULT_MASTER_PARAMS.attackMs,
@@ -219,10 +252,14 @@ export function sanitizeMasterParams(p) {
     eqBypass: Boolean(p.eqBypass),
     compBypass: Boolean(p.compBypass),
     subHpfHz: clamp(n(p.subHpfHz, d.subHpfHz), 20, 120),
-    lowShelfDb: clamp(n(p.lowShelfDb, d.lowShelfDb), -6, 6),
-    midTiltDb: clamp(n(p.midTiltDb, d.midTiltDb), -6, 6),
-    airShelfDb: clamp(n(p.airShelfDb, d.airShelfDb), -6, 6),
-    airHz: clamp(n(p.airHz, d.airHz), 10000, 16000),
+    lowShelfDb: clamp(n(p.lowShelfDb, d.lowShelfDb), -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB),
+    lowHz: clampBandHz(p.lowHz, EQ_HZ_RANGE.low),
+    midTiltDb: clamp(n(p.midTiltDb, d.midTiltDb), -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB),
+    midHighHz: clampBandHz(p.midHighHz, EQ_HZ_RANGE.midHigh),
+    airShelfDb: clamp(n(p.airShelfDb, d.airShelfDb), -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB),
+    airHz: clampBandHz(p.airHz, EQ_HZ_RANGE.air),
+    midLowHz: clampBandHz(p.midLowHz, EQ_HZ_RANGE.midLow),
+    midLowDb: clamp(n(p.midLowDb, d.midLowDb), -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB),
     thresholdDb: clamp(n(p.thresholdDb, d.thresholdDb), -50, 0),
     kneeDb: clamp(n(p.kneeDb, d.kneeDb), 0, 40),
     ratio: COMP_RATIOS.includes(Number(p.ratio)) ? Number(p.ratio) : d.ratio,
@@ -331,15 +368,21 @@ export class MasterBusEngine {
     this.eqHpf.type = 'highpass';
     this.eqHpf.Q.value = Math.SQRT1_2;
     this.eqLow = ctx.createBiquadFilter();
-    this.eqLow.type = 'lowshelf';
-    this.eqLow.frequency.value = EQ_FREQ.lowShelfHz;
+    this.eqLow.type = 'peaking';
+    this.eqLow.frequency.value = EQ_HZ_RANGE.low.def;
+    this.eqLow.Q.value = EQ_Q;
+    this.eqMidLow = ctx.createBiquadFilter();
+    this.eqMidLow.type = 'peaking';
+    this.eqMidLow.frequency.value = EQ_HZ_RANGE.midLow.def;
+    this.eqMidLow.Q.value = EQ_Q;
     this.eqMid = ctx.createBiquadFilter();
     this.eqMid.type = 'peaking';
-    this.eqMid.frequency.value = EQ_FREQ.midHz;
-    this.eqMid.Q.value = EQ_FREQ.midQ;
+    this.eqMid.frequency.value = EQ_HZ_RANGE.midHigh.def;
+    this.eqMid.Q.value = EQ_Q;
     this.eqAir = ctx.createBiquadFilter();
-    this.eqAir.type = 'highshelf';
-    this.eqAir.frequency.value = EQ_FREQ.airDefaultHz;
+    this.eqAir.type = 'peaking';
+    this.eqAir.frequency.value = EQ_HZ_RANGE.air.def;
+    this.eqAir.Q.value = EQ_Q;
     this.eqWet = ctx.createGain();
     this.eqDry = ctx.createGain();
     this.eqOut = ctx.createGain();
@@ -443,7 +486,11 @@ export class MasterBusEngine {
       else param.setTargetAtTime(v, t, SMOOTH_TC);
     };
     set(this.eqHpf.frequency, p.subHpfHz);
+    set(this.eqLow.frequency, p.lowHz);
     set(this.eqLow.gain, p.lowShelfDb);
+    set(this.eqMidLow.frequency, p.midLowHz);
+    set(this.eqMidLow.gain, p.midLowDb);
+    set(this.eqMid.frequency, p.midHighHz);
     set(this.eqMid.gain, p.midTiltDb);
     set(this.eqAir.frequency, p.airHz);
     set(this.eqAir.gain, p.airShelfDb);
@@ -527,7 +574,7 @@ export class MasterBusEngine {
   }
 
   dispose() {
-    [this.input, this.eqHpf, this.eqLow, this.eqMid, this.eqAir, this.eqWet, this.eqDry, this.eqOut,
+    [this.input, this.eqHpf, this.eqLow, this.eqMidLow, this.eqMid, this.eqAir, this.eqWet, this.eqDry, this.eqOut,
       this.scLpfA, this.scLpfB, this.scHpfA, this.scHpfB, this.scBassBand, this.scTopBand,
       this.comp, this.compWet, this.compDry, this.autoMakeupCancel, this.makeup, this.compOut, this.splitter, this.gMidL,
       this.gMidR, this.gSideL, this.gSideR, this.midBus, this.sideBus, this.width, this.monoLpf,
@@ -541,7 +588,8 @@ export class MasterBusEngine {
     // Stage 1 wiring.
     this.input.connect(this.eqHpf);
     this.eqHpf.connect(this.eqLow);
-    this.eqLow.connect(this.eqMid);
+    this.eqLow.connect(this.eqMidLow);
+    this.eqMidLow.connect(this.eqMid);
     this.eqMid.connect(this.eqAir);
     this.eqAir.connect(this.eqWet);
     this.eqWet.connect(this.eqOut);

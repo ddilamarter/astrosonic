@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { deleteCustomDataset, listCustomDatasets, updateCustomDatasetMetadata } from './customDatasetDb.js';
 import { DEFAULT_LIMITER_MODE, normalizeLimiterMode } from '../dsp/master-limiter.js';
+import { EQ_HZ_RANGE, clampBandHz } from '../dsp/MasterBusEngine.js';
 import { getDatasetVectorConfig } from '../constants/datasetVectors.js';
 import { SHAPER_HEADER_MIX_MODULES, SHAPER_HEADER_MIX_DEFAULTS } from '../constants/blueprintManifest.js';
 import { resolveDatasetId, isStockTargetId, getStockTrackFields, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId } from '../data/telemetryLoader.js';
@@ -60,9 +61,12 @@ const SHAPER_WINDOW_KEYS = ['PITCH', 'FILTER', 'OVERDRIVE', 'PAN', 'DENSITY', 'D
 // Master Bus snapshot hydration: whitelists known keys, falls back to the calibrated defaults.
 // Accepts the full masterBus shape (session / user presets) or a legacy { masterLimiterMode } stub.
 const MASTER_BUS_DEFAULTS = Object.freeze({
-  eqEnabled: true, compEnabled: true, sub: 20, low: 0, mid: 0, air: 0, thresh: -20, ratio: 2,
+  eqEnabled: true, compEnabled: true, sub: 20, low: 0, lowMid: 0, mid: 0, air: 0, thresh: -20, ratio: 2,
   attack: 10, release: 150, makeup: 0, scFilter: 20, spatialEnabled: true, limiterEnabled: true,
   width: 1, mono: 0, push: 0, ceil: -0.3, limiterMode: 'clean',
+  // Four wide-Q draggable bells: centre frequency (Hz) per band, gain (dB) lives in low / lowMid / mid / air.
+  lowHz: EQ_HZ_RANGE.low.def, midLowHz: EQ_HZ_RANGE.midLow.def,
+  midHighHz: EQ_HZ_RANGE.midHigh.def, airHz: EQ_HZ_RANGE.air.def,
 });
 const normalizeMasterBusState = (incoming, fallback) => {
   const src = incoming && typeof incoming === 'object' ? incoming : {};
@@ -73,8 +77,13 @@ const normalizeMasterBusState = (incoming, fallback) => {
     compEnabled: typeof src.compEnabled === 'boolean' ? src.compEnabled : base.compEnabled,
     sub: num(src.sub, base.sub),
     low: num(src.low, base.low),
+    lowMid: num(src.lowMid, base.lowMid),
     mid: num(src.mid, base.mid),
     air: num(src.air, base.air),
+    lowHz: clampBandHz(src.lowHz ?? base.lowHz, EQ_HZ_RANGE.low),
+    midLowHz: clampBandHz(src.midLowHz ?? base.midLowHz, EQ_HZ_RANGE.midLow),
+    midHighHz: clampBandHz(src.midHighHz ?? base.midHighHz, EQ_HZ_RANGE.midHigh),
+    airHz: clampBandHz(src.airHz ?? base.airHz, EQ_HZ_RANGE.air),
     thresh: num(src.thresh, base.thresh),
     ratio: num(src.ratio, base.ratio),
     attack: num(src.attack, base.attack),
@@ -644,6 +653,7 @@ export const useAppStore = create(persist((set, get) => ({
     compEnabled: true,
     sub: 20,
     low: 0,
+    lowMid: 0,
     mid: 0,
     air: 0,
     thresh: -20,
@@ -659,6 +669,10 @@ export const useAppStore = create(persist((set, get) => ({
     push: 0,
     ceil: -0.3,
     limiterMode: 'clean',
+    lowHz: EQ_HZ_RANGE.low.def,
+    midLowHz: EQ_HZ_RANGE.midLow.def,
+    midHighHz: EQ_HZ_RANGE.midHigh.def,
+    airHz: EQ_HZ_RANGE.air.def,
   },
   reverb: {
     enabled: true,
