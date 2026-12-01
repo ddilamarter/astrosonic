@@ -109,6 +109,23 @@ const placeLabOnOpen = (type, rect) => {
   const y = Math.max(16, Math.min(window.innerHeight - rect.h - 16, Math.max(origin.y, rect.y)));
   return { ...rect, x, y };
 };
+// C2 MOD_* windows only. Keeps the window inside the viewport on open:
+// 1) if the bottom edge (y + h) overflows viewportHeight - 12, move y up (to the 220px waveform band when it fits, else 64px);
+// 2) only then shrink h, never below 480 unless the viewport is too short to hold it (C2 minH 260 is the hard floor).
+const fitModLabToViewport = (type, rect) => {
+  if (!type.startsWith('MOD_') || !rect || typeof window === 'undefined') return rect;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const bottomLimit = vh - 12;
+  let { x, y, w, h } = rect;
+  if (x + w > vw - 12) x = Math.max(12, vw - 12 - w);
+  if (y + h > bottomLimit) {
+    const topFloor = bottomLimit - h >= 220 ? 220 : 64;
+    y = Math.max(topFloor, bottomLimit - h);
+  }
+  if (y + h > bottomLimit) h = Math.max(260, bottomLimit - y);
+  return x === rect.x && y === rect.y && h === rect.h && w === rect.w ? rect : { ...rect, x, y, w, h };
+};
 const DEFAULT_LAB_RECTS = {
   REVERB: { x: 168, y: 184, w: 820, h: 460 },
   PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
@@ -121,6 +138,8 @@ const DEFAULT_LAB_RECTS = {
       { x: 380 + (idx % 5) * 34, y: 96 + (idx % 5) * 34, ...(SHAPER_WINDOW_KEYS.includes(k) ? { w: 640, h: 406 } : { w: 460, h: 352 }) },
     ])
   ),
+  // RHYTHM (MOD_DENSITY): sits below the PHRASE WAVEFORM band (c2-visualizer ~216px) and fits groove controls + 3 faders.
+  MOD_DENSITY: { x: 356, y: 192, w: 880, h: 500 },
 };
 
 // Resolve an explicit lab key, or fall back to the top-most open lab (highest zIndex).
@@ -266,6 +285,58 @@ const withSoundShaper = (moduleName, mod) => (SOUND_SHAPER_MODULES.includes(modu
 export const normalizeModuleMix = (v, fallback = 100) => (v == null || !Number.isFinite(Number(v))
   ? fallback
   : Math.round(Math.max(0, Math.min(100, Number(v)))));
+// Rhythm static set-fraction shift (beats of 4/4): 0 = unshifted, 1/16 = 0.25, 1/8 = 0.5, 1/8D = 0.75, 1/4 = 1 (backbeat), 1/2 = 2.
+export const DENSITY_SHIFT_BEATS = Object.freeze([0, 0.25, 0.5, 0.75, 1, 2]);
+export const normalizeDensityShift = (v) => (DENSITY_SHIFT_BEATS.includes(Number(v)) ? Number(v) : 0);
+// One-Click Groove (09 RHYTHM): 8-step pattern + micro-slice windows. Deterministic from grooveSeed.
+export const GROOVE_STEP_STATES = Object.freeze(['normal', 'accent', 'rest', 'ratchet']);
+export const GROOVE_SLICE_OPTIONS = Object.freeze([0, 2, 4, 8]);
+export const GROOVE_STEP_COUNT = 8;
+export const normalizeGrooveLock = (v) => v === true;
+export const normalizeGrooveSlices = (v) => (GROOVE_SLICE_OPTIONS.includes(Number(v)) ? Number(v) : 0);
+export const normalizeGrooveSeed = (v) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= 0 ? n % 2147483647 : 0;
+};
+export const normalizeGrooveSteps = (v) => (Array.isArray(v) && v.length === GROOVE_STEP_COUNT && v.every((s) => GROOVE_STEP_STATES.includes(s))
+  ? [...v]
+  : Array(GROOVE_STEP_COUNT).fill('normal'));
+export const normalizeGrooveFields = (d) => ({
+  grooveLock: normalizeGrooveLock(d?.grooveLock),
+  grooveSlices: normalizeGrooveSlices(d?.grooveSlices),
+  grooveSeed: normalizeGrooveSeed(d?.grooveSeed),
+  grooveSteps: normalizeGrooveSteps(d?.grooveSteps),
+});
+export const normalizeGrooveParam = (key, v) => {
+  if (key === 'grooveLock') return normalizeGrooveLock(v);
+  if (key === 'grooveSlices') return normalizeGrooveSlices(v);
+  if (key === 'grooveSeed') return normalizeGrooveSeed(v);
+  if (key === 'grooveSteps') return normalizeGrooveSteps(v);
+  return undefined;
+};
+// Deterministic hash -> [0, 1) for (seed, index). The same seed always yields the same groove.
+const grooveRandom = (seed, i) => {
+  let x = (Math.imul(seed + 1, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+  x ^= x >>> 12;
+  return (x >>> 0) / 4294967296;
+};
+const pickGrooveStep = (r, i) => {
+  if (i === 0) return r < 0.6 ? 'accent' : 'normal';
+  if (i % 4 === 0) return r < 0.25 ? 'accent' : 'normal';
+  if (r < 0.2) return 'rest';
+  if (r < 0.32) return 'ratchet';
+  if (r < 0.45) return 'accent';
+  return 'normal';
+};
+// Advances the seed by one and derives a fresh 8-step pattern and slice count from the new seed.
+export function buildGroovePattern(currentSeed) {
+  const grooveSeed = normalizeGrooveSeed(currentSeed) + 1;
+  const grooveSteps = Array.from({ length: GROOVE_STEP_COUNT }, (_, i) => pickGrooveStep(grooveRandom(grooveSeed, i), i));
+  const grooveSlices = GROOVE_SLICE_OPTIONS[Math.floor(grooveRandom(grooveSeed, GROOVE_STEP_COUNT) * GROOVE_SLICE_OPTIONS.length)];
+  return { grooveSeed, grooveSteps, grooveSlices };
+}
+
 const withModuleMix = (moduleName, mod) => (SHAPER_HEADER_MIX_MODULES.includes(moduleName) && mod
   ? { ...mod, mix: normalizeModuleMix(mod.mix, SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100) }
   : mod);
@@ -309,7 +380,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     eq: { enabled: false, topology: 'api', low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 },
     pan: { enabled: true, panLeft: INITIAL_BOOT_STATE.pan.panLeft, panRight: INITIAL_BOOT_STATE.pan.panRight, mix: 100, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
-    density: { enabled: true, rate: 4, mix: 100, soundShaper: createSoundShaper() },
+    density: { enabled: true, rate: 4, mix: 100, shift: 0, ...normalizeGrooveFields(), soundShaper: createSoundShaper() },
     reverb: { mode: 'room', preset: 'Tight Studio Room', ...REVERB_PRESETS['Tight Studio Room'], damping: REVERB_PRESETS['Tight Studio Room'].highDamp, mix: 30, enabled: true, soundShaper: { ...createSoundShaper(), preset: '4/4', stepDiv: '1/4', sync: true, mode: 'synced' } }
   },
   dataSculpting: {
@@ -541,7 +612,9 @@ export const useAppStore = create(persist((set, get) => ({
     grid: 8,
     gate: 50,
     thresh: 20,
-    mix: 100
+    mix: 100,
+    shift: 0,
+    ...normalizeGrooveFields()
   },
   pan: {
     enabled: true,
@@ -647,7 +720,7 @@ export const useAppStore = create(persist((set, get) => ({
     const cur = s.floatingLabs[type];
     if (!cur) return {};
     const z = s.labZCounter + 1;
-    let rect = placeLabOnOpen(type, enforceLabFloor(type, cur.rect));
+    let rect = fitModLabToViewport(type, placeLabOnOpen(type, enforceLabFloor(type, cur.rect)));
     if (type.startsWith('MOD_')) {
       // Nudge +28,+28 when another open MOD_* window already occupies the same (x, y).
       const collides = Object.keys(s.floatingLabs).some((k) =>
@@ -872,7 +945,11 @@ export const useAppStore = create(persist((set, get) => ({
   }),
   updateTrackModule: (trackId, moduleName, paramKey, rawVal) => set((s) => {
     // Hard ceiling: delay feedback (percent) can never exceed 88 (0.88 gain) -> no runaway self-oscillation.
-    const val = (paramKey === 'mix' && SHAPER_HEADER_MIX_MODULES.includes(moduleName))
+    const grooveVal = moduleName === 'density' ? normalizeGrooveParam(paramKey, rawVal) : undefined;
+    const val = grooveVal !== undefined ? grooveVal
+      : (moduleName === 'density' && paramKey === 'shift')
+      ? normalizeDensityShift(rawVal)
+      : (paramKey === 'mix' && SHAPER_HEADER_MIX_MODULES.includes(moduleName))
       ? normalizeModuleMix(rawVal, SHAPER_HEADER_MIX_DEFAULTS[moduleName] ?? 100)
       : (moduleName === 'delay' && paramKey === 'feedback' && Number.isFinite(Number(rawVal)))
       ? Math.max(0, Math.min(88, Number(rawVal)))
@@ -885,6 +962,14 @@ export const useAppStore = create(persist((set, get) => ({
       : t)
     };
   }),
+  // One-Click Groove: advances grooveSeed and regenerates steps / slices. No-op while grooveLock is true.
+  generateTrackGroove: (trackId) => set((s) => ({
+    tracks: s.tracks.map((t) => {
+      if (t.id !== trackId || !t.mappingModules?.density || t.mappingModules.density.grooveLock === true) return t;
+      const next = buildGroovePattern(t.mappingModules.density.grooveSeed);
+      return { ...t, mappingModules: { ...t.mappingModules, density: { ...t.mappingModules.density, ...next } } };
+    })
+  })),
   toggleTrackModulePower: (trackId, moduleName) => set((s) => ({
     tracks: s.tracks.map((t) => {
       if (t.id !== trackId) return t;
@@ -1229,7 +1314,12 @@ export const useAppStore = create(persist((set, get) => ({
       denseDepth: s.density.depth,
       denseGrid: s.density.grid,
       denseGate: s.density.gate,
-      denseThresh: s.density.thresh
+      denseThresh: s.density.thresh,
+      denseShift: normalizeDensityShift(mm.density?.shift ?? s.density.shift ?? 0),
+      denseGrooveLock: normalizeGrooveLock(mm.density?.grooveLock),
+      denseGrooveSlices: normalizeGrooveSlices(mm.density?.grooveSlices),
+      denseGrooveSeed: normalizeGrooveSeed(mm.density?.grooveSeed),
+      denseGrooveSteps: normalizeGrooveSteps(mm.density?.grooveSteps)
     };
   }
 }), {
@@ -1277,6 +1367,12 @@ export const useAppStore = create(persist((set, get) => ({
               delay: { enabled: false, time: '1/8', feedback: 30, mix: 0 }
             }
           }));
+    }
+    // Rhythm set-fraction shift backfill: pre-shift sessions (and any invalid value) resolve to 0 (unshifted).
+    if (Array.isArray(merged.tracks)) {
+      merged.tracks = merged.tracks.map((t) => (t?.mappingModules?.density
+        ? { ...t, mappingModules: { ...t.mappingModules, density: { ...t.mappingModules.density, shift: normalizeDensityShift(t.mappingModules.density.shift), ...normalizeGrooveFields(t.mappingModules.density) } } }
+        : t));
     }
     // Pitch glide mode backfill (RFC-010 Pass 2): pre-Pass-2 sessions default to smooth GLIDE.
     if (Array.isArray(merged.tracks)) {

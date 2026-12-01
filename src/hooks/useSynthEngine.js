@@ -27,7 +27,7 @@ const PITCH_GESTURE_KEYS = ['depth', 'register', 'snap', 'glide'];
 const PITCH_LIVE_KEYS = ['depth', 'glide', 'glideMode'];
 // 02 PITCH keys that change voice structure (playback rate / shaper flags): a deferred drag of these keeps the synth.start() restart on release.
 const PITCH_RESTART_KEYS = ['register', 'snap', 'soundShaper'];
-const DENSITY_GESTURE_KEYS = ['depth', 'gate', 'thresh'];
+const DENSITY_GESTURE_KEYS = ['depth', 'gate', 'thresh', 'shift', 'grooveSteps', 'grooveSlices', 'grooveSeed'];
 // Module gesture key -> edits that defer the offline PCM regen while that gesture is held (Sound Shaper patches included).
 const GESTURE_DEFER_KEYS = Object.freeze({
   pitch: [...PITCH_GESTURE_KEYS, 'soundShaper'],
@@ -484,6 +484,8 @@ export function useSynthEngine() {
             scheduleMixRegen(track.id, moduleName, moduleName === 'pitch');
             return;
           }
+          // Groove LOCK is UI-only state (no audible change): never triggers a PCM regen.
+          if (moduleName === 'density' && changedKeys.every((k) => k === 'grooveLock')) return;
           if (REGEN_MODULES.includes(moduleName)) {
             // 02 PITCH enable / shaper / depth / glide / glideMode while playing: live state already applied above (no
             // voice restart needed); the PCM bake is coalesced into one trailing hot-swap regen instead of a full restart.

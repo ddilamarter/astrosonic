@@ -7,7 +7,7 @@ import {
 } from './soundShaperEngine.js';
 import { applyReverb } from './reverb-engine.js';
 import { buildReverbCircuitIR, reverbWetGain, reverbShaperExcursion, resolveReverbShaperTarget, resolveReverbMode, REVERB_DECAY_MIN_S, REVERB_DECAY_MAX_S } from './reverbCircuits.js';
-import { computeAcousticSizeScale, useAppStore } from '../store/useAppStore.js';
+import { computeAcousticSizeScale, useAppStore, normalizeGrooveSteps, normalizeGrooveSlices } from '../store/useAppStore.js';
 import { createEQNodes } from './eq-engine.js';
 import { applyOverdrive } from './overdrive-engine.js';
 import { OVERDRIVE_INPUT_TRIM, warmthEvenOrder, warmthShelfDb, WARMTH_SHELF_HZ, resolveOverdriveMode, overdriveWaveshape } from '../constants/overdrivePresets.js';
@@ -3141,6 +3141,10 @@ export class SynthEngine {
             if (dm.grid !== undefined) cfg.denseGrid = Number(dm.grid);
             if (dm.gate !== undefined) cfg.denseGate = Number(dm.gate);
             if (dm.thresh !== undefined) cfg.denseThresh = Number(dm.thresh);
+            if (dm.shift !== undefined) cfg.denseShift = Number(dm.shift);
+            // One-Click Groove: 8-step pattern + micro-slice count (inactive when all 'normal' and slices 0)
+            cfg.denseGrooveSteps = normalizeGrooveSteps(dm.grooveSteps);
+            cfg.denseGrooveSlices = normalizeGrooveSlices(dm.grooveSlices);
         }
 
         // Dynamics (velocity): the track module replaces the dead legacy global velocity slice
@@ -3679,6 +3683,8 @@ export class SynthEngine {
         const dGridBase = finiteOr(config ? config.denseGrid : undefined, 8);
         const dGateRatio = finiteOr(config ? config.denseGate : undefined, 50) / 100;
         const dThresh = isDensityMapped ? finiteOr(config ? config.denseThresh : undefined, 20) / 100 : 0;
+        // Rhythm set-fraction shift (beats of 4/4). 0 = unshifted; only meaningful while the grid is active.
+        const dShiftBeats = isDensityMapped ? finiteOr(config ? config.denseShift : undefined, 0) : 0;
         // Sound Shaper RATCHET PULSE (09 RHYTHM): depth / gate swept per 32-sample block. Null when shaper is off.
         const densityShaperCfg = (isDensityMapped && config && config.densityShaper && config.densityShaper.enabled) ? config.densityShaper : null;
         const densityShaperBpm = Number(config ? config.tempo : NaN) || this.currentBpm || 120;
@@ -3689,6 +3695,12 @@ export class SynthEngine {
         const densityTotalSteps = densityGridActive ? Math.max(1e-6, dGridBase * totalBars) : 1;
         const stepSamples = densityGridActive ? audioDataSize / densityTotalSteps : Math.max(1, audioDataSize);
         const stepCount = densityGridActive ? Math.max(1, Math.ceil(densityTotalSteps)) : 1;
+        // Beats -> loop-relative sample offset (4 beats per bar). Cyclic wrap happens in densityGateValue; 0 keeps the original path.
+        const densityShiftSamples = densityGridActive && dShiftBeats > 0 ? (dShiftBeats / (4 * totalBars)) * audioDataSize : 0;
+        // One-Click Groove: inactive (identity, default render path untouched) when every step is 'normal' and slices are 0.
+        const grooveSteps = normalizeGrooveSteps(config ? config.denseGrooveSteps : undefined);
+        const grooveSlices = normalizeGrooveSlices(config ? config.denseGrooveSlices : 0);
+        const grooveActive = isDensityMapped && (grooveSlices > 0 || grooveSteps.some((s) => s !== 'normal'));
         let stepNormEnergies = null;
         // Deterministic two-pass stock capture: true only while Pass 1 (envelope extraction) is running.
         let envCapturePass = false;
@@ -3748,12 +3760,23 @@ export class SynthEngine {
             return env;
         }
 
+        // Groove step state at a grid index. Micro-slice windows rotate the 8-step pattern deterministically per window.
+        function grooveStateAt(gridIdx) {
+            const sliceIdx = grooveSlices > 0 ? Math.floor(gridIdx / (audioDataSize / grooveSlices)) : 0;
+            const patIdx = (Math.floor(gridIdx / stepSamples) + sliceIdx) % grooveSteps.length;
+            return grooveSteps[patIdx];
+        }
+
         function densityGateValue(sampleIndex, rawEnv) {
             if (dGridBase <= 0 || audioDataSize <= 0) return 0.0;
 
             // Fixed MODE subdivision: dDepth never alters pulse speed (Peak Accent is velocity-only).
-            const stepIdx = Math.min(stepCount - 1, Math.max(0, Math.floor(sampleIndex / stepSamples)));
+            // Grid phase: the shifted index wraps cyclically across the loop. RATCHET PULSE below still reads sampleIndex.
+            const gridIdx = densityShiftSamples > 0 ? ((sampleIndex + densityShiftSamples) % audioDataSize) : sampleIndex;
+            const stepIdx = Math.min(stepCount - 1, Math.max(0, Math.floor(gridIdx / stepSamples)));
             const stepEnv = stepNormEnergies ? stepNormEnergies[stepIdx] : Math.max(0, Math.min(1, rawEnv));
+            const grooveState = grooveActive ? grooveStateAt(gridIdx) : 'normal';
+            if (grooveState === 'rest') return 0.0;
 
             // Step-level Activity Threshold: sub-threshold steps mute entirely into rests.
             if (stepEnv < dThresh) return 0.0;
@@ -3772,7 +3795,7 @@ export class SynthEngine {
                 makeupGain = densityShaperPulse.makeupGain;
             }
 
-            const posInStep = (sampleIndex % stepSamples) / stepSamples;
+            const posInStep = (gridIdx % stepSamples) / stepSamples;
 
             const rampLen = Math.min(0.1, 88 / stepSamples);
             if (posInStep >= effGateRatio) return 0.0;
@@ -3787,7 +3810,10 @@ export class SynthEngine {
             const accentCurve = Math.pow(stepEnv, 2.4);
             const accentTarget = GHOST_FLOOR + (1 - GHOST_FLOOR) * accentCurve;
             const accentGain = (1 - effDepth) + effDepth * accentTarget;
-            return g * accentGain * makeupGain;
+            // Groove: 'accent' hits at full 0 dB (ghost-floor removed); 'ratchet' gates 4 subdivisions per step (roll).
+            const grooveAccent = grooveState === 'accent' ? 1.0 : accentGain;
+            const grooveRoll = grooveState === 'ratchet' ? ((((posInStep * 4) % 1) < 0.5) ? 1.0 : 0.15) : 1.0;
+            return g * grooveAccent * grooveRoll * makeupGain;
         }
 
         function processDensity(sampleIndex, rawEnv) {
