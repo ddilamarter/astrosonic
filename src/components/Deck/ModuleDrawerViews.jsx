@@ -69,4 +69,5 @@ export { OverdriveDrawerView } from './drawers/OverdriveDrawerView';
 export { StereoFieldView } from './drawers/StereoFieldView';
 export { DensityDrawerView } from './drawers/DensityDrawerView';
 export { DelayDrawerView } from './drawers/DelayDrawerView';
+export { ArpeggiatorDrawerView } from './drawers/ArpeggiatorDrawerView';
 

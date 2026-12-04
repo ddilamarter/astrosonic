@@ -5,7 +5,7 @@ const SCROLL_SEL = '.cards-scroll-container';
 const STRIP_SEL = '[data-slot="c2-module-strip"]';
 const BYPASS_SEL = '.rack-bypass-btn';
 const PLAY_SEL = '#playBtn';
-const EXPECTED_STRIPS = 7;
+const EXPECTED_STRIPS = 8; // 11 ARPEGGIATOR (ROW 1 LEFT) + the 7 signed-off 4x2 cards
 const CANVAS_SEL = '#astroVisualizer';
 const DECK_SEL = '.visualizer-deck';
 
@@ -76,7 +76,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
     }));
 
-    // All 7 C2 creative-module strips (4x2 grid minus Amalgamation Lab) must share the same collapsed 46px height.
+    // All 7 C2 creative-module strips (4x2 grid; Amalgamation Lab retired, spacer cell is not a strip) must share the same collapsed 46px height.
     const cardHeights = await page.locator(STRIP_SEL).evaluateAll((nodes) => nodes
       .map((n) => n.getBoundingClientRect().height));
     expect(cardHeights.length).toBe(EXPECTED_STRIPS);
@@ -95,7 +95,7 @@ test.describe('Sub-C EOSS UI & audio gate', () => {
     await expect(scroller).toBeVisible();
 
     const firstStrip = page.locator(STRIP_SEL).first();
-    await expect(firstStrip).toHaveAttribute('data-module-id', 'density');
+    await expect(firstStrip).toHaveAttribute('data-module-id', 'arpeggiator');
     const beforeX = await firstStrip.evaluate((n) => n.getBoundingClientRect().x);
 
     const bottomStrip = page.locator(`${STRIP_SEL}[data-module-id="pan"]`);

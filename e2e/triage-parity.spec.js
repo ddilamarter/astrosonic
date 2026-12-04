@@ -94,7 +94,12 @@ test.describe('TALK DEPTH scaling + MID WIDEN @audit', () => {
 
   test('@audit: 08 PAN MID WIDEN stereoSwing > 0.05 when PAN CORRIDOR widens narrow -> wide', async ({ page }) => {
     test.setTimeout(120000);
-    await boot(page);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    // 03 Beat Juice carries a true stereo field (multi-track pans 19/-38/35); the mono-centered boot default cannot show MID WIDEN.
+    await page.locator('[data-slot="c0-preset-select"]').selectOption('03-beat-juice');
+    await page.evaluate(() => document.activeElement?.blur?.());
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying === true), { timeout: 15000 }).toBe(true);
     const pan = MODULES.find((m) => m.id === 'pan');
     await openModule(page, pan);
     await shaperCall(page, 'setTrackModuleEnabled', ['pan', true]);

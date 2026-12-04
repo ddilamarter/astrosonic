@@ -3,7 +3,6 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from
 import { render, act, fireEvent } from '@testing-library/react';
 import { Header } from '../components/Header/Header.jsx';
 import TrackManager from '../components/TrackManager.jsx';
-import { ModulationLabView, LIVE_TARGET_DESTINATIONS } from '../components/Modal/ModulationLabView.jsx';
 import { VisualizerDeck } from '../components/Deck/VisualizerDeck.jsx';
 import { MappingDeck } from '../components/Deck/MappingDeck.jsx';
 import { FloatingLabModal } from '../components/Modal/FloatingLabModal.jsx';
@@ -34,6 +33,7 @@ import {
   C2_FACEPLATE_SCHEMA,
   C2_WET_READOUT_SLOT,
   ZONE_C2_MODULE_TOOLTIPS,
+  LIVE_TARGET_DESTINATIONS,
   MODULE_BOM,
   ARCHETYPE_DSP_MAPPING,
   ZONE_C0_SLOTS,
@@ -125,7 +125,8 @@ describe('Zone C0: Global Conductor & Transport Canonical Inventory', () => {
 
 describe('Blueprint contract: module registry', () => {
   it('matches the canonical module key list', () => {
-    expect(Object.keys(MODULE_REGISTRY)).toEqual([...MODULE_KEYS]);
+    // 11 ARPEGGIATOR is a registry-only DSP module (outside the BOM / faceplate), appended after the canonical 9.
+    expect(Object.keys(MODULE_REGISTRY)).toEqual([...MODULE_KEYS, 'arpeggiator']);
   });
 
   it('keeps each entry key consistent with its own key field', () => {
@@ -285,91 +286,18 @@ describe('Blueprint contract: Zone C2 Center Column', () => {
     }
   );
 
-  it('ModulationLabView (Amalgamation Lab) no longer renders the signal chain ribbon or audition button', () => {
-    const { container } = render(<ModulationLabView />);
-    expect(bySlot(container, 'c2-signal-flow').length).toBe(0);
-    expect(container.textContent).not.toContain('SIGNAL CHAIN');
-    expect(bySlot(container, 'mod-lab-audition-btn').length).toBe(0);
-    expect(container.querySelectorAll('[data-slot="mod-lab-source-tabs"] [role="tab"]').length).toBe(4);
-    const telemetryTab = container.querySelector('[data-source="telemetry"]');
-    expect(telemetryTab.textContent).toContain('TELEMETRY');
-    expect(telemetryTab.textContent).not.toContain('SOURCE DATA SET');
-    expect(telemetryTab.getAttribute('aria-label')).toBe('Telemetry Kinetic Modulation');
-    expect(container.querySelectorAll('[data-slot="mod-lab-target"]').length).toBe(2);
-    expect(container.textContent).toContain('NORMAL');
-    expect(container.textContent).toContain('INVERT');
-  });
   it('MappingDeck no longer renders the static signal ribbon', () => {
     const { container } = render(<MappingDeck />);
     expect(bySlot(container, 'c2-signal-flow').length).toBe(0);
   });
 
-  it('Amalgamation launcher faceplate: jewel LED toggles amalgamationEnabled master bypass', () => {
-    act(() => useAppStore.setState({ amalgamationEnabled: true }));
+  it('Amalgamation Lab launcher, LED and floating window are removed from Zone C2 and the store', () => {
     const { container } = render(<MappingDeck />);
-    const faceplate = bySlot(container, 'c2-mod-lab-launcher');
-    expect(faceplate.length).toBe(1);
-    expect(faceplate[0].textContent).toContain('AMALGAMATION LAB');
-    expect(faceplate[0].textContent).not.toContain('[ ACTIVE ]');
-    expect(faceplate[0].textContent).not.toContain('[ BYPASS ]');
-    const led = faceplate[0].querySelector('[data-slot="amalg-lab-power"]');
-    expect(led).toBeTruthy();
-    act(() => led.click());
-    expect(useAppStore.getState().amalgamationEnabled).toBe(false);
-    expect(led.className).toContain('off');
-    act(() => led.click());
-    expect(useAppStore.getState().amalgamationEnabled).toBe(true);
-  });
-
-  it('Modulation lab: click-free target remove/reset and source switching work', () => {
-    const t0 = useAppStore.getState().tracks.find((t) => t.id === useAppStore.getState().selectedTrackId) || useAppStore.getState().tracks[0];
-    act(() => useAppStore.getState().setTrackDataType(t0.id, 'exo-kepler'));
-    const { container } = render(<ModulationLabView />);
-    const targets = () => container.querySelectorAll('[data-slot="mod-lab-target"]');
-    act(() => container.querySelector('[data-source="lfo1"]').click());
-    expect(targets().length).toBe(1);
-    act(() => container.querySelector('[aria-label="Remove target T1"]').click());
-    expect(targets().length).toBe(0);
-    act(() => container.querySelector('[data-slot="mod-lab-reset-defaults"]').click());
-    expect(targets().length).toBe(1);
-    expect(targets()[0].querySelector('[data-slot="mod-lab-depth-readout"]').textContent).toBe('-30%');
-    // Empty source shows empty state.
-    act(() => container.querySelector('[data-source="macro"]').click());
-    expect(container.querySelector('[data-slot="mod-lab-empty"]')).toBeTruthy();
-  });
-  it('Modulation lab: telemetry badge, vector picker and factory defaults follow the track dataset', () => {
-    const t0 = useAppStore.getState().tracks.find((t) => t.id === useAppStore.getState().selectedTrackId) || useAppStore.getState().tracks[0];
-    act(() => useAppStore.getState().setTrackDataType(t0.id, 'pulsar-vela'));
-    const { container } = render(<ModulationLabView />);
-    const badge = () => container.querySelector('[data-source="telemetry"] [data-slot="mod-lab-tab-badge"]').textContent;
-    const picker = () => container.querySelector('[data-slot="mod-lab-vector-select"]');
-    const readouts = () => [...container.querySelectorAll('[data-slot="mod-lab-target"] [data-slot="mod-lab-depth-readout"]')].map((n) => n.textContent);
-    expect(badge()).toContain('Vela Pulsar');
-    expect(picker().options.length).toBe(2);
-    expect(picker().value).toBe('pulse-profile');
-    expect(readouts()).toEqual(['+80%', '+60%']);
-    // Switching the vector changes the picker value.
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      setter.call(picker(), 'beam-sweep');
-      picker().dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(picker().value).toBe('beam-sweep');
-    // Reset restores the dataset factory defaults (incl. vector).
-    act(() => container.querySelector('[aria-label="Remove target T1"]').click());
-    act(() => container.querySelector('[data-slot="mod-lab-reset-defaults"]').click());
-    expect(readouts()).toEqual(['+80%', '+60%']);
-    expect(picker().value).toBe('pulse-profile');
-    // Switching the track dataset re-hydrates the lab.
-    act(() => useAppStore.getState().setTrackDataType(t0.id, 'exo-kepler'));
-    expect(badge()).toContain('Kepler Transit');
-    expect(readouts()).toEqual(['+45%', '+70%']);
-  });
-
-  it('FloatingLabModal registers MODULATION lab in the store', () => {
-    const lab = useAppStore.getState().floatingLabs.MODULATION;
-    expect(lab).toBeTruthy();
-    expect(lab.rect).toEqual({ x: 180, y: 90, w: 1020, h: 600 });
+    expect(bySlot(container, 'c2-mod-lab-launcher').length).toBe(0);
+    expect(bySlot(container, 'amalg-lab-power').length).toBe(0);
+    expect(container.textContent).not.toContain('AMALGAMATION LAB');
+    expect(useAppStore.getState().floatingLabs.MODULATION).toBeUndefined();
+    expect(useAppStore.getState().amalgamationEnabled).toBeUndefined();
   });
 
   it('Visualizer Source toggle switches TRACK / MASTER and rejects invalid values', () => {
@@ -462,7 +390,7 @@ describe('Blueprint contract: C2 faceplate Tier 2 schema', () => {
 
   it('schema covers exactly the canonical modules', () => {
     expect(Object.keys(C2_FACEPLATE_SCHEMA)).toEqual([...MODULE_KEYS]);
-    expect(DSP_FACEPLATE_MODULES.length).toBe(7);
+    expect(DSP_FACEPLATE_MODULES.length).toBe(8);
   });
 
   it.each(DSP_FACEPLATE_MODULES.map((k) => [k]))(
@@ -784,12 +712,8 @@ describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () 
   const realGetContext = HTMLCanvasElement.prototype.getContext;
   const C2_HIERARCHY_FEATURES = ZONE_C2_HIERARCHY.sections.flatMap((s) => s.features);
   const bypassBtn = (root) => bySlot(root, 'c2-master-bypass')[0];
-  const surfaceCards = (root) =>
-    [...root.querySelectorAll('[data-slot="c2-mod-lab-launcher"], [data-slot="c2-module-strip"]')];
-  const cardLabel = (node) =>
-    node.getAttribute('data-slot') === 'c2-mod-lab-launcher'
-      ? 'Amalgamation Lab'
-      : MODULE_REGISTRY[node.getAttribute('data-module-id')].title;
+  const surfaceCards = (root) => [...root.querySelectorAll('[data-slot="c2-module-strip"]')];
+  const cardLabel = (node) => MODULE_REGISTRY[node.getAttribute('data-module-id')].title;
 
   beforeAll(() => {
     HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
@@ -801,7 +725,7 @@ describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () 
     useAppStore.setState({ rackBypassed: false });
   });
   beforeEach(() => {
-    act(() => useAppStore.setState({ rackBypassed: false, amalgamationEnabled: true }));
+    act(() => useAppStore.setState({ rackBypassed: false }));
   });
 
   it.each(C2_HIERARCHY_FEATURES.flatMap((f) => f.hooks.map((h) => [f.label, h])))(
@@ -842,23 +766,26 @@ describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () 
     expect(bypassBtn(container).textContent).toBe('[ FX ACTIVE ]');
   });
 
-  it('8-module 4x2 grid: exact card order, row-major DOM sequence and registry titles', () => {
+  it('7-module 4x2 grid (Amalgamation Lab removed): spacer keeps Rhythm in column 1, registry titles intact', () => {
     const { container } = render(<MappingDeck />);
     const cells = ZONE_C2_HIERARCHY.sections[1].features[1].grid;
-    const expected = ['Amalgamation Lab', 'Rhythm', 'Pitch', 'Delay', 'Filter', 'Reverb', 'Overdrive', 'Stereo Field'];
+    const expected = ['Spacer', 'Rhythm', 'Pitch', 'Delay', 'Filter', 'Reverb', 'Overdrive', 'Stereo Field'];
     const cards = surfaceCards(container);
+    // 11 ARPEGGIATOR occupies ROW 1 LEFT (DOM order), ahead of the 4x2 hierarchy grid below.
     expect(cards.length).toBe(8);
-    expect(cards.map(cardLabel)).toEqual(expected);
+    expect(cards.map(cardLabel)).toEqual(['Arpeggiator', ...expected.filter((l) => l !== 'Spacer')]);
     expect(cells.map((c) => c.label)).toEqual(expected);
-    expect(cells.filter((c) => c.col === 0).map((c) => c.label)).toEqual(['Amalgamation Lab', 'Pitch', 'Filter', 'Overdrive']);
+    expect(cells.filter((c) => c.col === 0).map((c) => c.label)).toEqual(['Spacer', 'Pitch', 'Filter', 'Overdrive']);
     expect(cells.filter((c) => c.col === 1).map((c) => c.label)).toEqual(['Rhythm', 'Delay', 'Reverb', 'Stereo Field']);
     cells.forEach((cell, i) => {
       expect(cell.row, `${cell.label} row`).toBe(Math.floor(i / 2));
       expect(cell.col, `${cell.label} col`).toBe(i % 2);
       if (cell.moduleId) expect(MODULE_REGISTRY[cell.moduleId].title, `${cell.label} title`).toBe(cell.label);
     });
-    expect(cells.filter((c) => c.moduleId).map((c) => c.moduleId).sort()).toEqual([...ZONE_C2.modules].sort());
+    // The 4x2 hierarchy grid is the 7-card signed-off layout; ARPEGGIATOR (ROW 1 LEFT) sits outside it.
+    expect(cells.filter((c) => c.moduleId).map((c) => c.moduleId).sort()).toEqual(ZONE_C2.modules.filter((m) => m !== 'arpeggiator').sort());
     expect(cards.map((n) => n.getAttribute('data-module-id')).filter(Boolean).sort()).toEqual([...ZONE_C2.modules].sort());
+    expect(ZONE_C2.topLevel).not.toContain('c2-mod-lab-launcher');
   });
 
   it('Stereo Field canonical naming: FIELD L/R drawer params, WET faceplate, STEREO CORRIDOR header, PAN C1 slider label', () => {
@@ -881,10 +808,10 @@ describe('Zone C2: Visualizer & Rule The Cosmos 8-Module Surface Inventory', () 
     expect(corridorTitles).toContain('STEREO CORRIDOR');
     expect(corridorTitles).not.toContain('PAN CORRIDOR');
   });
-describe('Zone C2 faceplate polish: AMALGAMATION LAB, Overdrive badge, module ? tooltips', () => {
-  const C2_ALL_IDS = ['amalgamation', 'pitch', 'filter', 'overdrive', 'density', 'delay', 'reverb', 'pan'];
+describe('Zone C2 faceplate polish: Overdrive badge, module ? tooltips', () => {
+  const C2_ALL_IDS = ['pitch', 'filter', 'overdrive', 'density', 'delay', 'reverb', 'pan', 'arpeggiator'];
 
-  it('all 8 Zone C2 cards render a c2-module-help ? mapped to a non-empty ZONE_C2_MODULE_TOOLTIPS entry', () => {
+  it('all 7 Zone C2 module strips render a c2-module-help ? mapped to a non-empty ZONE_C2_MODULE_TOOLTIPS entry', () => {
     const { container } = render(<MappingDeck />);
     const helps = bySlot(container, 'c2-module-help');
     expect(helps.length).toBe(8);
@@ -894,14 +821,6 @@ describe('Zone C2 faceplate polish: AMALGAMATION LAB, Overdrive badge, module ? 
       expect(typeof entry, `${id} entry`).toBe('string');
       expect(entry.trim().length, `${id} copy`).toBeGreaterThan(0);
     });
-  });
-
-  it('AMALGAMATION LAB renders EDIT ▼ and MATRIX BUS without KINETIC TELEMETRY CV', () => {
-    const { container } = render(<MappingDeck />);
-    const launcher = bySlot(container, 'c2-mod-lab-launcher')[0];
-    expect(launcher.textContent).toContain('EDIT ▼');
-    expect(launcher.textContent).toContain('Matrix Bus');
-    expect(launcher.textContent).not.toContain('KINETIC TELEMETRY CV');
   });
 
   it('Overdrive mode badge renders full TWEED (not TWED)', () => {

@@ -1,6 +1,6 @@
 import { getStockSamples, getRepeatInfo, tileCycleCount, ARCHETYPES, normalizeArchetype, clampPeriodMs, defaultArchetypeForId, defaultPeriodMsForId, resolveExciterDomain } from '../data/telemetryLoader.js';
 import { createPhysicalExciterState, renderExciterSample, EXCITER_MODES } from './physicalExciter.js';
-import { scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
+import { scalePitchClasses, scaleRootMidi, getNearestScaleFreq } from '../constants/scaleConstants.js';
 import {
     computeFilterVocalWah, computeOverdriveGritPulse, computeDelayDubThrow,
     computePanSpatialOrbit, computeDensityRatchetPulse, ratchetClosedGain, computePitchVocalGlide, evaluateSoundShaper, shaperTimeSec,
@@ -90,6 +90,112 @@ export function dspDensityTaper(mix) {
   if (x === 0) return 0;
   if (x === 1) return 1;
   return 1 - Math.pow(1 - x, 1.65);
+}
+
+// 11 ARPEGGIATOR (offline PCM layer): scale-locked UP / DOWN / ALT stepping at a C0-tempo-synced division.
+// Cascade = decaying echo repeats of each note (tail decay); shimmer = per-repeat detune in cents. Additive layer.
+export const ARP_DIVISION_BEATS = Object.freeze({ '1/2': 2, '1/4': 1, '1/8': 0.5, '1/16': 0.25, '1/32': 0.125 });
+const ARP_ECHO_REPEATS = 3;
+const ARP_NOTE_LEVEL = 0.2;
+// Flat full-Wet makeup on the whole arp layer (no filter, no harmonic tilt). Soft-limited by Math.tanh in the wet sum.
+const ARP_WET_GAIN = 2.5;
+// SOURCE (timbre) base-sound blend level at timbre 100, applied once per note step (independent of cascade).
+const ARP_SOURCE_LEVEL = 0.6;
+const ARP_SHIMMER_CENTS = 35;
+const ARP_SHIMMER_PARTIAL = 0.6;
+const ARP_SHIMMER_LEVEL = 0.8;
+const ARP_SHIMMER_SHEEN = 0.35;
+
+/** Scale-degree index for note k of an N-step cycle (UP: 0..N-1, DOWN: N-1..0, ALT: up-then-down without endpoint repeats). */
+export function arpSequenceIndex(direction, steps, k) {
+  const n = Math.max(1, Math.round(Number(steps) || 1));
+  if (n === 1) return 0;
+  if (direction === 'down') return (n - 1) - (k % n);
+  if (direction === 'alt') {
+    const period = 2 * (n - 1);
+    const p = k % period;
+    return p < n ? p : period - p;
+  }
+  return k % n;
+}
+
+/** Absolute MIDI-derived frequency of scale-degree index `seq` (octave-stacked from the C0 root). */
+function arpDegreeFreq(root, pcs, seq) {
+  const oct = Math.floor(seq / pcs.length);
+  const midi = root + 12 * oct + pcs[seq % pcs.length];
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * In-place arpeggiator layer over a mono loop: buf = dry * (1 - w) + (dry + arp) * w, w = dspMixTaper(mix).
+ * `base` (optional) is the pre-arp snapshot of the loop; with timbre > 0 it blends into each note step.
+ * Loop-seamless: note tails wrap modulo `size`. Pure function; never touches C0 globals.
+ */
+export function applyArpeggiatorPCM(buf, size, opts = {}, base = null) {
+  if (!buf || size <= 0) return buf;
+  const pcs = scalePitchClasses[opts.scale] || scalePitchClasses.cMajorPent;
+  const root = scaleRootMidi[opts.scale] ?? 60;
+  const beats = ARP_DIVISION_BEATS[opts.division] ?? ARP_DIVISION_BEATS['1/16'];
+  const bpm = Math.max(40, Number(opts.bpm) || 120);
+  const divisionSamples = Math.max(1, Math.round((beats * 60 / bpm) * PCM_SR));
+  // Short-loop guard: cap note length so one full N-step cycle fits inside the loop (every step 2..8 sounds at 1/2 and 1/4).
+  const cycleSteps = Math.max(1, Math.round(Number(opts.steps) || 1));
+  const noteSamples = Math.max(1, Math.min(divisionSamples, Math.floor(size / cycleSteps)));
+  const echoSpacing = Math.max(1, Math.round(noteSamples / 2));
+  const cascade = Math.max(0, Math.min(100, Number(opts.cascade) || 0)) / 100;
+  const shimmer = Math.max(0, Math.min(100, Number(opts.shimmer) || 0)) / 100;
+  const timbre = Math.max(0, Math.min(100, Number(opts.timbre) || 0)) / 100;
+  const noteCount = Math.max(1, Math.floor(size / noteSamples));
+  const arp = new Float32Array(size);
+  for (let k = 0; k < noteCount; k++) {
+    const freq = arpDegreeFreq(root, pcs, arpSequenceIndex(opts.direction, opts.steps, k));
+    // Cascade-independent shimmer sheen: a detuned, 2nd-harmonic-enriched voice on every note (skipped at shimmer 0).
+    const sheenAmp = shimmer * ARP_SHIMMER_SHEEN * ARP_NOTE_LEVEL;
+    if (sheenAmp > 0) {
+      const ws = (2 * Math.PI * freq * Math.pow(2, (ARP_SHIMMER_CENTS * shimmer) / 1200)) / PCM_SR;
+      const sheenDur = Math.round(noteSamples * 0.9);
+      const sheenAttack = Math.max(1, Math.round(0.002 * PCM_SR));
+      for (let i = 0; i < sheenDur; i++) {
+        const env = Math.min(1, i / sheenAttack) * Math.exp((-3 * i) / noteSamples);
+        arp[(k * noteSamples + i) % size] += sheenAmp * env * (Math.sin(ws * i) + ARP_SHIMMER_PARTIAL * Math.sin(2 * ws * i));
+      }
+    }
+    for (let r = 0; r <= ARP_ECHO_REPEATS; r++) {
+      const amp = Math.pow(cascade, r) * ARP_NOTE_LEVEL * (r > 0 ? 1 + shimmer * ARP_SHIMMER_LEVEL : 1);
+      if (amp < 1e-4) break;
+      // Alternating detune sign (+, -, +) so detuned repeats beat against the root note and each other.
+      const detuneSign = r % 2 === 1 ? 1 : -1;
+      const f = freq * Math.pow(2, (detuneSign * shimmer * ARP_SHIMMER_CENTS * r) / 1200);
+      const start = k * noteSamples + r * echoSpacing;
+      const dur = Math.round(noteSamples * 0.9);
+      const attack = Math.max(1, Math.round(0.002 * PCM_SR));
+      const w = (2 * Math.PI * f) / PCM_SR;
+      for (let i = 0; i < dur; i++) {
+        const env = Math.min(1, i / attack) * Math.exp((-3 * i) / noteSamples);
+        const idx = (start + i) % size;
+        const partial = r > 0 ? shimmer * ARP_SHIMMER_PARTIAL * Math.sin(2 * w * i) : 0;
+        arp[idx] += amp * env * (Math.sin(w * i) + partial);
+      }
+    }
+    // SOURCE blend: pre-arp base sound on this note step, gated by the note envelope (skipped at timbre 0 or without a base).
+    const srcAmp = timbre * ARP_SOURCE_LEVEL;
+    if (base && srcAmp > 0) {
+      const srcDur = Math.round(noteSamples * 0.9);
+      const srcAttack = Math.max(1, Math.round(0.002 * PCM_SR));
+      for (let i = 0; i < srcDur; i++) {
+        const env = Math.min(1, i / srcAttack) * Math.exp((-3 * i) / noteSamples);
+        const idx = (k * noteSamples + i) % size;
+        arp[idx] += srcAmp * env * base[idx];
+      }
+    }
+  }
+  const wMix = dspMixTaper(opts.mix);
+  for (let i = 0; i < size; i++) {
+    const d = buf[i];
+    // Soft-limit the summed wet signal (bed + boosted arp) so loud/dense sources stay inside +/-1 at full wet.
+    buf[i] = d * (1 - wMix) + Math.tanh(d + arp[i] * ARP_WET_GAIN) * wMix;
+  }
+  return buf;
 }
 
 /** In-place parallel crossfade: buf[i] = dry[i] * (1 - w) + buf[i] * w, where w = dspMixTaper(mix). */
@@ -183,7 +289,7 @@ const OFFLINE_DELAY_BYPASS = true;
 // 10 DELAY metric divisions (beats). Live delayTime = beats * 60 / BPM, clamped to the DelayNode maxDelayTime (2 s).
 const DELAY_BEAT_MAP = Object.freeze({ '1/16': 0.25, '1/8': 0.5, '1/8D': 0.75, '1/4': 1.0, '1/2': 2.0 });
 const DELAY_MAX_SECONDS = 2.0;
-const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan'];
+const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan', 'arpeggiator'];
 
 /**
  * Unified Track Module Flag Resolver. Single source of truth for every on/off decision so that
@@ -286,7 +392,7 @@ export function applyShapedPitchPCM(buf, size, bpm, shaper, baseDepth, baseGlide
     let readPos = 0;
     for (let start = 0; start < size; start += BLOCK) {
         const end = Math.min(size, start + BLOCK);
-        const r = computePitchVocalGlide(baseDepth, baseGlide, shaper, start / PCM_SR, b, glideMode);
+        const r = computePitchVocalGlide(baseDepth, baseGlide, shaper, start / PCM_SR, b, glideMode, size / PCM_SR);
         const rate = Math.pow(2, r.detuneCents / 1200);
         for (let i = start; i < end; i++) {
             const p0 = Math.floor(readPos);
@@ -2252,6 +2358,7 @@ export class SynthEngine {
         };
         const bpm = this.currentBpm || 120;
         const tOf = (sh) => shaperTimeSec(sh, timeSec);
+        const phraseSecOf = Number(timeSec?.phraseSec) || 0;
         const base = voice.shaperBase || {};
 
         // GRIT PULSE is gated by the 06 OVERDRIVE wet ratio: at 0% mix the dry path stays clean (no drive/tone sweep).
@@ -2316,7 +2423,7 @@ export class SynthEngine {
 
         const pt = voice.pitchShaper;
         if (pt && voice.pitchEnabled) {
-            const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, tOf(pt), bpm, voice.pitchGlideMode);
+            const r = computePitchVocalGlide(base.pitchDepth ?? 0.5, base.pitchGlide ?? 0, pt, tOf(pt), bpm, voice.pitchGlideMode, phraseSecOf);
             this._setLiveTap(voice, 'detuneCents', r.detuneCents);
             glide(voice.sourceNode?.detune, r.detuneCents);
         } else if (voice.pitchShaperEngaged) {
@@ -2350,7 +2457,7 @@ export class SynthEngine {
         const loop = Math.max(0.25, this.phraseDurationSec || 8);
         const elapsed = this.audioCtx.currentTime - (this.playStartTime || 0);
         // timeSec is phrase-wrapped (pattern presets); elapsedSec is unwrapped (FREE WAVE sweeps across phrase wraps).
-        return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop, elapsedSec: Math.max(0, elapsed) };
+        return { isPlaying, timeSec: ((elapsed % loop) + loop) % loop, elapsedSec: Math.max(0, elapsed), phraseSec: loop };
     }
 
     /**
@@ -2529,13 +2636,13 @@ export class SynthEngine {
             live.forEach((t) => {
                 const info = this._modDestInfo(voice, t.dest);
                 const att = this.audioCtx.createGain();
-                att.gain.value = (t.muted || !this._isAmalgamationEnabled() || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
+                att.gain.value = (t.muted || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
                 cvSource.connect(att);
                 att.connect(info.param);
                 mod.bySource[sourceId][t.dest] = att;
                 if (!mod.attenuverters[t.dest]) mod.attenuverters[t.dest] = att;
                 if (info.type === 'reverb-wet') {
-                    const target = (t.muted || !this._isAmalgamationEnabled() || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
+                    const target = (t.muted || this._isRackBypassed()) ? 0 : polarity * ((Number(t.depth) || 0) / 100) * info.scale;
                     if (!mod.reverbDepth) mod.reverbDepth = {};
                     if (!mod.reverbDepth[sourceId]) mod.reverbDepth[sourceId] = {};
                     mod.reverbDepth[sourceId][t.dest] = target;
@@ -2566,11 +2673,6 @@ export class SynthEngine {
      * Click-free live depth update (-100..100) of one attenuverter.
      * @param {string} [sourceId] 'telemetry' | 'lfo1'; omitted -> first attenuverter bound to destKey
      */
-    _isAmalgamationEnabled() {
-        if (typeof this._amalgOverride === 'boolean') return this._amalgOverride;
-        return useAppStore.getState().amalgamationEnabled !== false;
-    }
-
     /**
      * Returns true when the rack is bypassed (RAW mode). Used to zero all CV modulation.
      */
@@ -2579,31 +2681,25 @@ export class SynthEngine {
     }
 
     /**
-     * Master A/B bypass for all kinetic CV modulation (Amalgamation Lab).
-     * Refreshes every live attenuverter: enabled -> stored depth, bypassed -> depth 0.
+     * Refreshes every live CV attenuverter against the RAW state: RAW -> depth 0, FX -> stored depth.
+     * Ignores any legacy `modulationMatrix` keys that are not routed to a live destination.
      */
-    setAmalgamationMasterBypass(enabled) {
+    refreshLiveCvDepths() {
         if (!this.audioCtx) return false;
-        const on = enabled !== false;
-        this._amalgOverride = on;
-        try {
-            const tracks = useAppStore.getState().tracks || [];
-            this.trackVoices.forEach((voice) => {
-                const track = tracks.find((t) => String(t.id) === String(voice.trackId));
-                const matrix = track && track.modulationMatrix;
-                if (!matrix) return;
-                ['telemetry', 'lfo1', 'lfo2', 'macro'].forEach((sourceId) => {
-                    const src = matrix[sourceId];
-                    if (!src || !Array.isArray(src.targets)) return;
-                    src.targets.forEach((t) => {
-                        if (!t || !this._modDestInfo(voice, t.dest)) return;
-                        this.updateLiveModDepth(voice.trackId, t.dest, t.muted ? 0 : (Number(t.depth) || 0), sourceId);
-                    });
+        const tracks = useAppStore.getState().tracks || [];
+        this.trackVoices.forEach((voice) => {
+            const track = tracks.find((t) => String(t.id) === String(voice.trackId));
+            const matrix = track && track.modulationMatrix;
+            if (!matrix) return;
+            ['telemetry', 'lfo1', 'lfo2', 'macro'].forEach((sourceId) => {
+                const src = matrix[sourceId];
+                if (!src || !Array.isArray(src.targets)) return;
+                src.targets.forEach((t) => {
+                    if (!t || !this._modDestInfo(voice, t.dest)) return;
+                    this.updateLiveModDepth(voice.trackId, t.dest, t.muted ? 0 : (Number(t.depth) || 0), sourceId);
                 });
             });
-        } finally {
-            this._amalgOverride = undefined;
-        }
+        });
         return true;
     }
 
@@ -2615,8 +2711,7 @@ export class SynthEngine {
         if (!info) return false;
 
         const now = this.audioCtx.currentTime;
-        const amalgEnabled = this._isAmalgamationEnabled() && !this._isRackBypassed();
-        const depthNum = amalgEnabled ? (Number(depth) || 0) : 0;
+        const depthNum = this._isRackBypassed() ? 0 : (Number(depth) || 0);
 
 
         if (!voice.modNodes) voice.modNodes = { cvSource: null, cvSources: [], attenuverters: {}, bySource: {}, polarity: {}, signature: '' };
@@ -3260,6 +3355,17 @@ export class SynthEngine {
         cfg.pitchMix = dspMixWet(mm.pitch?.mix);
         cfg.filterMix = dspMixWet(mm.filter?.mix);
         cfg.densityMix = dspMixWet(mm.density?.mix);
+        // 11 ARPEGGIATOR: flag is RAW-forced off via resolveTrackFlags; params read only (C0 conductorScale/tempo consumed at render).
+        cfg.mapArpeggiator = flags.arpeggiator && dspMixWet(mm.arpeggiator?.mix) > 0;
+        cfg.arpParams = {
+          direction: ['up', 'down', 'alt'].includes(mm.arpeggiator?.direction) ? mm.arpeggiator.direction : 'up',
+          division: ARP_DIVISION_BEATS[mm.arpeggiator?.division] ? mm.arpeggiator.division : '1/16',
+          steps: Math.max(2, Math.min(8, Math.round(Number(mm.arpeggiator?.steps) || 4))),
+          cascade: Number(mm.arpeggiator?.cascade ?? 35),
+          shimmer: Math.max(0, Math.min(100, Number(mm.arpeggiator?.shimmer) || 0)),
+          timbre: Math.max(0, Math.min(100, Number(mm.arpeggiator?.timbre) || 0)),
+          mix: dspMixWet(mm.arpeggiator?.mix),
+        };
         cfg.panMix = dspMixWet(mm.pan?.mix);
 
         // Opt-in live-strip parity stages (off unless a module field / global config enables them,
@@ -4816,13 +4922,11 @@ export class SynthEngine {
         const audioDataSize = st.audioDataSize;
         const audioData = st.audioData;
 
-        // 02 PITCH VOCAL GLIDE (shaper ON only): post-render variable-rate resampler, matching live sourceNode.detune
+        // 02 PITCH VOCAL GLIDE: in FX mode the live sourceNode.detune (_applyModuleShaperLive) owns the sweep, so the
+        // offline warp is NOT baked into the played buffer (baking it too would double-apply the shaper). config.pitchShaper
+        // is null when RAW (rackBypassed) is engaged, so RAW never reaches a sweep here either way.
         // DRY/WET harmonizer: when mix < 100 the unshifted dry copy is captured here and blended back after the shift.
         // The DRY/WET blend against the unshifted render is applied by generateTrackBuffer (_renderPitchDryPCM).
-        if (config && config.mapPitch && config.pitchShaper) {
-            applyShapedPitchPCM(audioData, audioDataSize, Number(config.tempo) || this.currentBpm || 120,
-                config.pitchShaper, (config.pitchDepth ?? 50) / 100, Number(config.pitchGlide) || 0, config.pitchGlideMode);
-        }
 
         // Overdrive wrapped in the Pre/Post RMS energy anchor (mono): drive / mix change texture, not loudness
         // mix <= 0.1% is a true bypass: skip the RMS-anchor wrapper so the PCM stays bit-identical to enabled = false
@@ -4910,6 +5014,16 @@ export class SynthEngine {
           for (let i = 0; i < audioDataSize; i++) audioData[i] = densityDryBuf[i] * (1 - wLin) + audioData[i] * wLin;
         }
 
+        // 11 ARPEGGIATOR (FX only): scale-locked layer on the C0 conductor scale and C0 tempo. Pre-pan mono PCM.
+        if (config && config.mapArpeggiator && config.arpParams && !config.isBypassed) {
+          // Source blend: pre-arp snapshot only when timbre > 0 (no allocation at timbre 0).
+          const arpBase = config.arpParams.timbre > 0 ? audioData.slice(0, audioDataSize) : null;
+          applyArpeggiatorPCM(audioData, audioDataSize, {
+            ...config.arpParams,
+            scale: config.conductorScale || config.scale,
+            bpm: Number(config.tempo) || this.currentBpm || 120,
+          }, arpBase);
+        }
         // C1 TILT (offline mirror of the live shelves): same coefficients, RAW bypasses. Pre-pan mono PCM.
         applyTiltPCM(audioData, Number(config && config.tilt != null ? config.tilt : 0), { bypass: Boolean(config && config.isBypassed) });
 

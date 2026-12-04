@@ -1,5 +1,5 @@
 /**
- * Sub-C EOSS: RAW bypass matrix. Each C2 module (and Amalgamation) enabled in FX ACTIVE
+ * Sub-C EOSS: RAW bypass matrix. Each C2 module enabled in FX ACTIVE
  * must collapse back onto the RAW baseline when rackBypassed = true.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
@@ -22,8 +22,8 @@ const MODULE_ENABLE = Object.freeze({
   reverb: { enabled: true, mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25 }
 });
 
-// Amalgamation: kinetic CV matrix (telemetry -> pitch detune) plus the master power switch.
-const AMALG_MATRIX = Object.freeze({
+// Live CV matrix (telemetry -> pitch detune): RAW must zero every CV attenuverter via _isRackBypassed().
+const CV_MATRIX = Object.freeze({
   telemetry: { polarity: 'normal', targets: [{ dest: 'PIT Detune', depth: 100, muted: false }] }
 });
 
@@ -33,16 +33,13 @@ const countNonFinite = (channel) => {
   return bad;
 };
 
-const buildTrack = (key) => (key === 'amalgamation'
-  ? makeTrack({ id: 'matrix-amalg', modulationMatrix: AMALG_MATRIX })
-  : makeTrack({ id: `matrix-${key}`, mappingModules: { [key]: MODULE_ENABLE[key] } }));
+const buildTrack = (key) => makeTrack({ id: `matrix-${key}`, mappingModules: { [key]: MODULE_ENABLE[key] } });
 
 describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', () => {
   let rawBaseline;
 
   beforeAll(async () => {
     installAudioStub();
-    useAppStore.setState({ amalgamationEnabled: true });
     const { synth } = createEossSynth();
     const track = makeTrack({ id: 'raw-baseline' });
     rawBaseline = await renderStereo(synth, track, { rackBypassed: true });
@@ -50,7 +47,7 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
 
   afterAll(() => {
     removeAudioStub();
-    useAppStore.setState({ rackBypassed: false, amalgamationEnabled: true });
+    useAppStore.setState({ rackBypassed: false });
   });
 
   afterEach(() => {
@@ -63,12 +60,12 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
     expect(measureRmsDb(left)).toBeGreaterThan(-60);
   });
 
-  it.each([...C2_MODULE_KEYS, 'amalgamation'])('%s enabled in FX ACTIVE collapses to RAW baseline', async (key) => {
+  it.each([...C2_MODULE_KEYS])('%s enabled in FX ACTIVE collapses to RAW baseline', async (key) => {
     const { synth } = createEossSynth();
     const track = buildTrack(key);
 
     // Step 1: FX ACTIVE (module engaged; pass is meaningful only if the chain actually runs).
-    useAppStore.setState({ rackBypassed: false, amalgamationEnabled: true });
+    useAppStore.setState({ rackBypassed: false });
     await renderStereo(synth, track, { rackBypassed: false });
 
     // Step 2: RAW (rackBypassed: true) on the same track; assert against baseline.
@@ -81,7 +78,7 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
   });
 
   // FX-engaged leg: every sample on both channels must be finite and the render must be non-silent.
-  it.each([...C2_MODULE_KEYS, 'amalgamation'])('%s FX ACTIVE render is finite and non-silent', async (key) => {
+  it.each([...C2_MODULE_KEYS])('%s FX ACTIVE render is finite and non-silent', async (key) => {
     const { synth } = createEossSynth();
     const [fxL, fxR] = await renderStereo(synth, buildTrack(key), { rackBypassed: false });
     expect(countNonFinite(fxL)).toBe(0);
@@ -93,7 +90,7 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
   it('live strip under RAW: dry = 1.0, wet = 0.0, and every CV attenuverter depth is zeroed', () => {
     const { synth } = createEossSynth();
     synth.initAudioContext();
-    const track = buildTrack('amalgamation');
+    const track = makeTrack({ id: 'matrix-cv', modulationMatrix: CV_MATRIX });
     const globalConfig = { rackBypassed: true, scale: 'cMinorPent' };
 
     synth.createTrackChannelStrip(track.id, track);

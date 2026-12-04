@@ -48,36 +48,36 @@ describe('v1 Onboarding Pt2: 24-preset factory library', () => {
   });
 });
 
-describe('v1 Onboarding Pt2: Celestial Bird OnLoad default', () => {
+describe('v1 Onboarding Pt2: Andromeda Saxophone OnLoad default', () => {
   beforeEach(() => {
     useAppStore.getState().applyGlobalPreset(DEFAULT_GLOBAL_PRESET_KEY);
   });
 
-  it('is the boot default preset and uses 90 BPM / 8 bars / C Minor Pentatonic', () => {
-    expect(DEFAULT_GLOBAL_PRESET_KEY).toBe('01-celestial-bird');
+  it('is the boot default preset and uses 75 BPM / 2 bars / D Dorian', () => {
+    expect(DEFAULT_GLOBAL_PRESET_KEY).toBe('01-andromeda-saxophone');
     const s = useAppStore.getState();
-    expect(s.globalPresetKey).toBe('01-celestial-bird');
-    expect(s.bpm).toBe(90);
-    expect(s.totalBars).toBe(8);
-    expect(s.scale).toBe('cMinorPent');
+    expect(s.globalPresetKey).toBe('01-andromeda-saxophone');
+    expect(s.bpm).toBe(75);
+    expect(s.totalBars).toBe(2);
+    expect(s.scale).toBe('dDorian');
   });
 
-  it('uses the gw-200115 single-track patch with the exact master bus values', () => {
+  it('uses the cosmo-m31-hi single-track patch with the exact master bus values', () => {
     const s = useAppStore.getState();
     expect(s.tracks.length).toBe(1);
-    expect(s.tracks[0].dataType).toBe('gw-200115');
+    expect(s.tracks[0].dataType).toBe('cosmo-m31-hi');
     expect(s.tracks[0].toneIndex).toBe(3);
     expect(s.tracks[0].mixer.tilt).toBe(42);
-    expect(s.masterBus.thresh).toBe(-31.5);
-    expect(s.masterBus.ceil).toBe(-3.073);
-    expect(s.masterBus.width).toBe(1.52);
-    expect(s.masterBus.mono).toBe(148.5);
+    expect(s.masterBus.thresh).toBeCloseTo(-14.5, 3);
+    expect(s.masterBus.ceil).toBe(-0.3);
+    expect(s.masterBus.width).toBe(1);
+    expect(s.masterBus.mono).toBe(0);
   });
 });
 
-describe('v1 Onboarding Pt2: 09 Interstellar Ensemble preservation', () => {
-  it('keeps the original 3-track flagship groove intact', () => {
-    useAppStore.getState().applyGlobalPreset('09-interstellar-ensemble');
+describe('v1 Onboarding Pt2: 03 Beat Juice multi-track preservation', () => {
+  it('keeps the 3-track session groove intact', () => {
+    useAppStore.getState().applyGlobalPreset('03-beat-juice');
     const s = useAppStore.getState();
     expect(s.tracks.length).toBe(3);
     expect(s.tracks.map((t) => t.dataType)).toEqual(['psr-vela', 'gw-150914', 'exo-kepler186f']);

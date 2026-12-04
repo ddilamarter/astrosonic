@@ -41,16 +41,27 @@ describe('Sub-C EOSS Sound Shaper Pass 2 (OVERDRIVE / DELAY / PAN / RHYTHM / PIT
     expect(peakOf(onR)).toBeLessThanOrEqual(1.0);
   });
 
-  // Offline sweep parity: PAN and PITCH sweep per 32-sample block across the loop, so they must audibly differ
-  // from static. OVERDRIVE is a phase-0 approximation offline (documented limitation), so it is excluded here.
-  it.each(['pan', 'pitch'])('%s: shaper ON differs from static across the loop', async (name) => {
+  // Offline sweep parity: PAN sweeps per 32-sample block across the loop, so it must audibly differ from static.
+  // OVERDRIVE is a phase-0 approximation offline (documented limitation), so it is excluded here.
+  it('pan: shaper ON differs from static across the loop', async () => {
     const { synth } = createEossSynth();
-    const base = CHANNEL_MODULES[name];
-    const onTrack = makeTrack({ id: `on-${name}`, mappingModules: { [name]: { ...base, soundShaper: SHAPER() } } });
-    const staticTrack = makeTrack({ id: `st-${name}`, mappingModules: { [name]: { ...base } } });
+    const base = CHANNEL_MODULES.pan;
+    const onTrack = makeTrack({ id: 'on-pan', mappingModules: { pan: { ...base, soundShaper: SHAPER() } } });
+    const staticTrack = makeTrack({ id: 'st-pan', mappingModules: { pan: { ...base } } });
     const [onL] = await renderStereo(synth, onTrack, { rackBypassed: false });
     const [stL] = await renderStereo(synth, staticTrack, { rackBypassed: false });
     expect(diffOf(onL, stL)).toBeGreaterThan(1e-6);
+  });
+
+  // PITCH VOCAL GLIDE is live-only in FX mode (sourceNode.detune owns the sweep); the offline PCM must NOT be swept.
+  it('pitch: shaper ON offline PCM equals static (sweep applied once, on live detune only)', async () => {
+    const { synth } = createEossSynth();
+    const base = CHANNEL_MODULES.pitch;
+    const onTrack = makeTrack({ id: 'on-pitch', mappingModules: { pitch: { ...base, soundShaper: SHAPER() } } });
+    const staticTrack = makeTrack({ id: 'st-pitch', mappingModules: { pitch: { ...base } } });
+    const [onL] = await renderStereo(synth, onTrack, { rackBypassed: false });
+    const [stL] = await renderStereo(synth, staticTrack, { rackBypassed: false });
+    expect(diffOf(onL, stL)).toBeLessThan(1e-6);
   });
 
   it.each(MODULE_NAMES)('%s: shaper OFF is bit-identical to the static render', async (name) => {

@@ -4,13 +4,6 @@ import { saveCurrentSession, loadSessionFromFile } from '../../export/session-fi
 import { SHAPER_PLATE_BASE, SHAPER_PLATE_OFF, SHAPER_SIZE_SM } from '../Common/shaperPlate.js';
 import { FACTORY_GLOBAL_PRESETS } from '../../constants/factoryPresets.js';
 
-// C0 PRESET dropdown groups, keyed by each factory preset's track count (tracks.length).
-const PRESET_TRACK_GROUPS = Object.freeze([
-  { label: 'Single Track', match: (n) => n === 1 },
-  { label: 'Double Track', match: (n) => n === 2 },
-  { label: 'Multi-Track (3–4 Tracks)', match: (n) => n >= 3 },
-]);
-
 export function Header({ triggerBufferUpdate } = {}) {
   const [showSettings, setShowSettings] = useState(false);
   const theme = useAppStore((s) => s.theme);
@@ -228,7 +221,7 @@ export function Header({ triggerBufferUpdate } = {}) {
       </div>
 
       {/* C0.6b Global Preset Selector */}
-      <div className="flex items-center gap-1.5 px-2 border-l border-r border-[var(--border)] h-8 min-w-0 shrink flex-nowrap">
+      <div className="flex items-center gap-1.5 px-2 border-l border-r border-[var(--border)] h-8 min-w-0 max-w-[280px] shrink flex-nowrap overflow-hidden">
         <span className="text-[10px] font-mono uppercase text-zinc-400 whitespace-nowrap">PRESET:</span>
         <select
           data-slot="c0-preset-select"
@@ -244,25 +237,18 @@ export function Header({ triggerBufferUpdate } = {}) {
               applyGlobalPreset(pKey);
             }
           }}
-          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-[210px] w-[240px] max-w-[260px] truncate"
+          title={(FACTORY_GLOBAL_PRESETS[globalPresetKey] || userGlobalPresets?.[globalPresetKey])?.name || ''}
+          className="mode-dropdown-select text-xs font-semibold py-1 px-2 min-w-0 w-[200px] max-w-[200px] shrink truncate"
         >
-          {PRESET_TRACK_GROUPS.map((group) => {
-            const items = Object.entries(FACTORY_GLOBAL_PRESETS).filter(([, p]) => group.match(p.tracks?.length || 0));
-            if (items.length === 0) return null;
-            return (
-              <optgroup key={group.label} label={group.label} className="bg-[#0f1520] text-slate-400">
-                {items.map(([k, p]) => (
-                  <option
-                    key={k}
-                    value={k}
-                    className="bg-[#0f1520] text-slate-200 checked:bg-cyan-950 checked:text-cyan-300 checked:font-bold"
-                  >
-                    {globalPresetKey === k ? '▶ ' : ''}{p.name}
-                  </option>
-                ))}
-              </optgroup>
-            );
-          })}
+          {Object.entries(FACTORY_GLOBAL_PRESETS).map(([k, p]) => (
+            <option
+              key={k}
+              value={k}
+              className="bg-[#0f1520] text-slate-200 checked:bg-cyan-950 checked:text-cyan-300 checked:font-bold"
+            >
+              {globalPresetKey === k ? '▶ ' : ''}{p.name}
+            </option>
+          ))}
           {Object.keys(userGlobalPresets || {}).length > 0 && (
             <optgroup label="User Presets" className="bg-[#0f1520] text-slate-400">
               {Object.entries(userGlobalPresets).map(([k, p]) => (

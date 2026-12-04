@@ -40,10 +40,10 @@ test.describe('Track C Phase 2B: TILT, 8-module declutter, Master Bus Console', 
     await expect(tilt).toHaveValue('0');
   });
 
-  test('C2 renders exactly 7 creative module strips at 56px (03 VELOCITY and 07 EQ retired)', async ({ page }) => {
+  test('C2 renders exactly 8 creative module strips at 56px (03 VELOCITY and 07 EQ retired, 11 ARPEGGIATOR added)', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     const strips = page.locator(STRIP_SEL);
-    await expect(strips).toHaveCount(7);
+    await expect(strips).toHaveCount(8);
     const ids = await strips.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-module-id')));
     expect(ids).not.toContain('velocity');
     expect(ids).not.toContain('eq');

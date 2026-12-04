@@ -39,6 +39,8 @@ const ballistic = (prev, target, dtMs) => {
   const a = 1 - Math.exp(-Math.max(0, dtMs) / tc);
   return prev + (target - prev) * a;
 };
+// Snaps a ballistic value onto its target once within 0.01 dB so decays end exactly at the floor / 0 dB.
+const settle = (v, target) => (Math.abs(v - target) < 0.01 ? target : v);
 
 // Decoupled Jewel Power LED. stopPropagation keeps the click from switching tabs; reused by SPATIAL / LIMITER headers.
 function JewelPower({ on, onToggle, dataParam, dataSlot }) {
@@ -278,15 +280,31 @@ export function MasterBusConsole({ value, onChange, bottomSlot, meters }) {
   const rawOutRight = Number.isFinite(meters?.outRightDb) ? meters.outRightDb : rawOutPeak;
   const smoothRef = useRef({ gr: 0, outLeft: METER_FLOOR_DB, outRight: METER_FLOOR_DB, t: null });
   const [smooth, setSmooth] = useState({ gr: 0, outLeft: METER_FLOOR_DB, outRight: METER_FLOOR_DB });
+  // Self-driving rAF loop: keeps decaying toward the targets until every value settles, so a Stop
+  // (targets fall to the idle floor / 0 dB GR) animates to silence instead of freezing after one step.
   useEffect(() => {
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const s = smoothRef.current;
-    const dt = s.t === null ? 16 : now - s.t;
-    s.t = now;
-    s.gr = ballistic(s.gr, Math.abs(rawGr), dt);
-    s.outLeft = Math.max(METER_FLOOR_DB, ballistic(s.outLeft, Math.max(METER_FLOOR_DB, rawOutLeft), dt));
-    s.outRight = Math.max(METER_FLOOR_DB, ballistic(s.outRight, Math.max(METER_FLOOR_DB, rawOutRight), dt));
-    setSmooth({ gr: s.gr, outLeft: s.outLeft, outRight: s.outRight });
+    const targetGr = Math.abs(rawGr);
+    const targetOutLeft = Math.max(METER_FLOOR_DB, rawOutLeft);
+    const targetOutRight = Math.max(METER_FLOOR_DB, rawOutRight);
+    const hasRaf = typeof requestAnimationFrame === 'function';
+    let frame = null;
+    const step = () => {
+      frame = null;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const s = smoothRef.current;
+      const dt = s.t === null ? 16 : now - s.t;
+      s.t = now;
+      s.gr = settle(ballistic(s.gr, targetGr, dt), targetGr);
+      s.outLeft = Math.max(METER_FLOOR_DB, settle(ballistic(s.outLeft, targetOutLeft, dt), targetOutLeft));
+      s.outRight = Math.max(METER_FLOOR_DB, settle(ballistic(s.outRight, targetOutRight, dt), targetOutRight));
+      setSmooth({ gr: s.gr, outLeft: s.outLeft, outRight: s.outRight });
+      const settled = s.gr === targetGr && s.outLeft === targetOutLeft && s.outRight === targetOutRight;
+      if (!settled && hasRaf) frame = requestAnimationFrame(step);
+    };
+    step();
+    return () => {
+      if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+    };
   }, [rawGr, rawOutLeft, rawOutRight]);
   const gr = smooth.gr;
   const outLeft = smooth.outLeft;

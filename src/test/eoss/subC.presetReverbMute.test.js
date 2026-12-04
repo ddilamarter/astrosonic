@@ -12,7 +12,7 @@ const maxAbsDiff = (a, b) => {
   return m;
 };
 
-const PRESET_KEYS = Object.freeze(['01-celestial-bird', '06-event-horizon-808']);
+const PRESET_KEYS = Object.freeze(['01-andromeda-saxophone', '06-celestial-bluebird']);
 
 const fakeParam = (value = 0) => ({
   value,
@@ -71,8 +71,8 @@ describe('Sub-C EOSS: 04 REVERB mute silences every factory preset', () => {
     expect(synth.dryGainNode.gain.value).toBe(1);
   });
 
-  it('Celestial Bird: muted reverb ignores its nebula IR and stays silent when the RAW rack is toggled off', () => {
-    useAppStore.getState().applyGlobalPreset('01-celestial-bird');
+  it('Celestial Bluebird: muted reverb ignores its nebula IR and stays silent when the RAW rack is toggled off', () => {
+    useAppStore.getState().applyGlobalPreset('06-celestial-bluebird');
     const { synth } = createEossSynth();
     useAppStore.getState().toggleTrackModulePower(selectedTrack().id, 'reverb');
 

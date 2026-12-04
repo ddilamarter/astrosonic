@@ -77,8 +77,8 @@ const resetModule = async (page, mod) => {
 };
 const boot = async (page) => {
   await page.goto('/', { waitUntil: 'networkidle' });
-  // Continuous pulsar carrier (real key; '02-pulsar-lighthouse' does not exist in presetLibrary/groupA.js).
-  await page.locator('[data-slot="c0-preset-select"]').selectOption('02-pulsar-whistle');
+  // Boot default session (real key from FACTORY_GLOBAL_PRESETS; stale '02-pulsar-whistle' was removed with the preset replacement).
+  await page.locator('[data-slot="c0-preset-select"]').selectOption('01-andromeda-saxophone');
   for (const m of SHAPER_MODULES) await resetModule(page, m);
   // Transport is the global Spacebar toggle (App.jsx). Blur any focused control first so Space is not swallowed.
   await page.evaluate(() => document.activeElement?.blur?.());

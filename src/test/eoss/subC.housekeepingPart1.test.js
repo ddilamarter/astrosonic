@@ -1,5 +1,5 @@
 /**
- * v1 Housekeeping Pass 1: Dev Mode gate, Amalgamation Lab header cleanup, 4-track ceiling,
+ * v1 Housekeeping Pass 1: Dev Mode gate, 4-track ceiling,
  * session self-containment, and the Save Preset / USER VAULT local-storage notice.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -54,19 +54,8 @@ describe('v1 Housekeeping Pt1: Developer Mode gate', () => {
     expect(Object.keys(partialize(useAppStore.getState()))).not.toContain('devMode');
   });
 
-  it('ModulationLabView gates the DEV Harvest button on devMode', () => {
-    const src = read('src/components/Modal/ModulationLabView.jsx');
-    expect(src).toMatch(/\{devMode && \(\s*<button[\s\S]*mod-lab-harvest-json/);
-  });
-});
-
-describe('v1 Housekeeping Pt1: Amalgamation Lab header cleanup', () => {
-  it('removes the TRACK selector, CLONE TO dropdown and Apply button from the header', () => {
-    const src = read('src/components/Modal/ModulationLabView.jsx');
-    expect(src).not.toContain('mod-lab-track-select');
-    expect(src).not.toContain('mod-lab-clone-target-select');
-    expect(src).not.toContain('mod-lab-clone-apply-btn');
-    expect(src).toContain('[ AMALGAMATION ACTIVE ]');
+  it('ModulationLabView is removed from the tree (Amalgamation Lab retired; DEV Harvest gate goes with it)', () => {
+    expect(() => read('src/components/Modal/ModulationLabView.jsx')).toThrow();
   });
 });
 

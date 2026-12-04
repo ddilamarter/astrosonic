@@ -127,10 +127,6 @@ export function MappingDeck() {
   const rackBypassed = useAppStore((s) => s.rackBypassed);
   const toggleRackBypass = useAppStore((s) => s.toggleRackBypass);
   const toggleFloatingLab = useAppStore((s) => s.toggleFloatingLab);
-  const amalgamationEnabled = useAppStore((s) => s.amalgamationEnabled);
-  const toggleAmalgamationEnabled = useAppStore((s) => s.toggleAmalgamationEnabled);
-  const isLabOpen = useAppStore((s) => Boolean(s.floatingLabs?.MODULATION?.open));
-
   const drawersOpen = useAppStore((s) => s.drawersOpen);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
 
@@ -150,6 +146,7 @@ export function MappingDeck() {
   const driveBadge = OVERDRIVE_DISPLAY[driveMode.id]?.badge || driveMode.badge;
   const panState = { enabled: true, panLeft: -50, panRight: 50, mode: 'data', mix: 100, ...(activeTrack?.mappingModules?.pan || {}) };
   const densityState = { enabled: true, rate: 4, subdivision: '1/16', depth: 75, grid: 8, gate: 50, thresh: 20, mix: 100, ...(activeTrack?.mappingModules?.density || {}) };
+  const arpState = { enabled: false, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, mix: 100, ...(activeTrack?.mappingModules?.arpeggiator || {}) };
   const delayState = { enabled: false, time: '1/8', feedback: 30, mix: 30, ...(activeTrack?.mappingModules?.delay || {}) };
   const reverbModule = {
     decay: 2.5,
@@ -191,104 +188,25 @@ export function MappingDeck() {
           Harness the mathematical truth of the cosmos. Route raw astrophysical data into core musical parameters.
         </p>
         <div className={`mapping-grid${rackBypassed ? ' opacity-50 pointer-events-none' : ''}`} aria-disabled={rackBypassed}>
-          {/* ROW 1 LEFT: AMALGAMATION LAB (Kinetic CV matrix launcher) */}
-          <div className="eq-module-wrapper w-full min-w-0">
-            <div
-              data-slot="c2-mod-lab-launcher"
-              className="tactile-chassis eq-strip flex flex-col justify-between w-full min-w-0 cursor-pointer select-none transition-all duration-150"
-              role="button"
-              tabIndex={0}
-              aria-label="Open Amalgamation Lab"
-              aria-expanded={isLabOpen}
-              onClick={() => toggleFloatingLab('MODULATION')}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggleFloatingLab('MODULATION');
-                }
-              }}
-              style={{
-                height: '56px',
-                minHeight: '56px',
-                maxHeight: '56px',
-                boxSizing: 'border-box',
-                padding: '6px 10px',
-                borderRadius: '6px',
-                borderColor: `${activeColor}35`,
-                borderLeftWidth: '3px',
-                borderLeftColor: activeColor,
-                overflow: 'hidden',
-              }}
-            >
-              {/* Tier 1: Power Jewel, Title, Status Badge, Launch Trigger */}
-              <div className="flex items-center justify-between gap-2 w-full">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="p-2 -m-2 inline-flex items-center justify-center cursor-pointer select-none"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAmalgamationEnabled();
-                      const synth = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
-                      if (synth && synth.setAmalgamationMasterBypass) {
-                        synth.setAmalgamationMasterBypass(!amalgamationEnabled);
-                      }
-                    }}
-                  >
-                  <div
-                    role="switch"
-                    aria-checked={amalgamationEnabled}
-                    aria-label="Toggle Amalgamation Lab Master"
-                    data-slot="amalg-lab-power"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAmalgamationEnabled();
-                      const synth = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
-                      if (synth && synth.setAmalgamationMasterBypass) {
-                        synth.setAmalgamationMasterBypass(!amalgamationEnabled);
-                      }
-                    }}
-                    className={`jewel-led ${amalgamationEnabled ? 'on' : 'off'}`}
-                  />
-                  </div>
-                  <span className="param-title eq-strip-title font-bold tracking-wide text-white text-[0.75rem] font-mono whitespace-nowrap min-w-0">
-                    AMALGAMATION LAB
-                  </span>
-                  <Tooltip
-                    tip={ZONE_C2_MODULE_TOOLTIPS.amalgamation}
-                    dataSlot="c2-module-help"
-                    moduleId="amalgamation"
-                  />
-                </div>
+          {/* ROW 1 LEFT: ARPEGGIATOR (Module 11, scale-locked step sequencer) */}
+          <ModuleStrip
+            id="arpeggiator"
+            labKey="MOD_ARPEGGIATOR"
+            title={MODULE_REGISTRY.arpeggiator.title}
+            ariaLabel="Toggle Arpeggiator"
+            enabled={arpState.enabled}
+            onToggle={() => updateTrackModule(activeTrack?.id, 'arpeggiator', 'enabled', !arpState.enabled)}
+            badge={`${arpState.direction.toUpperCase()} 1/${arpState.division.split('/')[1]}`}
+            wet={Math.round(arpState.mix)}
+            activeColor={activeColor}
+          />
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Toggle Amalgamation Lab Window"
-                    className="cyber-badge font-mono font-bold px-2 py-0.5 text-xs text-zinc-300 hover:text-white"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFloatingLab('MODULATION');
-                    }}
-                  >
-                    {isLabOpen ? 'CLOSE ▲' : 'EDIT ▼'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Tier 2: Utility Sub-bar */}
-              <div className="flex items-center justify-end text-[10px] font-mono text-[var(--text-muted,#94a3b8)] uppercase tracking-wider">
-                <span className="text-zinc-500 font-mono">Matrix Bus</span>
-              </div>
-            </div>
-          </div>
-
-          {/* ROW 1 RIGHT: RHYTHM (Module 07, arpeggiator / density) */}
+          {/* ROW 1 RIGHT: RHYTHM (Module 09, density) */}
           <ModuleStrip
             id="density"
             labKey="MOD_DENSITY"
             title={MODULE_REGISTRY.density.title}
-            ariaLabel="Toggle Arpeggiator / Density"
+            ariaLabel="Toggle Rhythm"
             enabled={densityState.enabled}
             onToggle={() => updateTrackModule(activeTrack?.id, 'density', 'enabled', !densityState.enabled)}
             badge={`1/${densityState.grid || 16}`}

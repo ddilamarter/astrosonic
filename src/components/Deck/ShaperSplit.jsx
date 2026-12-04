@@ -8,6 +8,7 @@ import { SHAPER_HEADER_MIX_DEFAULTS } from '../../constants/blueprintManifest.js
 import {
   computeFilterVocalWah, evaluateSoundShaper, stepSecondsFor, getFreeWaveBarLabel, shaperTimeSec,
   computeOverdriveGritPulse, computeDelayDubThrow, computePanSpatialOrbit, computeDensityRatchetPulse, computePitchVocalGlide,
+  getFreeWavePhraseLabel,
 } from '../../dsp/soundShaperEngine.js';
 import { getActiveSynthEngine } from '../../dsp/synth-engine.js';
 import { reverbWetGain, resolveReverbShaperTarget, REVERB_SHAPER_TARGETS, REVERB_HIGHDAMP_MIN_HZ, REVERB_HIGHDAMP_MAX_HZ } from '../../dsp/reverbCircuits.js';
@@ -92,7 +93,7 @@ const faderInput = (bay, key) => bay.querySelector(
 
 // Pure per-module evaluator dispatch. Inputs are raw fader values, outputs are ghost needle norms.
 export const GHOST_EVALUATORS = Object.freeze({
-  pitch: (glideMs, depth, sh, t, bpm, glideMode) => computePitchVocalGlide(depth / 100, glideMs, sh, t, bpm, glideMode),
+  pitch: (glideMs, depth, sh, t, bpm, glideMode, phraseSec) => computePitchVocalGlide(depth / 100, glideMs, sh, t, bpm, glideMode, phraseSec),
   overdrive: (driveMinPct, toneHz, sh, t, bpm) => computeOverdriveGritPulse(driveMinPct / 100, toneHz, sh, t, bpm, 0.85),
   pan: (panLeftPct, panRightPct, sh, t, bpm) => computePanSpatialOrbit(((panLeftPct + panRightPct) / 2) / 100, ((panRightPct - panLeftPct) / 2) / 100, sh, t, bpm),
   density: (depthPct, gatePct, sh, t, bpm) => computeDensityRatchetPulse(depthPct / 100, gatePct / 100, sh, t, bpm),
@@ -191,10 +192,10 @@ export function pitchTelemetryNorms(depthPct, shaper) {
   const targetNorm = depth < 0 ? 1 - mag * (1 - d) : d + mag * (1 - d);
   return { anchorNorm, targetNorm: clamp01(targetNorm) };
 }
-export function computePitchVisualNeedle(depthPct, shaper, timeSec, bpm) {
+export function computePitchVisualNeedle(depthPct, shaper, timeSec, bpm, phraseSec = 0) {
   const { anchorNorm, targetNorm } = pitchTelemetryNorms(depthPct, shaper);
   if (targetNorm === null) return { anchorNorm, targetNorm, needleNorm: anchorNorm };
-  const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true }).mod);
+  const unit = clamp01(0.5 + 0.5 * evaluateSoundShaper({ ...shaper, depth: 1 }, timeSec, bpm, { pingPong: true, phraseSec }).mod);
   const env = Math.max(OD_VISUAL_DECAY_FLOOR, Math.abs(unit * 2 - 1));
   const needleNorm = clamp01(anchorNorm + (targetNorm - anchorNorm) * env);
   return { anchorNorm, targetNorm, needleNorm };
@@ -244,6 +245,8 @@ export function ShaperSplit({ moduleName, children }) {
   const trackId = track?.id;
   const shaper = { ...createSoundShaper(), ...(track?.mappingModules?.[moduleName]?.soundShaper || {}) };
   const { enabled, preset, steps, contour, rate, depth, stepDiv } = shaper;
+  // FREE WAVE phrase sync (02 PITCH only): OFF = unbounded elapsed sweep (default); ON = sweep locked to the phrase clock.
+  const phraseSync = Boolean(shaper.phraseSync);
   const rateValue = Math.round(rate * 100);
   // TALK DEPTH UI is unipolar 0..100 %; polarity lives in [ INV ]. The store keeps signed depth (-1..+1) at the boundary.
   const depthMag = Math.round(Math.abs(Number(depth) || 0) * 100);
@@ -284,7 +287,7 @@ export function ShaperSplit({ moduleName, children }) {
   const cfgRef = useRef(null);
   const filterCfg = track?.mappingModules?.filter || {};
   cfgRef.current = {
-    targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth, preset, stepDiv,
+    targets: macro.targets, ceilings: macro.ceilings || {}, steps, contour, rate, depth, preset, stepDiv, phraseSync,
     baseMix: mixValue,
     glideMode: track?.mappingModules?.pitch?.glideMode === 'step' ? 'step' : 'glide',
     filterBase: {
@@ -457,9 +460,9 @@ export function ShaperSplit({ moduleName, children }) {
       const depthInput = faderInput(bay, GHOST_FADER_KEYS.pitch[1]);
       const glideMs = glideInput ? Number(glideInput.value) : 0;
       const depthPct = depthInput ? Number(depthInput.value) : 50;
-      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth };
-      const { needle1Norm: glideNorm } = GHOST_EVALUATORS.pitch(glideMs, depthPct, shaperState, timeSec, bpm, cfg.glideMode);
-      const { needleNorm: depthNorm } = computePitchVisualNeedle(depthPct, shaperState, timeSec, bpm);
+      const shaperState = { enabled: true, preset: cfg.preset, stepDiv: cfg.stepDiv, steps: cfg.steps, contour: cfg.contour, rate: cfg.rate, depth: cfg.depth, phraseSync: cfg.phraseSync };
+      const { needle1Norm: glideNorm } = GHOST_EVALUATORS.pitch(glideMs, depthPct, shaperState, timeSec, bpm, cfg.glideMode, cfg.phraseSec);
+      const { needleNorm: depthNorm } = computePitchVisualNeedle(depthPct, shaperState, timeSec, bpm, cfg.phraseSec);
       const [glideEl, depthEl] = needleRefs.current;
       driveGhost(0, glideInput, glideNorm);
       driveGhost(1, depthInput, depthNorm);
@@ -496,7 +499,7 @@ export function ShaperSplit({ moduleName, children }) {
       else if (moduleName === 'pan') renderPanOrbit(cfg, shaperT, bpm);
       else if (moduleName === 'overdrive') renderOverdriveGrit(cfg, shaperT, bpm);
       else if (moduleName === 'delay') renderDelayDub(cfg, shaperT, bpm);
-      else if (moduleName === 'pitch') renderPitchDepth(cfg, shaperT, bpm);
+      else if (moduleName === 'pitch') renderPitchDepth({ ...cfg, phraseSec: clock.phraseSec }, shaperT, bpm);
       else if (moduleName === 'reverb') renderReverbBloom(cfg, shaperT, bpm);
       else renderFaderGhosts(cfg, shaperT, bpm);
       raf = requestAnimationFrame(tick);
@@ -727,11 +730,11 @@ export function ShaperSplit({ moduleName, children }) {
             </button>
           ))}
         </div>
-        {isFreeWave && (
+        {isFreeWave && moduleName === 'pitch' && (
           <div className="flex items-center gap-2">
-            <span data-slot="c2-shaper-cycle-badge" className="text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded border border-cyan-500/60 text-cyan-300 whitespace-nowrap">
-              {getFreeWaveBarLabel(rate)}
-            </span>
+            <button type="button" data-slot="c2-shaper-phrase-sync" aria-pressed={phraseSync} title="SYNC PHRASE: lock the FREE WAVE sweep to the phrase loop (OFF = unbounded elapsed sweep)" onClick={() => updateTrackSoundShaper(trackId, moduleName, { phraseSync: !phraseSync })} className={`btn-hw btn-hw-sm whitespace-nowrap shrink-0${phraseSync ? ' is-active' : ''}`}>
+              SYNC PHRASE: {phraseSync ? 'ON' : 'OFF'}
+            </button>
           </div>
         )}
         <div className={`mt-auto flex flex-col gap-4 ${moduleName === 'reverb' ? 'pb-1' : 'pb-4'}`} data-slot="c2-shaper-slider-group">
@@ -742,7 +745,7 @@ export function ShaperSplit({ moduleName, children }) {
             label="SWEEP RATE"
             gestureKey={moduleName}
             value={Math.round(rate * 5) / 5}
-            displayValue={getFreeWaveBarLabel(rate)}
+            displayValue={phraseSync && moduleName === 'pitch' ? getFreeWavePhraseLabel(rate) : getFreeWaveBarLabel(rate)}
             min={0}
             max={1}
             step={0.2}
@@ -750,6 +753,10 @@ export function ShaperSplit({ moduleName, children }) {
             detents={FREE_WAVE_DETENTS}
             onChange={(v) => updateTrackSoundShaper(trackId, moduleName, { rate: Number(v) })}
           />
+          <div className="flex justify-between px-1 text-[8px] font-mono tracking-wider text-cyan-300/60 select-none" data-slot="c2-shaper-rate-cues" aria-hidden="true">
+            <span>SLOWER</span>
+            <span>FASTER</span>
+          </div>
           </div>
         ) : (
           <SliderRow

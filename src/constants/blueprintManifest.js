@@ -99,10 +99,10 @@ export const ZONE_C1_TILT_SLOT = 'c1-tilt-fader';
 // of the 5 eligible modules (02 PITCH, 05 FILTER, 06 OVERDRIVE, 08 PAN, 09 RHYTHM, 10 DELAY). Deliberately NOT part of
 // MODULE_BOM, so C2_FACEPLATE_SCHEMA and its Tier 2 readouts are unchanged.
 export const ZONE_C2_MIX_SLOT = 'c2-module-mix';
-export const SHAPER_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
+export const SHAPER_HEADER_MIX_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb', 'arpeggiator']);
 // Per-module DRY/WET default (and double-click reset). 06 OVERDRIVE defaults to 50% parallel grit; 10 DELAY keeps its
 // factory 30% send; all others 100%.
-export const SHAPER_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30, reverb: 30 });
+export const SHAPER_HEADER_MIX_DEFAULTS = Object.freeze({ pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30, reverb: 30, arpeggiator: 100 });
 
 // Canonical Module 10 (Delay) feedback ceiling (gain) and its percent-scale equivalent.
 export const DELAY_FEEDBACK_MAX = 0.88;
@@ -111,6 +111,21 @@ export const DELAY_FEEDBACK_MAX_PCT = 88;
 // The 10 canonical module destination prefixes (each must be reachable via LIVE_TARGET_DESTINATIONS).
 export const CANONICAL_DESTINATION_PREFIXES = Object.freeze([
   '02 PIT', '03 DYN', '04 RVB', '05 FLT', '06 OVD', '07 EQ', '08 PAN', '09 RHYTHM', '10 DLY'
+]);
+
+// Verified live Web Audio CV destinations (relocated from the retired Amalgamation Lab view; DSP contract only).
+export const LIVE_TARGET_DESTINATIONS = Object.freeze([
+  { value: '03 DYN Threshold', label: 'DYNAMICS Threshold [DUCK PUNCH]' },
+  { value: '09 RHYTHM Gate', label: 'RHYTHM Gate [HARD CHOP]' },
+  { value: '05 FLT Cutoff', label: 'FILTER Cutoff [WIDE SWEEP]' },
+  { value: '05 FLT Reso', label: 'FILTER Reso [RESONANCE PEAK]' },
+  { value: '08 PAN Offset', label: 'Stereo Field Position [STEREO SWEEP]' },
+  { value: '04 RVB Space', label: 'REVERB Space (Wet Bloom)' },
+  { value: '07 EQ Formant', label: 'EQ Formant (Mid Presence)' },
+  { value: '02 PIT Detune', label: 'PITCH Detune (Cosmic Vibrato)' },
+  { value: '06 OVD Drive', label: 'OVERDRIVE Drive (Harmonic Grit)' },
+  { value: '10 DLY Time', label: 'DELAY Time (Time Warp)' },
+  { value: '10 DLY Feedback', label: 'DELAY Feedback (Echo Wash)' },
 ]);
 
 // Zone C1: Track Manager. Every rendered track strip must contain all required child slots.
@@ -182,12 +197,13 @@ export const C2_STRIP_MODULE_KEYS = Object.freeze([
   'overdrive',
   'pan',
   'density',
-  'delay'
+  'delay',
+  'arpeggiator'
 ]);
 
 // Zone C2: Center column. One module strip per creative module (8), each with a power toggle.
 export const ZONE_C2 = Object.freeze({
-  topLevel: Object.freeze(['c2-visualizer', 'c2-master-bypass', 'c2-mod-lab-launcher']),
+  topLevel: Object.freeze(['c2-visualizer', 'c2-master-bypass']),
   visualizerSourceToggle: 'c2-vis-source',
   visualizerSourceOptions: Object.freeze(['track', 'master']),
   moduleStrip: 'c2-module-strip',
@@ -200,23 +216,23 @@ export const ZONE_C2 = Object.freeze({
 export const C2_WET_READOUT_SLOT = 'c2-wet-readout';
 
 // Canonical static Zone C2 `?` help copy, keyed by module id (8 entries, one per faceplate card).
-// Rendered verbatim by MappingDeck.jsx (7 strips + AMALGAMATION LAB) and CosmicReverbCard.jsx (Reverb).
+// Rendered verbatim by MappingDeck.jsx (7 strips) and CosmicReverbCard.jsx (Reverb).
 export const ZONE_C2_MODULE_TOOLTIPS = Object.freeze({
-  amalgamation: 'Routes track telemetry, LFO 1, LFO 2, and Macro Ramp modulation sources to multiple DSP targets across the track.',
   pitch: 'Shifts octave register, scales pitch modulation depth, snaps notes to the active key, controls portamento glide or 5th/octave stepping, and shapes pitch contours with Vocal Glide.',
   filter: 'Sculpts brightness and resonance using Lowpass, Bandpass, or Highpass modes across a bounded frequency corridor with rhythmic Vocal Wah sweeps.',
   overdrive: 'Adds harmonic saturation and grit using Tweed, Octal, or Fuzz amp circuits with drive range, Mid Focus Sweep, Harmonic Warmth, and Grit Pulse shaping.',
   density: 'Slices continuous telemetry into rhythmic patterns and gates using musical note divisions, data-driven peak velocity accents, gate length, activity threshold, and Ratchet Pulse shaping.',
   delay: 'Generates tempo-synced stereo echoes (1/16 to 1/2, including dotted eighths) with feedback control and rhythmic Dub Throw swells.',
+  arpeggiator: 'Steps through the active C0 scale degrees in UP, DOWN, or ALT order at a tempo-synced note division, with steps per cycle, a cascading delay-style tail across extra notes, and lightweight shimmer detune.',
   reverb: 'Places the track inside a continuous morphable acoustic space—from tight studio rooms to infinite ambient clouds—with Pre-Delay, Decay, Size, Diffusion, EQ damping, and Space Bloom shaping.',
   pan: 'Shapes stereo width and left-right placement using raw telemetry (DATA), mono-safe mid/side widening (MID WIDEN), or rhythmic panning (ORBIT) within a bounded stereo corridor.'
 });
 
 // Zone C2 canonical 2-part surface hierarchy (HITL-verified). `hooks` must mount; `text` must render.
 // `grid` is the RULE THE COSMOS 4x2 card matrix in DOM (row-major) order: row 0-3 top-to-bottom, col 0 = left, 1 = right.
-// Column reading: Left Amalgamation Lab, Pitch, Filter, Overdrive | Right Rhythm, Delay, Reverb, Stereo Field.
+// Column reading: Left (empty spacer), Pitch, Filter, Overdrive | Right Rhythm, Delay, Reverb, Stereo Field.
 // `faceplate` is the streamlined 56px card spec: the 7 DSP cards carry a header mode/preset/octave pill (left of
-// EDIT) and a single bottom-row `WET <N>%` readout; the jewel LED is the only on/off indicator on AMALGAMATION LAB.
+// EDIT) and a single bottom-row `WET <N>%` readout.
 export const ZONE_C2_HIERARCHY = Object.freeze({
   sections: Object.freeze([
     Object.freeze({
@@ -242,12 +258,10 @@ export const ZONE_C2_HIERARCHY = Object.freeze({
         Object.freeze({
           key: 'moduleGrid',
           label: '8-Module 4x2 Grid',
-          hooks: Object.freeze(['c2-mod-lab-launcher', 'c2-module-strip', C2_WET_READOUT_SLOT]),
+          hooks: Object.freeze(['c2-module-strip', C2_WET_READOUT_SLOT]),
           faceplate: Object.freeze({
             height: 56,
             powerLedSlot: 'c2-module-power',
-            amalgamationLedSlot: 'amalg-lab-power',
-            amalgamationStatusPill: false,
             dspHeaderPill: Object.freeze({
               pitch: 'octave',
               filter: 'mode',
@@ -258,11 +272,11 @@ export const ZONE_C2_HIERARCHY = Object.freeze({
               pan: 'spatialMode'
             }),
             bottomRow: 'WET {mix}%',
-            defaultMix: Object.freeze({ pitch: 100, filter: 100, overdrive: 50, density: 100, delay: 30, reverb: 30, pan: 100 }),
+            defaultMix: Object.freeze({ pitch: 100, filter: 100, overdrive: 50, density: 100, delay: 30, reverb: 30, pan: 100, arpeggiator: 100 }),
             retiredReadouts: Object.freeze(['PRE', 'DECAY', 'SIZE', 'DIFF', 'MOD', 'LOCUT', 'DAMP', 'OCTAVE', 'SLEW', 'DEPTH', 'SNAP', 'CUTOFF', 'HIGH', 'RES', 'DRIVE MIN', 'DRIVE MAX', 'TONE', 'WARM', 'GATE', 'THRESH', 'FEEDBACK', 'FIELD L', 'FIELD R'])
           }),
           grid: Object.freeze([
-            Object.freeze({ row: 0, col: 0, label: 'Amalgamation Lab', moduleId: null }),
+            Object.freeze({ row: 0, col: 0, label: 'Spacer', moduleId: null }),
             Object.freeze({ row: 0, col: 1, label: 'Rhythm', moduleId: 'density' }),
             Object.freeze({ row: 1, col: 0, label: 'Pitch', moduleId: 'pitch' }),
             Object.freeze({ row: 1, col: 1, label: 'Delay', moduleId: 'delay' }),
@@ -396,6 +410,8 @@ export const MODULE_BOM = Object.freeze({
     Object.freeze({ key: 'feedback', label: 'FEEDBACK', unit: '%' })
   ])
 });
+
+// Arpeggiator (MOD_ARPEGGIATOR) is a DSP-only extension: it is NOT part of MODULE_BOM / MODULE_KEYS (C2_FACEPLATE_SCHEMA unchanged).
 
 // Zone C2 faceplate schema: exact drawer/BOM parameter labels per module (in order), derived from MODULE_BOM.
 // Enum params (e.g. filter `mode`) are excluded. NOT rendered on the faceplate since the WET readout streamlining.

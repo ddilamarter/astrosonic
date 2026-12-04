@@ -139,7 +139,6 @@ const DEFAULT_LAB_RECTS = {
   REVERB: { x: 168, y: 184, w: 820, h: 460 },
   PROVENANCE: { x: 280, y: 130, w: 840, h: 580 },
   OBSERVATORY: { x: 180, y: 80, w: 840, h: 580 },
-  MODULATION: { x: 180, y: 90, w: 1020, h: 600 },
   // C2 module drawers (1:1 lifted into floating windows). Order mirrors MODULE_KEYS (01-10).
   ...Object.fromEntries(
     ['PITCH', 'VELOCITY', 'FILTER', 'OVERDRIVE', 'EQ', 'PAN', 'DENSITY', 'DELAY'].map((k, idx) => [
@@ -149,6 +148,8 @@ const DEFAULT_LAB_RECTS = {
   ),
   // RHYTHM (MOD_DENSITY): sits below the PHRASE WAVEFORM band (c2-visualizer ~216px) and fits groove controls + 3 faders.
   MOD_DENSITY: { x: 356, y: 192, w: 880, h: 500 },
+  // ARPEGGIATOR (MOD_ARPEGGIATOR): offset below RHYTHM so the two floating windows never overlap on open.
+  MOD_ARPEGGIATOR: { x: 396, y: 232, w: 600, h: 320 },
 };
 
 // Resolve an explicit lab key, or fall back to the top-most open lab (highest zIndex).
@@ -279,7 +280,7 @@ export const INITIAL_BOOT_STATE = Object.freeze({
 
 // Sound Shaper (Shaper-style step/contour twist) config for the 5 eligible modules. Each track owns its own copy.
 const SOUND_SHAPER_MODULES = Object.freeze(['pitch', 'filter', 'overdrive', 'pan', 'density', 'delay', 'reverb']);
-export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65 });
+export const createSoundShaper = () => ({ enabled: false, preset: '4/4', stepDiv: '1/4', steps: [1, 0, 1, 0, 1, 0, 1, 0], contour: 'pluck', rate: 0.35, depth: 0.65, phraseSync: false });
 // Pure rhythm masks for the Sound Shaper 8-step strip (1 = gate open).
 export const SHAPER_PRESET_MASKS = Object.freeze({
   '4/4': Object.freeze([1, 0, 1, 0, 1, 0, 1, 0]),
@@ -390,6 +391,7 @@ const createTrack = (id, toneIndex = 1, rawDataType = 'psr-vela', dataType = res
     pan: { enabled: true, panLeft: INITIAL_BOOT_STATE.pan.panLeft, panRight: INITIAL_BOOT_STATE.pan.panRight, mix: 100, soundShaper: createSoundShaper() },
     delay: { enabled: false, time: '1/8', feedback: 30, mix: 30, soundShaper: createSoundShaper() },
     density: { enabled: true, rate: 4, mix: 100, shift: 0, ...normalizeGrooveFields(), soundShaper: createSoundShaper() },
+    arpeggiator: { enabled: false, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, timbre: 0, mix: 100 },
     reverb: { mode: 'room', preset: 'Tight Studio Room', ...REVERB_PRESETS['Tight Studio Room'], damping: REVERB_PRESETS['Tight Studio Room'].highDamp, mix: 30, enabled: true, soundShaper: { ...createSoundShaper(), preset: '4/4', stepDiv: '1/4', sync: true, mode: 'synced' } }
   },
   dataSculpting: {
@@ -443,6 +445,8 @@ const buildTracksFromSnapshot = (snapTracks) => snapTracks.slice(0, MAX_TRACKS).
   const mm = { ...base.mappingModules };
   Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
   Object.keys(mm).forEach((k) => { mm[k] = withModuleMix(k, mm[k]); });
+  if (!mm.arpeggiator) mm.arpeggiator = { enabled: false, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, mix: 100 };
+
   const dataType = resolveDatasetId(t?.dataType || base.dataType);
   return {
     ...base,
@@ -571,9 +575,6 @@ export const useAppStore = create(persist((set, get) => ({
   // 04 REVERB Sound Shaper target: 'wet' (default gate / duck of the wet send) | 'size' | 'damping'.
   reverbShaperTarget: 'wet',
   setReverbShaperTarget: (t) => set({ reverbShaperTarget: resolveReverbShaperTarget(t) }),
-  // Amalgamation Lab master A/B bypass for all kinetic CV modulation: volatile, never persisted
-  amalgamationEnabled: true,
-  toggleAmalgamationEnabled: () => set((state) => ({ amalgamationEnabled: !state.amalgamationEnabled })),
   bpm: FLAGSHIP_TRANSPORT.bpm ?? INITIAL_BOOT_STATE.bpm,
   totalBars: FLAGSHIP_TRANSPORT.totalBars ?? INITIAL_BOOT_STATE.totalBars,
   scale: FLAGSHIP_TRANSPORT.scale ?? INITIAL_BOOT_STATE.scale,
@@ -701,7 +702,6 @@ export const useAppStore = create(persist((set, get) => ({
     REVERB: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.REVERB } },
     PROVENANCE: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.PROVENANCE } },
     OBSERVATORY: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.OBSERVATORY } },
-    MODULATION: { open: false, isMaximized: false, zIndex: 50, rect: { ...DEFAULT_LAB_RECTS.MODULATION } },
     ...Object.fromEntries(
       Object.keys(DEFAULT_LAB_RECTS)
         .filter((k) => k.startsWith('MOD_'))
@@ -908,6 +908,7 @@ export const useAppStore = create(persist((set, get) => ({
       Object.keys(t?.mappingModules || {}).forEach((k) => { mm[k] = { ...(mm[k] || {}), ...t.mappingModules[k] }; });
       Object.keys(mm).forEach((k) => { mm[k] = withModuleMix(k, mm[k]); });
       if (!mm.delay) mm.delay = { enabled: false, time: '1/8', feedback: 30, mix: 0 };
+      if (!mm.arpeggiator) mm.arpeggiator = { enabled: false, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, mix: 100 };
       return {
         ...base,
         ...t,
@@ -1342,7 +1343,7 @@ export const useAppStore = create(persist((set, get) => ({
   // Exclude volatile transient playback state so sound doesn't blast unexpectedly on reload
   partialize: (state) => {
     // customDatasets is lightweight metadata only; raw sample arrays never enter sessionStorage.
-    const { isPlaying, activeModal, rackBypassed, amalgamationEnabled, floatingLabs, labZCounter, ingestDraft, userGlobalPresets, devMode, ...persistedSlice } = state;
+    const { isPlaying, activeModal, rackBypassed, floatingLabs, labZCounter, ingestDraft, userGlobalPresets, devMode, ...persistedSlice } = state;
     return persistedSlice;
   },
   // Restore theme attribute to DOM on rehydration

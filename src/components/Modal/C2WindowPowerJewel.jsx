@@ -10,6 +10,7 @@ const C2_WINDOW_MODULES = Object.freeze({
   MOD_PAN: 'pan',
   MOD_DENSITY: 'density',
   MOD_DELAY: 'delay',
+  MOD_ARPEGGIATOR: 'arpeggiator',
 });
 
 // Mirrors the faceplate defaults in MappingDeck / CosmicReverbCard for modules without a stored enabled flag.
@@ -20,6 +21,7 @@ const MODULE_DEFAULT_ENABLED = Object.freeze({
   pan: true,
   density: true,
   delay: false,
+  arpeggiator: false,
   reverb: false,
 });
 

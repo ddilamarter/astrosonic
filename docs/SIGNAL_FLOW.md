@@ -40,7 +40,7 @@ L1 Archive / Sanitizer
 
 ### **Sub-C: C2 Module Mapping Table (9 Modules)**
 
-| Module | ID | Title | Key | Offline PCM | Live Strip | Amalgamation CV | RAW Bypass |
+| Module | ID | Title | Key | Offline PCM | Live Strip | Live CV Destination | RAW Bypass |
 |--------|----|----|-----|-------------|------------|-----------------|------------|
 | C2-02 | 02 | Pitch | `pitch` | Archetype+Scale | - | ✓ (Detune) | ✓ |
 | C2-03 | 03 | Dynamics | `velocity` | `applyDynCompPCM` | - | - | ✓ |
@@ -74,15 +74,13 @@ BufferSource
   → [C3 Export Tap / Monitor Pad / Audio Out]
 ```
 
-### **C2 — Amalgamation Lab (User-Configured Telemetry CV Matrix)**
+### **C2 — Live CV Modulation (Amalgamation Lab retired)**
 ```
 Telemetry Curve → User-Selected C2 AudioParams (Filter Cutoff / Drive / EQ / Gate Threshold)
 ```
-- **Bus Type:** User-routable CV injection (Amalgamation presets or custom CV routings).
-- **Bypass Conditions:** Gated off when:
-  1. Amalgamation is `[ BYPASS ]` (user disables Amalgamation Lab globally), OR
-  2. C2 is `[ RAW ]` (`rackBypassed === true`).
-- **Zero-CV Enforcement:** When RAW is engaged, ALL CV modulation depths (pitch detune, filter CV) are immediately zeroed via `_isRackBypassed()` gate.
+- **Status:** The Amalgamation Lab UI (`c2-mod-lab-launcher`, `MODULATION` floating window, `amalg-lab-power`) and its master A/B toggle (`amalgamationEnabled`, `setAmalgamationMasterBypass`) were removed. Legacy `modulationMatrix` keys in presets/sessions are tolerated and ignored at the UI layer.
+- **Bypass Conditions:** Gated off only when C2 is `[ RAW ]` (`rackBypassed === true`).
+- **Zero-CV Enforcement:** When RAW is engaged, ALL CV modulation depths (pitch detune, filter CV) are immediately zeroed via the `_isRackBypassed()` gate. `refreshLiveCvDepths()` re-applies this on every RAW toggle.
 
 **Layer Breakdown:**
 - **L1**: Telemetry Archive (1024-point datasets, provenance metadata)

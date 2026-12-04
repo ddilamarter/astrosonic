@@ -47,7 +47,7 @@ describe('Signal Flow Contract Tests', () => {
     if (typeof window !== 'undefined' && window.AudioContext) {
       engine.initAudioContext();
     }
-    useAppStore.setState({ rackBypassed: false, amalgamationEnabled: false });
+    useAppStore.setState({ rackBypassed: false });
   });
 
   describe('1. Acyclic Channel Strip Contract', () => {
@@ -99,7 +99,7 @@ describe('Signal Flow Contract Tests', () => {
       expect(engine._isRackBypassed()).toBe(false);
       engine._lastGlobalConfig = { rackBypassed: true };
       expect(engine._isRackBypassed()).toBe(true);
-      // _isAmalgamationEnabled() && !_isRackBypassed() gates all CV depths
+      // _isRackBypassed() alone gates all CV depths (Amalgamation master bypass retired)
     });
   });
 

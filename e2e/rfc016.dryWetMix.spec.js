@@ -5,6 +5,10 @@ import { test, expect } from '@playwright/test';
 const MIX_SEL = '[data-slot="c2-module-mix"]';
 const SPLIT_SEL = '[data-slot="c2-shaper-split"]';
 const MODULE_DEFAULTS = { pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30 };
+// Boot value after the OnLoad preset 01-andromeda-saxophone (src/constants/presetLibrary/sessionsA.js:149). The
+// store/manifest default (MODULE_DEFAULTS, double-click reset target) is unchanged at 100.
+const BOOT_MIX_OVERRIDES = { filter: 29 };
+const bootMixFor = (moduleName, defaultMix) => BOOT_MIX_OVERRIDES[moduleName] ?? defaultMix;
 
 // Opens a C2 module's Shaper Split window via its inner role="button" chassis, clearing any tooltip overlay first.
 const openModule = async (page, moduleName) => {
@@ -24,7 +28,7 @@ test.describe('RFC-016 DRY/WET header mix (Shaper Split)', () => {
       await expect(mix, `${moduleName} mix`).toBeAttached({ timeout: 10000 });
       await expect(mix).toHaveAttribute('data-param', `${moduleName}.mix`);
       await expect(mix).toHaveAttribute('data-param-key', 'mix');
-      await expect(mix.locator('[role="slider"]').first(), `${moduleName} default`).toHaveAttribute('aria-valuenow', String(defaultMix));
+      await expect(mix.locator('[role="slider"]').first(), `${moduleName} default`).toHaveAttribute('aria-valuenow', String(bootMixFor(moduleName, defaultMix)));
     }
   });
 
@@ -52,7 +56,8 @@ test.describe('RFC-016 DRY/WET header mix (Shaper Split)', () => {
       await slider.focus();
       await page.keyboard.press('ArrowLeft');
       await page.keyboard.press('ArrowLeft');
-      await expect(slider, `${moduleName} moved off default`).toHaveAttribute('aria-valuenow', String(defaultMix - 2));
+      const bootMix = bootMixFor(moduleName, defaultMix);
+      await expect(slider, `${moduleName} moved off default`).toHaveAttribute('aria-valuenow', String(bootMix - 2));
       await mix.dblclick();
       await expect(slider, `${moduleName} reset`).toHaveAttribute('aria-valuenow', String(defaultMix));
     }

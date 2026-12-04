@@ -8,6 +8,7 @@ export const MODULE_REGISTRY = {
   pan: { id: '07', title: 'Stereo Field', key: 'pan', hasMode: true },
   density: { id: '09', title: 'Rhythm', key: 'density', hasMode: true },
   delay: { id: '10', title: 'Delay', key: 'delay', hasMode: true },
+  arpeggiator: { id: '11', title: 'Arpeggiator', key: 'arpeggiator', hasMode: true },
   // S3 (Timeline Scale) lives in Header C0.5.
 };
 

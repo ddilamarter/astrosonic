@@ -36,6 +36,9 @@ export function stepSecondsFor(stepDiv, bpm) {
 const FREE_BEATS_PER_BAR = 4;
 const FREE_BAR_CYCLES = [4, 2, 1, 0.5, 0.25, 0.125];
 const FREE_BAR_LABELS = ['4 BARS', '2 BARS', '1 BAR', '1/2 BAR', '1/4 BAR', '1/8 BAR'];
+// SYNC PHRASE (FREE WAVE, 02 PITCH): sine cycles per C0 phrase (phraseDurationSec). rate 0 = SLOWER = 1 full cycle per phrase.
+const FREE_PHRASE_CYCLES = [1, 2, 4, 8, 16, 32];
+const FREE_PHRASE_LABELS = ['1x / PHRASE', '2x / PHRASE', '4x / PHRASE', '8x / PHRASE', '16x / PHRASE', '32x / PHRASE'];
 
 /** FREE WAVE bar-cycle index: rate 0 -> 4 BARS, rate 1 -> 1/8 BAR (bar-locked, never arbitrary Hz). */
 function freeWaveIndex(rate) {
@@ -47,11 +50,21 @@ export function freeWaveCycleSec(rate, bpm) {
   return FREE_BAR_CYCLES[freeWaveIndex(rate)] * FREE_BEATS_PER_BAR * (60 / Math.max(40, Number(bpm) || 120));
 }
 
-/** Transport time for one Sound Shaper. FREE WAVE reads the unwrapped elapsed clock (no sine reset at a phrase wrap); patterns keep the phrase-wrapped step clock. Accepts a {timeSec, elapsedSec} clock or a bare number. */
+/** Transport time for one Sound Shaper. FREE WAVE reads the unwrapped elapsed clock (no sine reset at a phrase wrap) unless `phraseSync` is ON, which reads the phrase-wrapped clock so the sweep is phrase-aligned; patterns keep the phrase-wrapped step clock. Accepts a {timeSec, elapsedSec} clock or a bare number. */
 export function shaperTimeSec(shaper, clock) {
   if (typeof clock === 'number') return Number.isFinite(clock) ? clock : 0;
-  if (shaper?.preset === 'free') return Math.max(0, Number(clock?.elapsedSec) || 0);
+  if (shaper?.preset === 'free' && shaper?.phraseSync !== true) return Math.max(0, Number(clock?.elapsedSec) || 0);
   return Number.isFinite(clock?.timeSec) ? clock.timeSec : 0;
+}
+
+/** SYNC PHRASE FREE WAVE cycle length: phraseSec / N, where N = 1..32 cycles per C0 phrase (rate 0 = 1 full cycle per phrase). */
+export function freeWavePhraseCycleSec(rate, phraseSec) {
+  return phraseSec / FREE_PHRASE_CYCLES[freeWaveIndex(rate)];
+}
+
+/** UI readout for SYNC PHRASE ON FREE WAVE (e.g. '1x / PHRASE', '32x / PHRASE'). */
+export function getFreeWavePhraseLabel(rate) {
+  return FREE_PHRASE_LABELS[freeWaveIndex(rate)];
 }
 
 /** UI badge for the FREE WAVE bar-locked cycle (e.g. '1 BAR', '2 BARS'). */
@@ -113,7 +126,11 @@ export function evaluateSoundShaper(shaper, timeSec, bpm, options = {}) {
   const stepIndex = ((n % STEP_COUNT) + STEP_COUNT) % STEP_COUNT;
 
   if (shaper.preset === 'free') {
-    const cycleSec = freeWaveCycleSec(shaper.rate, bpm);
+    // SYNC PHRASE ON + phraseSec supplied: cycles scale to the C0 phrase (t is phrase-wrapped). Otherwise the free-running bar cycle.
+    const phraseSec = Number(options.phraseSec) || 0;
+    const cycleSec = shaper.phraseSync === true && phraseSec > 0
+      ? freeWavePhraseCycleSec(shaper.rate, phraseSec)
+      : freeWaveCycleSec(shaper.rate, bpm);
     return { active: true, mod: Math.sin((2 * Math.PI * t) / cycleSec) * depth, stepIndex };
   }
 
@@ -311,8 +328,8 @@ export function computeDensityRatchetPulse(baseDepth, baseGate, shaper, timeSec,
 }
 
 /** 02 PITCH VOCAL GLIDE: +/-2 octave detune excursion; 'step' snaps to the 5th/octave ladder. */
-export function computePitchVocalGlide(baseDepth, baseGlide, shaper, timeSec, bpm, glideMode = 'glide') {
-  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm);
+export function computePitchVocalGlide(baseDepth, baseGlide, shaper, timeSec, bpm, glideMode = 'glide', phraseSec = 0) {
+  const { mod } = evaluateSoundShaper(shaper, timeSec, bpm, { phraseSec });
   const rawCents = clamp(mod * PITCH_EXCURSION_CENTS, -PITCH_EXCURSION_CENTS, PITCH_EXCURSION_CENTS);
   let detuneCents = rawCents;
   if (glideMode === 'step') {

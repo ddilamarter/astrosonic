@@ -1,6 +1,6 @@
 /**
  * Sub-C EOSS: registry + dataset-resolution contract.
- * Validates the 10 C2 modules and the Amalgamation Lab against MODULE_REGISTRY and telemetryLoader.
+ * Validates the 9 C2 modules against MODULE_REGISTRY and telemetryLoader (Amalgamation Lab removed).
  */
 import { describe, it, expect } from 'vitest';
 import { MODULE_REGISTRY } from '../../constants/moduleRegistry.js';
@@ -10,15 +10,16 @@ import { useAppStore } from '../../store/useAppStore.js';
 // C2-01..C2-09 in rack order (matches the bypass-matrix iteration order). 01 SCULPT is retired.
 const C2_MODULES = Object.freeze([
   ['C2-01', 'pitch'], ['C2-02', 'velocity'], ['C2-03', 'filter'], ['C2-04', 'overdrive'],
-  ['C2-05', 'eq'], ['C2-06', 'pan'], ['C2-07', 'delay'], ['C2-08', 'density'], ['C2-09', 'reverb']
+  ['C2-05', 'eq'], ['C2-06', 'pan'], ['C2-07', 'delay'], ['C2-08', 'density'], ['C2-09', 'reverb'],
+  ['C2-10', 'arpeggiator']
 ]);
 
 describe('Sub-C EOSS registry: C2 modules', () => {
-  it('registers exactly the 9 C2 module keys (sculpt retired)', () => {
+  it('registers exactly the 10 C2 module keys (sculpt retired, arpeggiator added)', () => {
     const keys = Object.keys(MODULE_REGISTRY).sort();
     const expected = C2_MODULES.map(([, key]) => key).sort();
     expect(keys).toEqual(expected);
-    expect(keys.length).toBe(9);
+    expect(keys.length).toBe(10);
     expect(keys).not.toContain('sculpt');
   });
 
@@ -39,20 +40,13 @@ describe('Sub-C EOSS registry: C2 modules', () => {
   });
 });
 
-describe('Sub-C EOSS registry: Amalgamation Lab', () => {
-  it('is not a MODULE_REGISTRY key; its master power lives in the store as a volatile toggle', () => {
+describe('Sub-C EOSS registry: Amalgamation Lab (removed)', () => {
+  it('is not a MODULE_REGISTRY key and no longer exposes an Amalgamation master toggle', () => {
     expect(MODULE_REGISTRY.amalgamation).toBeUndefined();
     const state = useAppStore.getState();
-    expect(typeof state.amalgamationEnabled).toBe('boolean');
-    expect(typeof state.toggleAmalgamationEnabled).toBe('function');
-  });
-
-  it('toggleAmalgamationEnabled flips the master A/B state and restores it', () => {
-    const initial = useAppStore.getState().amalgamationEnabled;
-    useAppStore.getState().toggleAmalgamationEnabled();
-    expect(useAppStore.getState().amalgamationEnabled).toBe(!initial);
-    useAppStore.getState().toggleAmalgamationEnabled();
-    expect(useAppStore.getState().amalgamationEnabled).toBe(initial);
+    expect(state.amalgamationEnabled).toBeUndefined();
+    expect(state.toggleAmalgamationEnabled).toBeUndefined();
+    expect(state.floatingLabs.MODULATION).toBeUndefined();
   });
 });
 

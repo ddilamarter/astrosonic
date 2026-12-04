@@ -1,5 +1,5 @@
 // Canonical registry of per-dataset telemetry vectors and factory modulation presets.
-// Keyed by track `dataType`. UI-first prototype: consumed by ModulationLabView only (no DSP wiring).
+// Keyed by track `dataType`. Seeds default `modulationMatrix` shapes for new/reset tracks (store); Amalgamation Lab UI retired.
 import { loadStockDataset } from '../data/telemetryLoader.js';
 
 export const DATASET_VECTORS = {

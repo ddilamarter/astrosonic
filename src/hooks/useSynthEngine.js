@@ -28,12 +28,15 @@ const PITCH_LIVE_KEYS = ['depth', 'glide', 'glideMode'];
 // 02 PITCH keys that change voice structure (playback rate / shaper flags): a deferred drag of these keeps the synth.start() restart on release.
 const PITCH_RESTART_KEYS = ['register', 'snap', 'soundShaper'];
 const DENSITY_GESTURE_KEYS = ['depth', 'gate', 'thresh', 'shift', 'grooveSteps', 'grooveSlices', 'grooveSeed'];
+// 11 ARPEGGIATOR drag keys (cascade / shimmer / steps / mix): PCM regen deferred while held.
+const ARPEGGIATOR_GESTURE_KEYS = ['cascade', 'shimmer', 'timbre', 'steps'];
 // Module gesture key -> edits that defer the offline PCM regen while that gesture is held (Sound Shaper patches included).
 const GESTURE_DEFER_KEYS = Object.freeze({
   pitch: [...PITCH_GESTURE_KEYS, 'soundShaper'],
   filter: [...FILTER_GESTURE_KEYS, 'soundShaper'],
   overdrive: [...OVERDRIVE_GESTURE_KEYS, 'soundShaper'],
   density: [...DENSITY_GESTURE_KEYS, 'soundShaper'],
+  arpeggiator: [...ARPEGGIATOR_GESTURE_KEYS],
 });
 // 04 REVERB: live-only path. Maps the SELECTED track's reverb module onto the shared ConvolverNode bus relay only.
 // Per-track voice sends are driven by updateLiveTrackReverb; never triggers a full-track PCM rebuild.
@@ -212,9 +215,7 @@ export function useSynthEngine() {
     // 1. Immediate mixer + relay sync (flips dry/wet gains instantly without waiting for async buffer regen)
     synth.syncMixer(tracks, getConfigSnapshot());
     // 2. Refresh all live CV depths (zeroes attenuverters in RAW, restores in FX)
-    if (synth.setAmalgamationMasterBypass) {
-      synth.setAmalgamationMasterBypass(state.amalgamationEnabled !== false);
-    }
+    if (synth.refreshLiveCvDepths) synth.refreshLiveCvDepths();
     // 3. Restore pan offsets (zeroed in RAW, restored from module state in FX)
     tracks.forEach((t) => {
       const pm = t.mappingModules?.pan;
@@ -288,13 +289,13 @@ export function useSynthEngine() {
       // pan has no LIVE_BYPASS entry: the strip position is driven by panCenter (see PAN_GESTURE_KEYS below)
     };
     // 10 DELAY is LIVE-ONLY (OFFLINE_DELAY_BYPASS = true): never in REGEN_MODULES, never debounced into PCM regen.
-    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'eq'];
+    const REGEN_MODULES = ['pitch', 'velocity', 'filter', 'overdrive', 'density', 'eq', 'arpeggiator'];
     const PAN_REGEN_KEYS = ['enabled', 'mode', 'mix'];
     const pendingRegen = new Set();
     const hotSwapOnly = new Set(); // ids queued purely by a dataset revision (no voice restart needed)
     const pitchRestartDeferred = new Set(); // 02 PITCH track ids whose held drag touched PITCH_RESTART_KEYS
     // Continuous drag keys deferred while their gesture is active; released into pendingRegen once, on settle.
-    const deferredRegen = { pitch: new Set(), filter: new Set(), pan: new Set(), overdrive: new Set(), density: new Set() };
+    const deferredRegen = { pitch: new Set(), filter: new Set(), pan: new Set(), overdrive: new Set(), density: new Set(), arpeggiator: new Set() };
     let frame = null;
     let disposed = false;
 

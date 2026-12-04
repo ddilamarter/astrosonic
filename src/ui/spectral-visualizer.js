@@ -299,7 +299,7 @@ export class SpectralVisualizer {
     this._ensurePeaks(w);
     const peaks = this._peaks;
 
-    // Live Amalgamation CV deformation (gates, chops, sweeps) when the track has active CV + targets
+    // Live CV deformation (gates, chops, sweeps) when the track has active CV + targets
     const cv = peaks && this._peakBuffer ? this._getActiveCv() : null;
     if (cv) {
       this._drawDeformedPeaks(ctx, w, h, cv);
@@ -341,7 +341,6 @@ export class SpectralVisualizer {
     const activeMod = voice?.modNodes;
     const cvBySource = activeMod?.cvBySource;
     if (!cvBySource || Object.keys(cvBySource).length === 0) return null;
-    if (typeof synth._isAmalgamationEnabled === 'function' && !synth._isAmalgamationEnabled()) return null;
 
     const track = typeof synth._getModTrack === 'function' ? synth._getModTrack(voice.trackId) : null;
     const matrix = track?.modulationMatrix;
