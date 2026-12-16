@@ -1,4 +1,4 @@
-﻿# SCOUT DOSSIER: AstroSonic
+# SCOUT DOSSIER: AstroSonic
 
 **Generated:** 2026-12-06 (read-only scout pass; no protected files modified; `npm run dev` and `main()` not executed)
 **HEAD:** `a4191f2aaba34c9c7b1f48673845bde1a35130d0` (`checkpoint: Option A pitch shaper fix, RFC-016 E2E re-baseline, SCOUT_DOSSIER update`)
@@ -343,4 +343,9 @@ Entries by category:
 - `npm run test:eoss` and `npm run test:audit` were not part of this sign-off. The `10 DELAY | SHAPER ON 4/4` audio predicate was last recorded as passing in section 11 but flagged as threshold-sensitive across runs. Re-run `npm run test:audit` before manual UAT.
 - Open item from section 11 still stands: `e2e/triage-shaper.spec.js` is 170 lines, above its 150-line note.
 
-
+**Slice C: Final pre-launch UAT polish.**
+- `src/constants/scaleConstants.js` and `src/dsp/data-generators.js`: 22 new Modes & Exotic keys (C/E/F# Dorian, E/F# Phrygian, C/E/G Lydian, G/A/D Mixolydian, B Locrian, C/A/B Harmonic Minor, C/A Melodic Minor, C/E Phrygian Dominant, C/A Hirajoshi, C Whole Tone). All 41 legacy keys and arrays are untouched. The new keys resolve through the existing `isMinorMode` rule, which is unchanged.
+- `src/components/Header/Header.jsx`: the `Modes & Exotic` optgroup lists all 22 new keys after the 4 legacy options.
+- `src/components/Modal/GuidedWalkthrough.jsx`: the C0 step is split into 5 spotlights (`tempoInput`, `scaleSelect`, `loopLengthSelect`, `c0-preset-select`, `saveSessionBtn`), followed by Zone C1, C2 and C3. The tour is now 8 steps.
+- `src/dsp/synth-engine.js` `transitionPreset`: one `requestAnimationFrame` yield (`setTimeout` fallback) runs after the store commit and before `_settleRenders()`, so the dropdown closes and the new title paints before the PCM rebuild. Fade, flush, `isMinorMode`, Tilt, RAW and reverb logic are unchanged.
+- Gates: targeted vitest set 4 files / 107 passed; `npm run test:eoss` 54 files / 817 passed; `npm run test:e2e` 36 / 36 passed; `npm run test:audit` GATE STATUS: PASS (30/30).

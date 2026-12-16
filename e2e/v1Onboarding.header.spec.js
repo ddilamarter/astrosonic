@@ -23,7 +23,7 @@ test.describe('v1 Onboarding Pt2: C0 header & Help flow', () => {
     expect(Math.round(metrics.height)).toBeLessThanOrEqual(56);
   });
 
-  test('Help button opens the manual and Launch Walkthrough runs 1 of 5 through close', async ({ page }) => {
+  test('Help button opens the manual and Launch Walkthrough runs 1 of 8 through close', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto('/', { waitUntil: 'networkidle' });
 
@@ -32,10 +32,10 @@ test.describe('v1 Onboarding Pt2: C0 header & Help flow', () => {
 
     await page.locator('[data-slot="help-walkthrough-cta"]').click();
     await expect(page.locator('[data-slot="help-manual-modal"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="walkthrough-step-counter"]')).toHaveText('1 / 5');
+    await expect(page.locator('[data-slot="walkthrough-step-counter"]')).toHaveText('1 / 8');
 
     await page.locator('[data-slot="walkthrough-next"]').click();
-    await expect(page.locator('[data-slot="walkthrough-step-counter"]')).toHaveText('2 / 5');
+    await expect(page.locator('[data-slot="walkthrough-step-counter"]')).toHaveText('2 / 8');
 
     await page.locator('[data-slot="walkthrough-close"]').click();
     await expect(page.locator('[data-slot="walkthrough-card"]')).toHaveCount(0);

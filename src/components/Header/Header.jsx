@@ -209,6 +209,28 @@ export function Header({ triggerBufferUpdate } = {}) {
             <option value="fLydian">F Lydian Mode</option>
             <option value="cosmicPhrygian">D Phrygian Dominant</option>
             <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+            <option value="cDorian">C Dorian</option>
+            <option value="eDorian">E Dorian</option>
+            <option value="fsDorian">F# / Gb Dorian</option>
+            <option value="ePhrygian">E Phrygian</option>
+            <option value="fsPhrygian">F# / Gb Phrygian</option>
+            <option value="cLydian">C Lydian</option>
+            <option value="eLydian">E Lydian</option>
+            <option value="gLydian">G Lydian</option>
+            <option value="gMixolydian">G Mixolydian</option>
+            <option value="aMixolydian">A Mixolydian</option>
+            <option value="dMixolydian">D Mixolydian</option>
+            <option value="bLocrian">B Locrian</option>
+            <option value="cHarmonicMinor">C Harmonic Minor</option>
+            <option value="aHarmonicMinor">A Harmonic Minor</option>
+            <option value="bHarmonicMinor">B Harmonic Minor</option>
+            <option value="cMelodicMinor">C Melodic Minor</option>
+            <option value="aMelodicMinor">A Melodic Minor</option>
+            <option value="cPhrygianDominant">C Phrygian Dominant</option>
+            <option value="ePhrygianDominant">E Phrygian Dominant</option>
+            <option value="cHirajoshi">C Hirajoshi</option>
+            <option value="aHirajoshi">A Hirajoshi</option>
+            <option value="cWholeTone">C Whole Tone</option>
           </optgroup>
         </select>
       </div>

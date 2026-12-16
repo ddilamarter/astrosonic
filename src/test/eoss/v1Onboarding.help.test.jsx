@@ -61,27 +61,38 @@ describe('v1 Onboarding Pt2: Help & Field Manual modal', () => {
   });
 });
 
-describe('v1 Onboarding Pt2: 5-step spotlight walkthrough', () => {
-  it('Step 1 spotlights Zone C0: Conductor Bar with all five C0 items', () => {
-    const step1 = WALKTHROUGH_STEPS[0];
-    expect(step1.title).toBe('Zone C0: Conductor Bar');
-    expect(step1.slot).toBe('c0-conductor-bar');
-    for (const term of ['Beats', 'BPM', 'TAP', 'Bars', 'Key', 'Presets', 'Session Save']) {
-      expect(step1.tip).toContain(term);
-    }
+describe('v1 Onboarding Pt2: 8-step spotlight walkthrough', () => {
+  it('Steps 1-5 spotlight the five individual C0 controls', () => {
+    const c0 = WALKTHROUGH_STEPS.slice(0, 5);
+    expect(c0.map((s) => s.slot)).toEqual(['tempoInput', 'scaleSelect', 'loopLengthSelect', 'c0-preset-select', 'saveSessionBtn']);
+    expect(c0.map((s) => s.title)).toEqual([
+      'C0 · Tempo (BPM & TAP)',
+      'C0 · Key (Scale & Modes)',
+      'C0 · Bars (Loop Length)',
+      'C0 · Presets (Load & Save)',
+      'C0 · Session Save (Open & Save)',
+    ]);
+  });
+
+  it('Steps 6-8 spotlight Zone C1, Zone C2 and Zone C3', () => {
+    expect(WALKTHROUGH_STEPS.slice(5).map((s) => s.title)).toEqual([
+      'Zone C1: Observatory & Track Manager',
+      'Zone C2: Channel Inspector & Rule The Cosmos',
+      'Zone C3: Master Bus & Export',
+    ]);
   });
 
   beforeEach(() => {
     useAppStore.setState({ walkthroughStep: 1 });
   });
 
-  it('defines exactly 5 steps', () => {
-    expect(WALKTHROUGH_STEPS.length).toBe(5);
+  it('defines exactly 8 steps', () => {
+    expect(WALKTHROUGH_STEPS.length).toBe(8);
   });
 
   it('shows the step counter and advances with Next / Back', () => {
     render(<GuidedWalkthrough />);
-    expect(screen.getByText('1 / 5')).toBeTruthy();
+    expect(screen.getByText('1 / 8')).toBeTruthy();
     fireEvent.click(screen.getByText('Next'));
     expect(useAppStore.getState().walkthroughStep).toBe(2);
     fireEvent.click(screen.getByText('Back'));
@@ -89,9 +100,9 @@ describe('v1 Onboarding Pt2: 5-step spotlight walkthrough', () => {
   });
 
   it('clamps at the last step and disables Next there', () => {
-    useAppStore.setState({ walkthroughStep: 5 });
+    useAppStore.setState({ walkthroughStep: 8 });
     render(<GuidedWalkthrough />);
-    expect(screen.getByText('5 / 5')).toBeTruthy();
+    expect(screen.getByText('8 / 8')).toBeTruthy();
     expect(screen.getByText('Next').disabled).toBe(true);
   });
 

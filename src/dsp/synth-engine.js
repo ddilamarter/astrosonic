@@ -5342,6 +5342,9 @@ export class SynthEngine {
             // paints the new track datapoints instantly; the PCM upgrade follows when regeneration completes.
             apply();
             this.waveformVersion++;
+            // Yield one frame so the dropdown closes and the new preset title paints before the PCM rebuild blocks the thread.
+            await new Promise(resolve => typeof requestAnimationFrame === 'function' ? requestAnimationFrame(resolve) : setTimeout(resolve, 0));
+
             await this._settleRenders();
 
             // Restart the loop on the regenerated buffers, then fade back in to the preset's master volume.
