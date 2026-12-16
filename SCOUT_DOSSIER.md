@@ -394,3 +394,18 @@ Entries by category:
 **Flake notes.** Two earlier audit runs were not clean. The first had one `08 PAN MID WIDEN` failure (`narrow < wide` stereo swing, 0.589 vs 0.581) that passed on isolated rerun. The second failed with `ERR_CONNECTION_REFUSED` because a prior run still held port 3000. The final run was clean. The `MID WIDEN` assertion is threshold-sensitive and worth watching.
 
 **Scope.** Edited `GuidedWalkthrough.jsx`, `synth-engine.js`, `useSynthEngine.js`, `v1Onboarding.help.test.jsx`, `e2e/v1Onboarding.header.spec.js` (step-count assertions only), and this dossier. Protected sets (`src/constants/presetLibrary/**`, `factoryPresets.js`, `scaleConstants.js`, `telemetryRegistry.json`, `useAppStore.js`) are untouched.
+
+**Slice F: Duplicate preset render and HiDPI phrase waveform.**
+- `src/hooks/useSynthEngine.js`: the full build records the track objects it consumed (`builtTracksRef`, consumed once). The per-track `flushRegen` drops a queued track only when that exact object was rendered by the build. Dataset-revision edits (`regenRequestedByDataset`) and any later edit always regenerate. The full build and `transitionPreset` are unchanged; `transitionPreset` still owns the cold restart.
+- `src/ui/spectral-visualizer.js`: the backing store is sized to `round(clientWidth * dpr)` by `round(clientHeight * dpr)`. A `setTransform` keeps drawing in CSS pixels. The static peak layer and spectrogram surface are device-pixel sized, the peak cache key includes DPR, and peak columns snap to device-pixel centres. Falls back to DPR 1 when `devicePixelRatio` is unavailable (jsdom). `ResizeObserver` and the resize listener already re-sync it.
+- `src/components/Deck/VisualizerDeck.jsx`: unchanged. The visualizer owns the canvas lifecycle.
+- Not changed: DSP math, `isMinorMode`, Tilt, RAW, reverb, sample math, presets, and the protected sets.
+
+**Verified gates (2026-12-16).**
+- Targeted vitest (`presetSwitchParity`, `presetSessionParity`, `signalFlowContract`, `blueprintContract`): 4 files / 277 passed.
+- `npm run test:eoss -- --reporter=dot`: 54 files / 818 passed.
+- `npm run test:audit`: GATE STATUS: PASS (30/30).
+- `npm run test:e2e -- --reporter=line`: 37 passed.
+- `src/test/ingestPipeline.test.js`: 46/47. The "requeues matching tracks" test passes. `Track (all modules off) vs Lab audition RMS parity` fails with a 12.56 dB gap (bound 0.5 dB). It also fails on the parent commit `9351637b`, so it is pre-existing and not caused by Slice F. Not fixed here: it is outside the allowed DSP scope.
+- Note: the brief's premise that `transitionPreset` calls `generateCosmicData` is incorrect. It relies on the store-driven rebuild. The fix therefore removes the duplicate per-track render rather than gating the full build.
+

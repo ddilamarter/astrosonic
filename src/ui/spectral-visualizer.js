@@ -157,17 +157,34 @@ export class SpectralVisualizer {
     }
   }
 
+  /** Device-pixel ratio used for the backing store; 1 when unavailable (jsdom / SSR). */
+  _dpr() {
+    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 1;
+    return dpr;
+  }
+
   resize() {
     if (!this.canvas) return;
-    const w = this.canvas.clientWidth || 500;
-    const h = this.canvas.clientHeight || 180;
+    // Layout size in CSS pixels (drawing code always works in CSS pixels; the context is scaled by dpr below)
+    const cssW = this.canvas.clientWidth || 500;
+    const cssH = this.canvas.clientHeight || 180;
+    const dpr = this._dpr();
+    // Backing store in device pixels so 1px strokes stay razor-sharp on HiDPI and stretched desktop widths
+    const w = Math.max(1, Math.round(cssW * dpr));
+    const h = Math.max(1, Math.round(cssH * dpr));
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
+    if (this.ctx) this.ctx.setTransform(w / cssW, 0, 0, h / cssH, 0, 0);
+    this._cssW = cssW;
+    this._cssH = cssH;
+    this._dprScale = dpr;
 
-    // Reallocate width/height-dependent caches only when the size really changes
-    if (this._peakWidth !== w) {
-      this._peaks = new Float32Array(w * 2);
-      this._peakWidth = w;
+    // Reallocate width/height-dependent caches only when the size really changes (CSS-pixel columns)
+    if (this._peakWidth !== cssW) {
+      this._peaks = new Float32Array(cssW * 2);
+      this._peakWidth = cssW;
       this._peakBuffer = null;
     }
     if (!this._specCanvas) this._specCanvas = document.createElement('canvas');
@@ -216,8 +233,9 @@ export class SpectralVisualizer {
       return;
     }
     this.resize(); // sync backing store to the rendered CSS box before every frame
-    const w = this.canvas.width;
-    const h = this.canvas.height;
+    // Drawing coordinates are CSS pixels; the context transform maps them onto the device-pixel backing store
+    const w = this._cssW;
+    const h = this._cssH;
     const ctx = this.ctx;
 
     ctx.fillStyle = '#0f172a';
@@ -306,7 +324,7 @@ export class SpectralVisualizer {
     } else if (peaks && this._peakBuffer) {
       // Static peak layer: rendered once into an offscreen canvas, then blitted every frame
       this._ensurePeakLayer(w, h);
-      if (this._peakLayer) ctx.drawImage(this._peakLayer, 0, 0);
+      if (this._peakLayer) ctx.drawImage(this._peakLayer, 0, 0, w, h);
     }
 
     // Playhead is independent of peak state (never blocked by early returns)
@@ -412,19 +430,25 @@ export class SpectralVisualizer {
    */
   _ensurePeakLayer(w, h) {
     const rackBypassed = this.synth?._lastGlobalConfig?.rackBypassed === true;
-    const key = `${this._peakVersion}|${this._peakTrackId}|${w}|${h}|${this.accentColor}|${this._peakStamp}|${rackBypassed}`;
+    const key = `${this._peakVersion}|${this._peakTrackId}|${w}|${h}|${this._dprScale}|${this.accentColor}|${this._peakStamp}|${rackBypassed}`;
     if (this._peakLayer && this._peakLayerKey === key) return;
 
     if (!this._peakLayer) {
       this._peakLayer = document.createElement('canvas');
       this._peakLayerCtx = this._peakLayer.getContext('2d');
     }
-    if (this._peakLayer.width !== w) this._peakLayer.width = w;
-    if (this._peakLayer.height !== h) this._peakLayer.height = h;
+    // Offscreen layer is device-pixel sized, drawn in CSS-pixel coordinates via the same scale as the main canvas
+    const dpr = this._dprScale || 1;
+    const pw = Math.max(1, Math.round(w * dpr));
+    const ph = Math.max(1, Math.round(h * dpr));
+    if (this._peakLayer.width !== pw) this._peakLayer.width = pw;
+    if (this._peakLayer.height !== ph) this._peakLayer.height = ph;
 
     const lc = this._peakLayerCtx;
     const peaks = this._peaks;
-    lc.clearRect(0, 0, w, h);
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.clearRect(0, 0, pw, ph);
+    lc.setTransform(pw / w, 0, 0, ph / h, 0, 0);
     lc.beginPath();
     lc.strokeStyle = this.accentColor;
     lc.lineWidth = 1;
@@ -438,7 +462,8 @@ export class SpectralVisualizer {
     for (let i = 0; i < cols; i++) {
       const sMin = Math.max(-1, Math.min(1, peaks[i * 2] * gain));
       const sMax = Math.max(-1, Math.min(1, peaks[i * 2 + 1] * gain));
-      const x = i + 0.5;
+      // Snap each column to the nearest device pixel centre so a 1px stroke lands on whole device pixels
+      const x = (Math.floor(i * dpr) + 0.5) / dpr;
       lc.moveTo(x, midY - sMin * halfAmp);
       lc.lineTo(x, midY - sMax * halfAmp);
     }
@@ -612,6 +637,6 @@ export class SpectralVisualizer {
     }
     sc.putImageData(this._specColumn, sw - SPEC_COL_WIDTH, 0);
 
-    ctx.drawImage(this._specCanvas, 0, 0);
+    ctx.drawImage(this._specCanvas, 0, 0, w, h);
   }
 }

@@ -69,6 +69,8 @@ export function useSynthEngine() {
   const flushRegenRef = useRef(null);
   // True while a full build is queued for the next animation frame (coalesces same-frame triggers)
   const buildScheduledRef = useRef(false);
+  // trackId -> track object consumed by the last successful full build (lets per-track regen skip duplicates)
+  const builtTracksRef = useRef(null);
 
   // Zustand state subscriptions
   const isPlaying = useAppStore((s) => s.isPlaying);
@@ -252,6 +254,7 @@ export function useSynthEngine() {
       try {
         const liveTracks = state.tracks && state.tracks.length > 0 ? state.tracks : state.currentDataType;
         await synth.generateCosmicData(liveTracks, config);
+        builtTracksRef.current = new Map((Array.isArray(liveTracks) ? liveTracks : []).map((t) => [t.id, t]));
 
         // transitionPreset owns the cold restart once its swap settles; a late-firing rebuild must not restart again.
         if (synth.isPlaying && !synth._presetTransitioning) {
@@ -299,6 +302,8 @@ export function useSynthEngine() {
     const deferredRegen = { pitch: new Set(), filter: new Set(), pan: new Set(), overdrive: new Set(), density: new Set(), arpeggiator: new Set() };
     let frame = null;
     let disposed = false;
+    // Track ids queued by a dataset revision (content changed under the same track object): never deduplicated
+    const regenRequestedByDataset = new Set();
 
     const flushRegen = () => {
       frame = null;
@@ -307,14 +312,22 @@ export function useSynthEngine() {
       // the in-flight render's finally re-kicks the flush once via flushRegenRef.
       if (isUpdatingRef.current) return;
       isUpdatingRef.current = true;
-      const ids = [...pendingRegen];
+      const state = useAppStore.getState();
+      // A full build that already consumed this exact track object renders it; drop only that duplicate.
+      // The record is consumed once so later edits (new track objects, dataset revisions) always regenerate.
+      const built = builtTracksRef.current;
+      builtTracksRef.current = null;
+      const ids = [...pendingRegen].filter((id) => {
+        const current = (state.tracks || []).find((t) => t.id === id);
+        return !(built && current && built.get(id) === current && !regenRequestedByDataset.has(id));
+      });
+      regenRequestedByDataset.clear();
       // Skip synth.start() only when every queued track is a pure dataset hot-swap
       const skipRestart = ids.every((id) => hotSwapOnly.has(id)) && !ids.some((id) => pitchRestartDeferred.has(id));
       ids.forEach((id) => pitchRestartDeferred.delete(id));
       pendingRegen.clear();
       hotSwapOnly.clear();
 
-      const state = useAppStore.getState();
       const config = getConfigSnapshot();
       config.irEngineInstance = irEngine;
       config.selectedTrackId = state.selectedTrackId;
@@ -401,7 +414,7 @@ export function useSynthEngine() {
       if (seq !== undefined && seq !== prevState.customDatasetRevision?.seq) {
         const revId = state.customDatasetRevision.id;
         (state.tracks || []).forEach((t) => {
-          if (t.dataType === revId) { pendingRegen.add(t.id); hotSwapOnly.add(t.id); }
+          if (t.dataType === revId) { pendingRegen.add(t.id); hotSwapOnly.add(t.id); regenRequestedByDataset.add(t.id); }
         });
         if (pendingRegen.size > 0 && frame === null) frame = requestAnimationFrame(flushRegen);
       }
