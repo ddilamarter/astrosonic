@@ -285,6 +285,30 @@ Entries by category:
 
 ## 11. DELAY Echo-Tail Probe, Live Tilt Test, and Audit Gate Closure (2026-12-07)
 
+
+## 15. Slice E — Walkthrough Steps 6-9 Unblocked & Chunked Live PCM Yields (2026-12-16)
+
+**Walkthrough `5 / 9` → `6 / 9` (`src/components/Modal/GuidedWalkthrough.jsx`).** Root cause: the store action `setWalkthroughStep` clamps to `0..5` (legacy 5-step cap in the protected `useAppStore.js`). Next on Step 5 computed `6`, and the store wrote back `5`, so the tour stalled. Navigation now writes the bounded `1..9` range directly via `useAppStore.setState`, and `useAppStore.js` is untouched. The header comment is corrected to nine steps.
+
+**E2E (`e2e/v1Onboarding.header.spec.js`).** New test clicks `Next` from `1 / 9` through `9 / 9`, asserting the counter at each step, and asserts `Next` is disabled on the last step.
+
+**Live PCM yields (`src/dsp/synth-engine.js`).**
+- `_renderTrackPCM` is now a per-track serialized wrapper around `_renderTrackPCMUnlocked`. The lock prevents two renders of one track from interleaving writes into the same render state once live renders can suspend.
+- Live callers opt in with `liveYield`: the background cosmic loop, the primary live track, and `regenerateTrackBuffer`. Offline and parity callers omit the flag.
+- Each per-sample synthesis loop (22 sites) yields via `_yieldToEventLoop()` (`MessageChannel`, `setTimeout(0)` fallback) when `(i & 0x3ffff) === 0 && i > 0`. Sample math is unchanged and the offline path is bit-identical.
+- `_generateCosmicDataInner` already yields per background track and is unchanged.
+
+**Verified gates (2026-12-16).**
+- Targeted vitest (`v1Onboarding.help`, `presetSwitchParity`, `presetSessionParity`, `signalFlowContract`): 4 files / 108 passed.
+- `npx playwright test e2e/v1Onboarding.header.spec.js`: 3/3 passed.
+- `npm run test:eoss -- --reporter=dot`: 54 files / 818 passed.
+- `npm run test:audit`: **GATE STATUS: PASS (30/30)**, 9/9 specs.
+- `npm run test:e2e -- --reporter=line`: 37/37 passed.
+
+**Flake notes.** The first yield implementation (no per-track lock, mid-loop yields) failed `08 PAN MID WIDEN` 2 of 3 repeats (narrow swing ≈0.79 against a wide threshold ≈0.67-0.70). The baseline HEAD engine passed 3/3. The final version (lock plus yields) passed 6/6 on isolated repeats and passed the full audit. The `MID WIDEN` assertion remains threshold-sensitive and should be watched. Full `npm run test:eoss` also surfaced a one-off unhandled `AudioContextClass is not a constructor` rejection from a `requestAnimationFrame` callback in `subC.chunk1Gesture.test.js` after that file's spies are restored. It did not recur on the final run, and the file passes 5/5 in isolation.
+
+**Scope.** Edited `GuidedWalkthrough.jsx`, `synth-engine.js` (`_renderTrackPCM` wrapper, yields, and `liveYield` plumbing only), `e2e/v1Onboarding.header.spec.js`, and this dossier. Protected sets (`src/constants/presetLibrary/**`, `factoryPresets.js`, `scaleConstants.js`, `telemetryRegistry.json`, `useAppStore.js`) are untouched. Signal-flow, Tilt, RAW, `isMinorMode`, and reverb logic are unchanged.
+
 **`captureLiveDspTrajectory('delay', 2700)` probe (SHAPER OFF vs ON 4/4, same track, mix 50)**
 - Probe was temporary (`e2e/triage-delay-probe.spec.js`, deleted after the run). Two OFF/ON pairs:
   - OFF: tap `n=0` (no `targetFeedback` samples), `rms=0.1958 / 0.2028`, `relZcr=0.456 / 0.408`.

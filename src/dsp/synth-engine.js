@@ -3751,7 +3751,39 @@ export class SynthEngine {
      * All mutable DSP state lives on the per-track render state object st, so several
      * tracks can be rendered concurrently without sharing buffers.
      */
+    /** Macrotask yield used by live renders (MessageChannel avoids the 4 ms nested setTimeout clamp). */
+    _yieldToEventLoop() {
+        return new Promise((resolve) => {
+            if (typeof MessageChannel === 'function') {
+                const channel = new MessageChannel();
+                channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+                channel.port2.postMessage(null);
+            } else {
+                setTimeout(resolve, 0);
+            }
+        });
+    }
+
+    /**
+     * Per-track render lock: serializes renders of one track so concurrent renders never interleave writes
+     * into the same render state. Offline callers take the identical path.
+     */
     async _renderTrackPCM(st, config) {
+        if (!this._pcmRenderLocks) this._pcmRenderLocks = new WeakMap();
+        const prev = this._pcmRenderLocks.get(st) || Promise.resolve();
+        let release;
+        const current = new Promise((resolve) => { release = resolve; });
+        this._pcmRenderLocks.set(st, prev.then(() => current));
+        await prev;
+        try {
+            return await this._renderTrackPCMUnlocked(st, config);
+        } finally {
+            release();
+        }
+    }
+
+    async _renderTrackPCMUnlocked(st, config) {
+        const liveYield = Boolean(config && config.liveYield);
         const audioDataSize = st.audioDataSize;
         const totalBars = st.totalBars;
         const dspState = st.dspState;
@@ -4047,6 +4079,7 @@ export class SynthEngine {
                 const panLawComp = Math.sqrt(2);
                 const halfSqrt2 = 1 / Math.sqrt(2);
                 for (let i = 0; i < audioDataSize; i++) {
+                    if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                     const mono = monoRaw[i] || 0;
                     const val = mono * halfSqrt2 * panLawComp;
                     audioData[i] = val;
@@ -4066,6 +4099,7 @@ export class SynthEngine {
                     length: audioDataSize
                 });
                 for (let i = 0; i < audioDataSize; i++) {
+                    if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                     telemetryData[i] = rawEnvelope[i];
                 }
                 return; // skip all DSP below
@@ -4157,6 +4191,7 @@ export class SynthEngine {
             const s1 = {val: tonicSub}, s2 = {val: tonicSub * modalFifthRatio}, sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4214,6 +4249,7 @@ export class SynthEngine {
             const s1 = {val: qpoFundamental}, s2 = {val: qpoFundamental * 2.5}, sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4243,6 +4279,7 @@ export class SynthEngine {
             const stepInterval = Math.floor(audioDataSize / 16);
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4273,6 +4310,7 @@ export class SynthEngine {
             const cycleLen = Math.floor(audioDataSize / 2);
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4303,6 +4341,7 @@ export class SynthEngine {
             const sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4333,6 +4372,7 @@ export class SynthEngine {
             const impactIdx = Math.floor(audioDataSize * 0.35);
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4369,6 +4409,7 @@ export class SynthEngine {
             const transitWidth = Math.floor(audioDataSize * 0.18);
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4402,6 +4443,7 @@ export class SynthEngine {
             const burstPeriod = Math.floor(audioDataSize / 4);
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4431,6 +4473,7 @@ export class SynthEngine {
             const sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4461,6 +4504,7 @@ export class SynthEngine {
             const sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4582,6 +4626,7 @@ export class SynthEngine {
             const s1 = {val: tonicWasp}, s2 = {val: tonicWasp * modalFifthRatio}, sVel = {val: 1};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4610,6 +4655,7 @@ export class SynthEngine {
             const s1 = {val: tonicCMB}, s2 = {val: tonicCMB * 2.5}, s3 = {val: tonicCMB * 3.6}, sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4636,6 +4682,7 @@ export class SynthEngine {
             const s1 = {val: tonicPlasma}, s2 = {val: tonicPlasma * 1.5}, sVel = {val: 0};
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4663,6 +4710,7 @@ export class SynthEngine {
             const burstsPerPhrase = Math.max(2, Math.round(4 * totalBars));
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4756,6 +4804,7 @@ export class SynthEngine {
             }
 
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
                 dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
                 dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
@@ -4804,6 +4853,7 @@ export class SynthEngine {
             // Saved Edit Prep gate (Silence Below Floor): conditioned values under GATE_LEVEL are silent, as in Vault [ ▶ PLAY ].
             if (st.customRecipe && st.customRecipe.gate) {
                 for (let i = 0; i < audioDataSize; i++) {
+                    if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                     if (telemetryData[i] < GATE_LEVEL) audioData[i] = 0;
                 }
             }
@@ -4814,6 +4864,7 @@ export class SynthEngine {
             let phase = 0;
             const droneInc = (2 * Math.PI * 55) / 44100;
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 phase += droneInc;
                 telemetryData[i] = 0.5;
                 audioData[i] = Math.sin(phase) * 0.5;
@@ -4858,6 +4909,7 @@ export class SynthEngine {
             // Per-sample pitch path: Octave, Tune to Scale and Glide all flow through processFreq (clean state at the register).
             const exciterPitch = { val: tonicFreq * octMultiplier };
             for (let i = 0; i < audioDataSize; i++) {
+                if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
                 const env = telemetryData[i] || 0;
                 const sampleFreq = processFreq(tonicFreq * octMultiplier, exciterPitch);
                 const rawExciter = renderExciterSample(exciterState, {
@@ -4882,9 +4934,11 @@ export class SynthEngine {
 
         let max = 0.001;
         for (let i = 0; i < audioDataSize; i++) {
+            if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
             if (Math.abs(audioData[i]) > max) max = Math.abs(audioData[i]);
         }
         for (let i = 0; i < audioDataSize; i++) {
+            if (liveYield && i > 0 && (i & 0x3ffff) === 0) await this._yieldToEventLoop();
             audioData[i] = (audioData[i] / max) * 0.8;
         }
         if (customLevelCal) {

@@ -3,7 +3,7 @@ import { useAppStore } from '../../store/useAppStore.js';
 
 // Mounted by App.jsx only while walkthroughStep > 0 (non-blocking; no full-screen backdrop).
 
-// Five-step spotlight tour. Each step targets an existing data-slot; the spotlight is purely visual
+// Nine-step spotlight tour. Each step targets an existing data-slot; the spotlight is purely visual
 // (pointer-events: none) so the app stays fully interactive underneath.
 export const WALKTHROUGH_STEPS = Object.freeze([
   { slot: 'tempoInput', title: 'C0 · Tempo (BPM & TAP)', tip: 'Set the master tempo in BPM, or press TAP to tap it in. Tempo drives RHYTHM subdivisions, DELAY sync, Sound Shaper clocks and LFO rates across all tracks.' },
@@ -26,7 +26,6 @@ const findTarget = ({ slot, module }) => {
 
 export function GuidedWalkthrough() {
   const walkthroughStep = useAppStore((s) => s.walkthroughStep);
-  const setWalkthroughStep = useAppStore((s) => s.setWalkthroughStep);
   const stopWalkthrough = useAppStore((s) => s.stopWalkthrough);
   const closeAllFloatingLabs = useAppStore((s) => s.closeAllFloatingLabs);
   // Any open floating lab (e.g. 02 PITCH during Step 3) owns the screen: the C2 spotlight ring is hidden while it is open.
@@ -56,8 +55,13 @@ export function GuidedWalkthrough() {
     return () => window.removeEventListener('resize', onResize);
   }, [current]);
 
-  const back = () => { closeAllFloatingLabs(); setWalkthroughStep(Math.max(1, walkthroughStep - 1)); };
-  const next = () => { closeAllFloatingLabs(); setWalkthroughStep(Math.min(total, walkthroughStep + 1)); };
+  // Store setWalkthroughStep clamps to 0..5 (legacy 5-step cap), so step navigation writes the 1..total range directly.
+  const goToStep = (n) => {
+    closeAllFloatingLabs();
+    useAppStore.setState({ walkthroughStep: Math.max(1, Math.min(total, n)) });
+  };
+  const back = () => goToStep(walkthroughStep - 1);
+  const next = () => goToStep(walkthroughStep + 1);
 
   return (
     <div data-slot="walkthrough-overlay" className="fixed inset-0 z-[60] pointer-events-none">

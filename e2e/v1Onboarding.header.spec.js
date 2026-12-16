@@ -40,4 +40,23 @@ test.describe('v1 Onboarding Pt2: C0 header & Help flow', () => {
     await page.locator('[data-slot="walkthrough-close"]').click();
     await expect(page.locator('[data-slot="walkthrough-card"]')).toHaveCount(0);
   });
+
+  test('Launch Walkthrough clicks Next from 1 / 9 through 9 / 9 and disables Next on the last step', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+
+    await page.locator('[data-slot="c0-help-btn"]').click();
+    await expect(page.locator('[data-slot="help-manual-modal"]')).toBeVisible();
+    await page.locator('[data-slot="help-walkthrough-cta"]').click();
+
+    const counter = page.locator('[data-slot="walkthrough-step-counter"]');
+    const next = page.locator('[data-slot="walkthrough-next"]');
+    await expect(counter).toHaveText('1 / 9');
+    for (let step = 2; step <= 9; step++) {
+      await next.click();
+      await expect(counter).toHaveText(`${step} / 9`);
+    }
+    await expect(next).toBeDisabled();
+  });
+
 });
