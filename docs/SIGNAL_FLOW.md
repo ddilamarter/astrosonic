@@ -56,7 +56,7 @@ L1 Archive / Sanitizer
 - **Legacy ID Resolution:** `getStockSamples` now calls `resolveDatasetId` internally, so `pulsar-vela` → `psr-vela` automatically.
 - **Dynamics Wiring:** `mm.velocity.enabled` maps to `cfg.dynComp`, applied post-EQ via `applyDynCompPCM` (4:1 ratio, -12 dBFS threshold). In the live graph `eqHigh.connect(dynComp)`: the 5-Band EQ high shelf feeds the Dynamics compressor directly.
 - **Retired Module (01 Sculpting):** the `sculpt` store slice, `sculptSlew` / `sculptInvert` flags and the Sculpt Bite/VCA stage have been removed from the signal chain. Remaining module IDs are not renumbered.
-- **RAW Early Exit:** When `cfg.isBypassed === true` and samples exist, `_renderTrackPCM` calls `renderRawLoopBuffer` and returns immediately, skipping all DSP.
+- **RAW Early Exit:** When `cfg.isBypassed === true` and samples exist, `_renderTrackPCM` calls `renderRawLoopBuffer` and returns immediately, skipping all DSP. The same exit is taken when `cfg.vaultRawRoute` or `cfg.stockRawRoute` is set. `stockRawRoute` is a stock (non-custom) track with all C2 modules idle and a harmonic exciter; it applies C1 Tilt (`applyTiltPCM`) to the raw mono buffer before the L=R write, so 0% Tilt lands at 0.25 peak per channel, matching RAW. `cfg.isBypassed` is the RAW relay: it engages the dry wire and forces tilt to 0 dB only when at least one C2 module is live. **Option 1 (PM-approved):** when every C2 module is idle (`cfg.tiltC2Idle`, `isC2IdleTrack`), C1 Tilt holds across the `[ RAW ]` / `[ FX ACTIVE ]` toggle: the baked buffer (`applyTiltPCM` on the RAW early exit) and the live shelves (`_applyVoiceTilt`, mirrored on a dedicated dry-wire tilt pair) stay identical, so a redundant rack toggle with all C2 muted leaves audio and the waveform unchanged. The Master Bus relay and dry/wet gain invariant are unchanged.
 
 ### **Stage B — Live Web Audio Graph**
 ```
@@ -91,8 +91,8 @@ Telemetry Curve → User-Selected C2 AudioParams (Filter Cutoff / Drive / EQ / G
   - Wet Chain: filterNode → 10 DSP modules → pannerNode → wetGainNode → gainNode
 - **C2**: Visualizer Tap (dead-end analyser)
 - **C3**: Mixer Bus (track gainNodes → masterSumNode)
-- **C1**: Track TILT EQ (post-dynamics insert: low shelf 400 Hz @ -tiltDb → high shelf 1600 Hz @ +tiltDb; ±6 dB; RAW bypassed)
-- **C3**: Master Bus Console (masterSumNode → MasterBusEngine [EQ → VCA COMP → M/S Spatial → Limiter PUSH+CEIL+CLN/WRM/BRK] → masterGainNode → speakers). [ RAW ] relays around the bus (dry=1 / wet=0); FX = dry 0 / wet 1.
+- **C1**: Track TILT EQ (post-dynamics insert: low shelf 350 Hz @ -tiltDb → high shelf 1800 Hz @ +tiltDb; ±11 dB; RAW bypassed). Tilt EQ and C1 Track exciters are the allowed C1 Track-stage DSP.
+- **C3**: Master Bus Console (masterSumNode → MasterBusEngine [EQ → VCA COMP → M/S Spatial → Limiter PUSH+CEIL+CLN/WRM/BRK] → masterGainNode → speakers). The C3 bus stays in the path in both [ RAW ] and FX (dry = 0 / wet = 1). [ RAW ] only bypasses the C2 insert rack.
 
 ## L3 Semantic State Lexicon
 

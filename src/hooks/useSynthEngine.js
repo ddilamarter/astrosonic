@@ -185,7 +185,7 @@ export function useSynthEngine() {
     synth.setMasterBusParams(masterBus);
   }, [synth, masterBus]);
 
-  // 1d. [ RAW ] relays the Master Bus out (dry = 1 / wet = 0). FX restores it (dry = 0 / wet = 1).
+  // 1d. C3 Master Bus relay: [ RAW ] keeps the bus active (dry = 0 / wet = 1), identical to FX. RAW only bypasses the C2 rack.
   useEffect(() => {
     synth.setMasterBusRawBypass(rackBypassed);
   }, [synth, rackBypassed]);

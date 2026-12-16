@@ -12,7 +12,7 @@ const maxAbsDiff = (a, b) => {
   return m;
 };
 
-const PRESET_KEYS = Object.freeze(['01-andromeda-saxophone', '06-celestial-bluebird']);
+const PRESET_KEYS = Object.freeze(['01-battlefield-crackle', '05-celestial-bluebird']);
 
 const fakeParam = (value = 0) => ({
   value,
@@ -72,9 +72,15 @@ describe('Sub-C EOSS: 04 REVERB mute silences every factory preset', () => {
   });
 
   it('Celestial Bluebird: muted reverb ignores its nebula IR and stays silent when the RAW rack is toggled off', () => {
-    useAppStore.getState().applyGlobalPreset('06-celestial-bluebird');
+    useAppStore.getState().applyGlobalPreset('05-celestial-bluebird');
     const { synth } = createEossSynth();
     useAppStore.getState().toggleTrackModulePower(selectedTrack().id, 'reverb');
+    const muted = selectedTrack();
+    expect(muted.mappingModules.reverb.irId).toBe('nebula');
+    expect(synth._buildTrackConfig(muted, { rackBypassed: false }).enableReverb).toBe(false);
+    expect(synth._buildTrackConfig(muted, { rackBypassed: true }).enableReverb).toBe(false);
+  });
+});
 
 describe('Sub-C EOSS: 04 REVERB pre-baked tail is removed on mute (regen, no bleed)', () => {
   beforeAll(() => installAudioStub());
@@ -89,8 +95,9 @@ describe('Sub-C EOSS: 04 REVERB pre-baked tail is removed on mute (regen, no ble
     const cfg = { rackBypassed: false, scale: EOSS_SCALE, tempo: EOSS_BPM, timeStretch: EOSS_BARS, selectedTrackId: 'rv-bleed' };
 
     const { synth } = createEossSynth();
+    // Offline bake path: regenerateTrackBuffer is live-only (skipReverb), so the baked tail is rendered via generateTrackBuffer.
+    const [wetL] = await renderStereo(synth, makeTrack({ id: 'rv-bleed', mappingModules: REV_WET }), { rackBypassed: false });
     await synth.regenerateTrackBuffer(makeTrack({ id: 'rv-bleed', mappingModules: REV_WET }), cfg);
-    const wetL = Float32Array.from(synth.trackVoices.get('rv-bleed').buffer.getChannelData(0));
 
     synth.updateLiveParam('rv-bleed', 'reverb', 'enabled', false);
     expect(synth.trackVoices.get('rv-bleed').reverbGain.gain.value).toBe(0);
@@ -102,12 +109,5 @@ describe('Sub-C EOSS: 04 REVERB pre-baked tail is removed on mute (regen, no ble
 
     expect(maxAbsDiff(wetL, dryL)).toBeGreaterThan(1e-4);
     expect(maxAbsDiff(mutedL, dryL)).toBeLessThan(1e-6);
-  });
-});
-
-    const muted = selectedTrack();
-    expect(muted.mappingModules.reverb.irId).toBe('nebula');
-    expect(synth._buildTrackConfig(muted, { rackBypassed: false }).enableReverb).toBe(false);
-    expect(synth._buildTrackConfig(muted, { rackBypassed: true }).enableReverb).toBe(false);
   });
 });

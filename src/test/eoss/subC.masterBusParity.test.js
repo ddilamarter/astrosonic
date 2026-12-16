@@ -80,7 +80,9 @@ describe('Sub-C EOSS: Master Bus Console live/offline parity', () => {
     expect(Math.abs(gainDb)).toBeLessThan(0.1);
   });
 
-  it('[ RAW ] (rackBypassed) bypasses EQ, COMP, Spatial and Limiter: output equals input exactly', () => {
+  // KNOWN LIVE/OFFLINE DIVERGENCE: live C3 stays active in RAW (dry 0 / wet 1), but the offline
+  // processMasterBusOffline({ rackBypassed }) short-circuits the whole chain. Pinned here, not a parity target.
+  it('offline [ RAW ] whole-chain bypass: output equals input exactly (known divergence from live C3)', () => {
     const x = sine(440, 1.5); // hot, so an active limiter would visibly change it
     const out = processMasterBusOffline(x, x, { limiterMode: 'brickwall', pushDb: 18, width: 0, lowShelfDb: 6 }, { rackBypassed: true, sampleRate: SR });
     expect(Array.from(out.left)).toEqual(Array.from(x));
@@ -96,7 +98,8 @@ describe('Sub-C EOSS: Master Bus Console live/offline parity', () => {
     expect(peak).toBeGreaterThan(0.1);
   });
 
-  it('mixMasterBus RAW is the plain master-gained sum (1:1 with the RAW relay)', () => {
+  // KNOWN LIVE/OFFLINE DIVERGENCE (see the offline [ RAW ] test above): offline RAW skips the C3 bus.
+  it('offline mixMasterBus RAW is the plain master-gained sum (known divergence from live C3)', () => {
     const src = sine(330, 0.2);
     const raw = mixMasterBus([{ left: src, right: src, gain: 1, pan: 0 }], N, 1, 'brickwall', { pushDb: 18, width: 0 }, true);
     for (let i = 0; i < N; i++) expect(raw.left[i]).toBeCloseTo(src[i], 6);

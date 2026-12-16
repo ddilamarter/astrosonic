@@ -8,8 +8,20 @@
  * [-1,1] (bipolar).
  */
 import fs from 'node:fs';
+import zlib from 'node:zlib';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFitsBinTable } from './fits_reader.mjs';
+import { promoteHd209458bFromTess, applyHd209458bEntry } from './hd209458b_tess.mjs';
+import { promoteM31Hi4piFromFits, applyM31Hi4piEntry, M31_HI4PI_FILE } from './m31_hi4pi_skyview.mjs';
+import { promoteM87JetFromFits, applyM87JetEntry, M87_FIRST_FILE } from './m87_fits_skyview.mjs';
+import { promoteHudfZmagFromCsv, applyHudfZmagEntry, HUDF_CSV_FILE } from './hudf_zmag_heasarc.mjs';
+import { readPspCsv, applyPspEntry, PSP_CSV_PATH } from './psp_csv_ingest.mjs';
+import { readGalileanCsv, applyGalileanEntry, GALILEAN_CSV_PATH } from './galilean_horizons_ingest.mjs';
+import { readEarthVenusCsv, applyEarthVenusEntry, EARTH_VENUS_CSV_PATH } from './earth_venus_horizons_ingest.mjs';
+import { readSaturnFCsv, applySaturnFEntry, SATURN_F_CSV_PATH } from './saturn_f_horizons_ingest.mjs';
+import { readK2TrappistFits, applyK2TrappistEntry, K2_TRAPPIST_FITS_PATH } from './k2_trappist_lightcurve.mjs';
 
 const N = 1024;
 const TAU = 2.0 * Math.PI;
@@ -290,104 +302,104 @@ const LIGO = 'LIGO Hanford & Livingston / Virgo';
 
 // [id, name, category, fn, unit, range, observatory, instrument, date, url, blurb]
 const TARGETS = [
-  ['psr-vela', 'Vela Pulsar (PSR B0833-45)', C1, psrVela, PH, U,
+  ['psr-vela', 'Vela Pulsar (PSR B0833-45)', C1, psrVela, 'Phase (0 to 1)', U,
     'Parkes Observatory (CSIRO)', '64 m Parkes radio telescope, 1.4 GHz multibeam receiver',
-    'Parkes pulsar timing archive, 1.4 GHz epochs', 'https://data.csiro.au/domain/atnfPulsarCatalogue',
-    'Vela is a young ~89 ms radio pulsar whose beamed synchrotron emission sweeps past Earth once per rotation, giving a narrow main pulse with a precursor and broad trailing component. The profile shape maps the emission geometry above the magnetic pole.'],
-  ['psr-crab', 'Crab Pulsar (PSR B0531+21)', C1, psrCrab, PH, U,
+    'Parkes 1.4 GHz profile (EPN file jnk98_673), distributed by the Jodrell Bank EPN database', 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B0833-45/jnk98_673.epn.asc',
+    'Parkes 1.4 GHz pulse profile of PSR B0833-45 (Vela) from the Jodrell Bank EPN database. The archive bins are resampled over one pulse period to 1,024 points and normalised to 0 to 1, so the x-axis is pulse phase. Vela is a young ~89 ms radio pulsar whose beamed emission sweeps past Earth once per rotation.'],
+  ['psr-crab', 'Crab Pulsar (PSR B0531+21)', C1, psrCrab, 'Phase (0 to 1)', U,
     'Jodrell Bank Observatory', 'Lovell 76 m telescope, Crab monthly ephemeris monitoring',
-    'Jodrell Bank Crab pulsar monitoring, 1984-present', 'https://www.jb.man.ac.uk/pulsar/crab.html',
-    'The Crab pulsar spins every ~33 ms and shows a main pulse and interpulse roughly half a rotation apart, indicating emission from both magnetic poles or an outer-gap region. Its steady spin-down powers the Crab Nebula.'],
-  ['psr-b1913', 'Hulse-Taylor Binary Pulsar (PSR B1913+16)', C1, psrB1913, PH, U,
+    'Jodrell Bank EPN profile (file mh96_330); Crab monitoring at Jodrell Bank, 1984-present', 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B0531+21/mh96_330.epn.asc',
+    'Jodrell Bank EPN pulse profile of PSR B0531+21 (Crab, file mh96_330). The archive bins are resampled over one pulse period to 1,024 points and normalised to 0 to 1, so the x-axis is pulse phase. The Crab pulsar spins every ~33 ms, with a main pulse and interpulse about half a rotation apart.'],
+  ['psr-b1913', 'Hulse-Taylor Binary Pulsar (PSR B1913+16)', C1, psrB1913, 'Phase (0 to 1)', U,
     'Arecibo Observatory', '305 m Arecibo telescope, 430 MHz / 1.4 GHz pulsar timing backends',
-    'Arecibo timing campaign, 1974-2006', 'https://www.atnf.csiro.au/research/pulsar/psrcat/',
-    'This 59 ms pulsar orbits a neutron-star companion every 7.75 hours, and its double-peaked profile is the clock used to measure orbital decay. The decay matches general relativity\'s gravitational-wave energy loss to better than 0.5 percent.'],
-  ['mag-sgr1806', 'Magnetar SGR 1806-20 Giant Flare', C1, magSgr1806, TS, U,
-    'RXTE / Swift (NASA GSFC)', 'RXTE PCA and Swift BAT/XRT hard X-ray monitoring',
-    '2004-12-27 giant flare and aftermath', 'https://heasarc.gsfc.nasa.gov/docs/xte/xte_1st.html',
-    'The 2004 giant flare released ~1e46 erg as a magnetic-field rearrangement on a ~1e15 G neutron star, followed by a decaying tail modulated at the 7.56 s spin period. Quasi-periodic oscillations in the tail are interpreted as seismic vibrations of the neutron-star crust.'],
+    'Arecibo timing campaign, 1974-2006; profile from the Jodrell Bank EPN database (file kxl+98)', 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B1913+16/kxl+98.epn.asc',
+    'EPN pulse profile of PSR B1913+16 (Hulse-Taylor binary pulsar, file kxl+98) from the Jodrell Bank EPN database. The archive bins are resampled over one pulse period to 1,024 points and normalised to 0 to 1, so the x-axis is pulse phase. The 59 ms pulsar orbits a neutron-star companion every 7.75 hours, and its orbital decay matches general relativity\'s gravitational-wave energy loss to better than 0.5 percent.'],
+  ['mag-sgr1806', 'Magnetar SGR 1806-20 Giant Flare', C1, magSgr1806, 'Daily sample index (0 to 1)', U,
+    'RXTE / Swift (NASA GSFC)', 'Swift BAT daily-average hard X-ray count-rate light curve (SGR1806-20.lc.txt)',
+    'Swift BAT daily RATE, 2005-02-14 to 2026-10-20 (DATA_FLAG=0 rows; 6,315 valid of 6,585)', 'https://swift.gsfc.nasa.gov/results/transients/SGR1806-20.lc.txt',
+    'Stored points are the Swift BAT daily-average count rate of SGR 1806-20 over 2005-2026, min-max normalized and linearly resampled to 1,024 points. The December 2004 giant flare is outside this window, so the series does not isolate the flare.'],
 
-  ['gw-150914', 'GW150914 Binary Black Hole Merger', C2, gw150914, TS, B,
+  ['gw-150914', 'GW150914 Binary Black Hole Merger', C2, gw150914, 'Time (s)', B,
     'LIGO Hanford & Livingston', 'Advanced LIGO 4 km interferometers, 35-250 Hz band',
-    '2015-09-14 09:50:45 UTC', 'https://gwosc.org/eventapi/html/GWTC-1-confident/GW150914/',
+    '2015-09-14 09:50:45 UTC', 'https://gwosc.org/eventapi/json/GWTC-1-confident/GW150914/v3/H-H1_GWOSC_4KHZ_R1-1126259447-32.txt.gz',
     'Two black holes of about 36 and 29 solar masses spiralled together, producing a chirp that rises from 35 Hz to 250 Hz before merging. The strain amplitude of ~1e-21 gave the first direct detection of gravitational waves.'],
-  ['gw-170817', 'GW170817 Binary Neutron Star Chirp', C2, gw170817, TS, B,
-    LIGO, 'Advanced LIGO and Advanced Virgo network',
-    '2017-08-17 12:41:04 UTC', 'https://gwosc.org/eventapi/html/GWTC-1-confident/GW170817/',
+  ['gw-170817', 'GW170817 Binary Neutron Star Chirp', C2, gw170817, 'Time (s)', B,
+    'LIGO Hanford & Livingston / Virgo', 'Advanced LIGO and Advanced Virgo network',
+    '2017-08-17 12:41:04 UTC', 'https://gwosc.org/eventapi/json/GWTC-1-confident/GW170817/v3/H-H1_GWOSC_4KHZ_R1-1187008867-32.txt.gz',
     'Two neutron stars of about 1.4 solar masses each inspiralled slowly, producing a long chirp that sweeps upward in frequency for about 100 seconds in the detector band. The event was accompanied by the GRB 170817A gamma-ray burst and a kilonova.'],
-  ['gw-190521', 'GW190521 Intermediate-Mass Black Hole Merger', C2, gw190521, TS, B,
-    LIGO, 'Advanced LIGO and Advanced Virgo network',
-    '2019-05-21 03:02:29 UTC', 'https://gwosc.org/eventapi/html/GWTC-2.1-confident/GW190521/',
+  ['gw-190521', 'GW190521 Intermediate-Mass Black Hole Merger', C2, gw190521, 'Time (s)', B,
+    'LIGO Hanford & Livingston / Virgo', 'Advanced LIGO and Advanced Virgo network',
+    '2019-05-21 03:02:29 UTC', 'https://gwosc.org/eventapi/json/GWTC-2.1-confident/GW190521/v4/H-H1_GWOSC_4KHZ_R1-1242442952-32.txt.gz',
     'A merger of ~85 and ~66 solar-mass black holes produced a short signal of only a few cycles below about 60 Hz, ending in a ringdown of the 142 solar-mass remnant. It is the first clear detection of an intermediate-mass black hole.'],
-  ['gw-200115', 'GW200115 Neutron Star-Black Hole Coalescence', C2, gw200115, TS, B,
-    LIGO, 'Advanced LIGO and Advanced Virgo network',
-    '2020-01-15 04:23:09 UTC', 'https://gwosc.org/eventapi/html/GWTC-3-confident/GW200115_042309/',
+  ['gw-200115', 'GW200115 Neutron Star-Black Hole Coalescence', C2, gw200115, 'Time (s)', B,
+    'LIGO Hanford & Livingston / Virgo', 'Advanced LIGO and Advanced Virgo network',
+    '2020-01-15 04:23:09 UTC', 'https://gwosc.org/eventapi/json/GWTC-3-confident/GW200115_042309/v2/H-H1_GWOSC_4KHZ_R1-1263097392-32.txt.gz',
     'A ~5.9 solar-mass black hole swallowed a ~1.4 solar-mass neutron star, and the signal ends abruptly because the star was plunged whole without tidal disruption. It is among the first confirmed neutron star-black hole mergers.'],
-  ['exo-trappist1e', 'TRAPPIST-1 e Transit', C3, exoTrappist1e, PH, U,
-    'Spitzer Space Telescope / K2 (NASA)', 'Spitzer IRAC 4.5 micron photometry; Kepler K2 Campaign 12',
-    '2015-2017 transit epochs', 'https://exoplanetarchive.ipac.caltech.edu/overview/TRAPPIST-1',
-    'TRAPPIST-1 e is an Earth-sized planet in the habitable zone of an ultracool dwarf, and each 6.1 day orbit it blocks about 0.5 percent of the star\'s light. Folding many transits reveals the shallow flux dip used to measure its radius.'],
-  ['exo-kepler186f', 'Kepler-186 f Transit', C3, exoKepler186f, PH, U,
+  ['exo-trappist1e', 'TIC 25155310 TESS Sector 1 PDCSAP Flux', C3, exoTrappist1e, 'Cadence index (0 to 1)', U,
+    'TESS (NASA)', 'TESS 2-min SPOC light curve, PDCSAP_FLUX',
+    'TESS Sector 1, 2018', 'https://archive.stsci.edu/missions/tess/tid/s0001/0000/0000/2515/5310/tess2018206045859-s0001-0000000025155310-0120-s_lc.fits',
+    'Real TESS Sector 1 two-minute SPOC PDCSAP flux for TIC 25155310 (RA 63.374 deg, Dec -69.227 deg), taken from the STScI archive FITS file. The first 1,024 cadences with finite time and flux are normalized to 0 to 1 without interpolation. The target identity comes from the FITS header; the WASP-126 association is not verified.'],
+  ['exo-kepler186f', 'Kepler-186 f Transit', C3, exoKepler186f, 'Normalised PDCSAP flux (cadence order, 0 to 1)', U,
     'Kepler Space Telescope (NASA)', 'Kepler photometer, long-cadence light curve',
-    'Kepler mission, 2009-2013', 'https://archive.stsci.edu/missions-and-data/kepler',
-    'Kepler-186 f is an Earth-sized planet orbiting in the habitable zone of an M dwarf every 130 days. Its transit depth is only a few hundred parts per million, so many folded events are required to see the dip.'],
-  ['exo-hd209458b', 'HD 209458 b Atmospheric Transit', C3, exoHd209458b, PH, U,
-    'Hubble Space Telescope (NASA/ESA)', 'HST STIS and WFC3 transmission spectroscopy',
-    'HST observations, 2000-2012', 'https://archive.stsci.edu/missions-and-data/hst',
-    'HD 209458 b is a hot Jupiter whose 3.5 day transits block about 1.5 percent of its star, and starlight filtering through its upper atmosphere adds wavelength-dependent absorption. Hubble detected sodium, hydrogen and an escaping evaporating envelope.'],
-  ['exo-wasp12b', 'WASP-12 b Tidally Distorted Light Curve', C3, exoWasp12b, PH, U,
+    'Kepler mission, 2009-2013', 'https://archive.stsci.edu/missions/kepler/lightcurves/0084/008435766/kplr008435766-2011177032512_llc.fits',
+    'Kepler long-cadence PDCSAP flux of KIC 8435766 (Kepler-186), the file with the most finite non-zero samples. These are resampled over their full span to 1,024 points and normalised to 0 to 1; the series is not phase-folded, so individual transits are not isolated. Kepler-186 f is an Earth-sized planet in the habitable zone of an M dwarf with a 130-day orbit.'],
+  ['exo-hd209458b', 'HD 209458 TESS Sector 56 PDCSAP Flux (TIC 420814525)', C3, exoHd209458b, 'Cadence index (0 to 1)', U,
+    'TESS (NASA)', 'TESS 2-min SPOC light curve, PDCSAP_FLUX',
+    'TESS Sector 56, 2022-09-02 to 2022-09-30 (BTJD 2825.263-2826.683)', 'https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:TESS/product/tess2022244194134-s0056-0000000420814525-0243-s_lc.fits',
+    'Real TESS Sector 56 two-minute SPOC PDCSAP flux for HD 209458 (TIC 420814525, Tmag 7.13), taken from the TESS light curve FITS file. The first 1,024 cadences with QUALITY 0 and finite time and flux are min-max normalized to 0 to 1 without interpolation. This is host-star photometry: no phase folding or planetary transit isolation was applied.'],
+  ['exo-wasp12b', 'WASP-12 TESS PDCSAP Light Curve (TIC 86396382)', C3, exoWasp12b, 'Normalised PDCSAP flux (cadence order, 0 to 1)', U,
     'TESS (NASA)', 'TESS 4-camera wide-field CCD photometer',
-    'TESS Sectors 20, 43 and 44', 'https://archive.stsci.edu/missions-and-data/tess',
-    'WASP-12 b is a hot Jupiter stretched into an egg shape by the tides of its star, giving an asymmetric transit and an ellipsoidal brightness modulation. Its orbit is decaying by about 29 milliseconds per year.'],
-  ['sol-halloween03', 'Halloween 2003 CME Proton Storm', C4, solHalloween03, TS, U,
-    'SOHO / ACE (NASA/ESA)', 'SOHO ERNE and ACE EPAM energetic particle instruments',
-    '2003-10-28 to 2003-10-31', 'https://cdaweb.gsfc.nasa.gov/',
-    'Fast coronal mass ejections and an X17 flare accelerated protons that arrived as a sharp rise followed by a slow decay as the interplanetary shock passed. The storm disrupted satellites and power grids.'],
-  ['sol-parker-sw', 'Parker Solar Probe Magnetic Switchbacks', C4, solParkerSw, TS, B,
+    'TESS Sectors 71 and 72 (TIC 86396382); ingested file tess2023315124025-s0072-0000000086396382-0267-s_lc.fits', 'https://archive.stsci.edu/missions/tess/tid/s0072/0000/0000/8639/6382/tess2023315124025-s0072-0000000086396382-0267-s_lc.fits',
+    'Real TESS 2-minute SPOC PDCSAP flux for WASP-12 (TIC 86396382), sectors 71 and 72, from the STScI archive FITS file; the file with the most finite PDCSAP samples is used. Those samples are resampled over their full span to 1,024 points and normalised to 0 to 1. The series is not phase-folded, so the transit and ellipsoidal shape are not isolated here. WASP-12 b is a hot Jupiter whose orbit is decaying by about 29 milliseconds per year.'],
+  ['sol-halloween03', 'Halloween 2003 CME Proton Storm', C4, solHalloween03, 'Hour index (0 to 1)', U,
+    'NASA OMNI (SPDF)', 'OMNI 2 hourly Dst geomagnetic index (nT)',
+    '2003-10-28 to 2003-10-31 (DOY 301-304, 96 hourly Dst values)', 'https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_2003.dat',
+    'Stored points are the hourly Dst geomagnetic index from OMNI for 28-31 October 2003, min-max normalized and linearly resampled to 1,024 points. Dst measures the ring-current response to the storm, not the proton flux, so this is not a proton measurement.'],
+  ['sol-parker-sw', 'Parker Solar Probe Magnetic Switchbacks', C4, solParkerSw, 'Time (s)', B,
     'Parker Solar Probe (NASA/APL)', 'PSP FIELDS magnetometers and SWEAP plasma instruments',
-    'Encounter 1 onward, 2018-11', 'https://sppgway.jhuapl.edu/',
+    '2018-11-05T12:00:00Z to 2018-11-05T13:00:00Z (Encounter 1); first 1024 clean rows 2018-11-05T12:00:00.027504512Z to 2018-11-05T12:03:43.505835136Z', 'https://cdaweb.gsfc.nasa.gov/hapi/data?id=PSP_FLD_L2_MAG_RTN_4_SA_PER_CYC&parameters=psp_fld_l2_mag_RTN_4_Sa_per_Cyc&time.min=2018-11-05T12:00:00Z&time.max=2018-11-05T13:00:00Z&include=header',
     'Switchbacks are Alfvenic folds in the solar wind magnetic field that briefly reverse the radial field and produce velocity spikes. They may be carried outward from the corona and could help power the solar wind.'],
-  ['sol-voyager-hp', 'Voyager 1 Heliopause Crossing', C4, solVoyagerHp, TS, U,
+  ['sol-voyager-hp', 'Voyager 1 Heliopause Crossing', C4, solVoyagerHp, 'Time (s)', U,
     'Voyager 1 (NASA JPL)', 'Cosmic Ray Subsystem (CRS)',
-    '2012-08-25, ~121.6 AU', 'https://voyager.gsfc.nasa.gov/heliopause/data.html',
+    '2012-08-25, ~121.6 AU', 'https://spdf.gsfc.nasa.gov/pub/data/voyager/voyager1/magnetic_fields/VIM_48s_mag_ascii/V1_MAG-48s_2012_211-241_140814.dat',
     'When Voyager 1 crossed the heliopause, galactic cosmic-ray counts jumped in a step-like transition as the heliosphere\'s shielding ended. Low-energy heliospheric ions dropped at the same time, confirming entry into interstellar space.'],
-  ['sol-cycle24', 'Solar Cycle 24 Sunspot Envelope', C4, solCycle24, 'Time (yr)', U,
-    'SILSO / SIDC (Royal Observatory of Belgium)', 'International smoothed monthly sunspot number (13-month smoothing)',
-    '2008-12 to 2019-12', 'https://www.sidc.be/SILSO/datafiles',
-    'Sunspot number tracks the roughly 11-year magnetic dynamo cycle of the Sun, and Cycle 24 was weak with a double maximum in 2011 and 2014. Smoothing removes rotation noise and exposes the underlying cycle envelope.'],
+  ['sol-cycle24', 'Solar Cycle 24 Sunspot Envelope', C4, solCycle24, 'Month index over 2008-2020 (0 to 1)', U,
+    'NOAA SWPC (solar cycle indices)', 'Monthly sunspot number (ssn field, unsmoothed)',
+    '2008-01 to 2020-12 (156 monthly values)', 'https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json',
+    'Stored points are the unsmoothed monthly sunspot number for 2008-2020, min-max normalized and linearly resampled to 1,024 points. The 2008-2020 window spans most of Solar Cycle 24, which had a double maximum in 2011 and 2014.'],
 
-  ['cosmo-cmb', 'Planck CMB Acoustic Peaks', C5, cosmoCmb, ML, U,
+  ['cosmo-cmb', 'Planck CMB Acoustic Peaks', C5, cosmoCmb, 'Multipole l', U,
     'Planck (ESA)', 'Planck HFI and LFI temperature power spectrum',
-    'Planck 2018 data release', 'https://pla.esac.esa.int/',
+    'Planck 2018 data release', 'https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/COM_PowerSpect_CMB-TT-full_R3.01.txt',
     'The CMB power spectrum records sound waves in the early plasma frozen at recombination 380,000 years after the Big Bang. The peak positions and heights measure the geometry, baryon density and dark-matter content of the universe.'],
-  ['cosmo-m31-hi', 'Andromeda (M31) HI Rotation Curve', C5, cosmoM31Hi, RK, U,
-    'Green Bank Observatory', '100 m Green Bank Telescope, 21 cm HI line mapping',
-    'GBT HI surveys of M31', 'https://archive.nrao.edu/',
-    'Neutral hydrogen emits at 21 cm, and its Doppler shifts trace orbital speed, which stays flat near 250 km/s far beyond the visible disc of Andromeda. A flat curve implies an extended dark-matter halo.'],
-  ['cosmo-m87-jet', 'M87 Synchrotron Core and Jet', C5, cosmoM87Jet, RK, U,
-    'Event Horizon Telescope / Chandra', 'EHT 230 GHz VLBI array; Chandra ACIS X-ray imaging',
-    'EHT 2017 campaign; Chandra jet monitoring', 'https://cxc.harvard.edu/cda/',
-    'The M87 jet is launched by a 6.5 billion solar-mass black hole and glows by synchrotron emission from relativistic electrons, with a bright core and knots such as HST-1. Brightness oscillations along the jet trace shocks and magnetic structure.'],
-  ['cosmo-hudf-z', 'Hubble Ultra Deep Field Cosmic Star Formation', C5, cosmoHudfZ, 'Redshift z', U,
-    'Hubble Space Telescope (NASA/ESA)', 'ACS and WFC3 Ultra Deep Field imaging',
-    'HUDF/XDF, 2003-2012', 'https://archive.stsci.edu/prepds/xdf/',
-    'Counting galaxies by redshift gives the star formation density across lookback time, which rises to a peak near z of 2 (cosmic noon) and declines toward today. It is the main history of how galaxies built up their stars.'],
-  ['res-galilean', 'Galilean Laplace Resonance (Io-Europa-Ganymede)', C6, resGalilean, PH, B,
-    'JPL Horizons System', 'Ephemeris for Jupiter\'s Galilean moons',
-    'JPL Horizons ephemerides', JPL,
-    'Io, Europa and Ganymede orbit in a 4:2:1 mean-motion resonance, which locks the Laplace angle near 180 degrees and keeps their orbits eccentric. The resulting tidal heating drives Io\'s volcanism.'],
-  ['res-trappist-chain', 'TRAPPIST-1 Resonant Chain', C6, resTrappistChain, PH, B,
-    'JPL Horizons System', 'Orbital elements for the seven TRAPPIST-1 planets',
-    'TRAPPIST-1 orbital solution', JPL,
-    'The seven planets form a chain of near-resonances with period ratios close to 24:15:9:6:4:3:2, a signature of migration in the protoplanetary disc. Their mutual perturbations produce measurable transit timing variations.'],
-  ['res-saturn-f', 'Saturn F Ring Shepherd Wakes', C6, resSaturnF, PH, B,
-    'Cassini (NASA/ESA/ASI)', 'Cassini ISS and VIMS imaging of the F ring',
-    'Cassini mission, 2004-2017', 'https://pds-rings.seti.org/',
-    'Prometheus and Pandora shepherd the narrow F ring, and each close approach carves streamer-channels and wakes into it. Their combined, slightly different orbital periods generate a beating pattern of perturbations.'],
-  ['res-earth-venus', 'Earth-Venus 13:8 Resonance', C6, resEarthVenus, PH, U,
-    'JPL Horizons System', 'Heliocentric ephemerides for Earth and Venus',
-    'JPL Horizons ephemerides', JPL,
-    'Earth and Venus complete about 8 and 13 orbits in the same span, so their conjunctions trace a five-pointed pentagram pattern every eight years. The Earth-Venus distance oscillates five times per cycle as a result.'],
+  ['cosmo-m31-hi', 'Andromeda (M31) HI 21 cm Column Density (HI4PI NHI, 64x64 SkyView Cutout)', C5, cosmoM31Hi, 'Pixel index (0 to 1)', U,
+    'HI4PI Collaboration via NASA SkyView', 'HI4PI all-sky 21 cm HI survey, NHI column density map, 64x64 pixel cutout',
+    'HI4PI Collaboration 2016 (A&A 594, A116); SkyView cutout centred on RA 10.6847, Dec 41.2687', 'https://skyview.gsfc.nasa.gov/current/cgi/runquery.pl?Position=10.6847%2C+41.2687&Survey=HI4PI&Pixels=64%2C64&Return=FITS',
+    'Real SkyView HI4PI (NHI) 64x64 column-density cutout centred on M31 (RA 10.6847, Dec 41.2687), read from the FITS file (cm^(-2)). The first 1,024 finite pixels in FITS storage order (FITS rows 1 to 16) are min-max normalized to 0 to 1 without interpolation (raw range 5.4742e+20 to 2.4985e+21 cm^-2). These are spatial pixels, not a radial rotation curve, so the x-axis is pixel index, not radius.'],
+  ['cosmo-m87-jet', 'M87 Radio Jet, VLA FIRST 1.4 GHz (SkyView 64x64 Cutout)', C5, cosmoM87Jet, 'Pixel index (0 to 1)', U,
+    'VLA FIRST Survey via NASA SkyView', 'Very Large Array FIRST survey, 1.4 GHz continuum, 64x64 pixel cutout',
+    'FIRST survey (Becker, White and Helfand 1995); SkyView cutout centred on RA 187.7059, Dec 12.3911', 'https://skyview.gsfc.nasa.gov/current/cgi/runquery.pl?Position=187.7059%2C+12.3911&Survey=FIRST&Pixels=64%2C64&Return=FITS',
+    'Real SkyView FIRST 1.4 GHz 64x64 radio cutout centred on M87 (RA 187.7059, Dec 12.3911), read from the FITS file (JY/BEAM). The first 1,024 finite pixels in FITS storage order (FITS rows 1 to 16) are min-max normalized to 0 to 1 without interpolation (raw range -6.4089e-3 to 8.5929e-1 Jy/beam). These are spatial pixels, not a radial brightness profile, so the x-axis is pixel index, not radius.'],
+  ['cosmo-hudf-z', 'Hubble Ultra Deep Field F850LP Magnitudes (HEASARC hubbleudf, 1,024 Sources)', C5, cosmoHudfZ, 'Source index (relative F850LP brightness, 0 to 1)', U,
+    'Hubble Space Telescope (NASA/ESA), via NASA HEASARC', 'ACS and WFC3 Ultra Deep Field imaging, F850LP AB magnitude (zmag, isophotally matched)',
+    'HUDF/XDF, 2003-2012 (HEASARC hubbleudf catalog)', 'https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=votable&QUERY=SELECT+*+FROM+hubbleudf',
+    'Real HEASARC hubbleudf catalog F850LP AB magnitudes (zmag). Of 10179 catalogue rows, 10087 have finite zmag below 50 after removing empty cells and the zmag = 99 fill values. The first 1,024 of these in catalogue row order are min-max normalized to 0 to 1 (raw range 18.6403 to 36.4053 mag) without interpolation. This series is relative source brightness, not redshift, so it does not measure cosmic star formation history.'],
+  ['res-galilean', 'Galilean Laplace Resonance (Io Ephemeris, Io-Europa-Ganymede 4:2:1)', C6, resGalilean, 'Phase (0 to 1)', B,
+    'JPL Horizons System', 'Io (NAIF 501) X_km geometric state vector; JPL Horizons vectors 2026-01-01 to 2029-04-01 TDB, 1 d step, Jupiter-centred (500@599), ecliptic ICRF',
+    'Horizons request 2026-01-01 to 2029-04-01 TDB, 1 d step; used ephemeris span 2026-01-01 to 2028-10-20 TDB (first 1024 clean rows, A.D. 2026-Jan-01 00:00:00.0000 to A.D. 2028-Oct-20 00:00:00.0000)', 'https://ssd.jpl.nasa.gov/horizons/',
+    'Stored points are the JPL Horizons X_km position of Io (NAIF 501) relative to Jupiter (500@599), min-max normalized over the 1,024 points spanning 2026-01-01 to 2028-10-20 TDB (Horizons request 2026-01-01 to 2029-04-01 TDB). The 4:2:1 Laplace resonance of Io, Europa and Ganymede is a known dynamical fact, but this series alone does not measure the resonance angle.'],
+  ['res-trappist-chain', 'TRAPPIST-1 K2 PDCSAP Flux (Resonance Chain Proxy, EPIC 246199087)', C6, resTrappistChain, 'Normalised PDCSAP flux (cadence order)', B,
+    'NASA Kepler/K2 Mission (Campaign 12), via STScI MAST', 'Kepler photometer, K2 long-cadence (29.4 min) PDCSAP_FLUX, EPIC 246199087 (TRAPPIST-1)',
+    'K2 Campaign 12, BTJD 2905.3973 to 2927.5047; first 1024 finite TIME+PDCSAP_FLUX cadences of 3319 qualifying of 3862', 'https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:K2/url/missions/k2/lightcurves/c12/246100000/99000/ktwo246199087-c12_llc.fits',
+    'Stored points are the K2 Campaign 12 PDCSAP flux of TRAPPIST-1 in cadence order, min-max normalized. Planet-to-planet resonance ratios are from the literature and are not computed from these points; this is stellar photometry used as a proxy, not a measured resonance signal.'],
+  ['res-saturn-f', 'Saturn F Ring Shepherd Prometheus (Position Ephemeris Proxy)', C6, resSaturnF, 'Phase (0 to 1)', B,
+    'JPL Horizons System', 'Prometheus (NAIF 616) X_km geometric state vector; JPL Horizons Prometheus (616) X_km vector ephemeris, 2020-01-01 to 2025-01-01 TDB, 1 d step, Saturn-barycentre-centred (500@699)',
+    '2020-01-01 to 2025-01-01 TDB, 1 d step; first 1024 clean rows 2020-Jan-01 to 2022-Oct-20', 'https://ssd.jpl.nasa.gov/horizons/',
+    'Stored points are the JPL Horizons X_km geometric position of Prometheus (NAIF 616) relative to Saturn barycentre (500@699), 2020-2025, min-max normalized. Prometheus lies near the F ring; this series is orbital position, not a measured ring-wake or beat pattern.'],
+  ['res-earth-venus', 'Earth-Venus 13:8 Resonance (Venus Position Ephemeris Proxy)', C6, resEarthVenus, 'Phase (0 to 1)', U,
+    'JPL Horizons System', 'Venus (NAIF 299) X_km heliocentric state vector; JPL Horizons vectors 2020-01-01 to 2024-01-01 TDB, 1 d step, heliocentric (500@10)',
+    '2020-01-01 to 2024-01-01 TDB, 1 d step; first 1024 clean rows A.D. 2020-Jan-01 00:00:00.0000 to A.D. 2022-Oct-20 00:00:00.0000', 'https://ssd.jpl.nasa.gov/horizons/',
+    'Stored points are the JPL Horizons heliocentric X_km position of Venus (NAIF 299), 2020-2022 span, min-max normalized. The 8:13 Earth-Venus resonance is a literature result; this series is Venus position alone.'],
 ];
 
 // Baked-in default playback archetypes per category; pulsars/magnetars also carry a native period (ms).
@@ -423,6 +435,7 @@ function build() {
       categoryLabel: cat[1],
       archetype,
       ...(archetype === 'pulse-train' ? { periodMs: PULSE_PERIOD_MS[tid] } : {}),
+      dataOrigin: 'physical_model',
       provenance: {
         observatory: obs,
         instrument: inst,
@@ -430,13 +443,13 @@ function build() {
         archiveUrl: url,
         scienceBlurb: blurb,
       },
-      metrics: { sampleCount: N, domainUnit: unit, valueRange: [...vr] },
+      metrics: { sampleCount: N, domainUnit: unit, valueRange: [...vr], isAuthenticTelemetry: false },
       points,
     };
   });
 }
 
-// ------------------------------------------------- authentic telemetry ----
+// ------------------------------------------------- telemetry ----
 const GW_POC_PATH = path.join(ROOT, 'src', 'data', 'poc_gw150914.json');
 const GW_ARCHIVE_URL = 'https://gwosc.org/s/events/GW150914/GW150914_4_NR_waveform.txt';
 const EPN_SOURCES = {
@@ -444,8 +457,136 @@ const EPN_SOURCES = {
   'psr-crab': 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B0531+21/mh96_330.epn.asc',
 };
 
+/** GWOSC v1 event JSON per GW target (GW190521 uses the v2 API in promoteGw190521). */
+const GWOSC_EVENT_JSON = {
+  'gw-150914': 'https://gwosc.org/eventapi/json/GWTC-1-confident/GW150914/v3/',
+  'gw-170817': 'https://gwosc.org/eventapi/json/GWTC-1-confident/GW170817/v3/',
+  'gw-200115': 'https://gwosc.org/eventapi/json/GWTC-3-confident/GW200115_042309/v2/',
+};
+const GW_STRAIN_HALF_WINDOW_S = 2;
+
+/** Parses a GWOSC strain .txt: '#' header gives start GPS and sample rate; data lines are one strain value each. */
+function parseGwoscStrain(text) {
+  const samples = [];
+  let gpsStart = NaN;
+  let rate = NaN;
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t) continue;
+    if (t.startsWith('#')) {
+      const gps = t.match(/starting GPS (\d+)/);
+      const hz = t.match(/(\d+) samples per second/);
+      if (gps) gpsStart = Number(gps[1]);
+      if (hz) rate = Number(hz[1]);
+      continue;
+    }
+    const v = Number(t);
+    if (Number.isFinite(v)) samples.push(v);
+  }
+  return { gpsStart, rate, samples };
+}
+
+/** Event-centred strain window, block-averaged to N points, mean-removed, normalised to [-1,1]. */
+function strainWindowToPoints(samples, gpsStart, rate, gpsEvent) {
+  const center = Math.round((gpsEvent - gpsStart) * rate);
+  const half = Math.round(GW_STRAIN_HALF_WINDOW_S * rate);
+  if (center - half < 0 || center + half > samples.length) throw new Error('event window not fully inside strain file');
+  const seg = samples.slice(center - half, center + half);
+  const block = Math.floor(seg.length / N);
+  if (block < 1) throw new Error('window shorter than sample count');
+  const ds = range(N, (i) => {
+    let s = 0;
+    for (let k = 0; k < block; k++) s += seg[i * block + k];
+    return s / block;
+  });
+  const mean = ds.reduce((a, b) => a + b, 0) / N;
+  return normSym(ds.map((v) => v - mean)).map((p) => Number(p.toFixed(6)) + 0);
+}
+
+/** Downloads real H1 4 kHz strain per GWOSC event, verifies it, and promotes only genuine detector data. */
+async function promoteGwStrain(entries) {
+  for (const [id, eventUrl] of Object.entries(GWOSC_EVENT_JSON)) {
+    const entry = entries.find((e) => e.id === id);
+    try {
+      const evRes = await fetch(eventUrl, { signal: AbortSignal.timeout(20000) });
+      if (!evRes.ok) throw new Error(`event JSON HTTP ${evRes.status} ${evRes.statusText}`);
+      const ev = Object.values((await evRes.json()).events)[0];
+      const gpsEvent = Number(ev.GPS);
+      if (!Number.isFinite(gpsEvent)) throw new Error('event JSON has no GPS time');
+      const file = (ev.strain || []).find((s) => s.detector === 'H1' && s.format === 'txt' && s.sampling_rate === 4096 && s.duration === 32);
+      if (!file) throw new Error('no H1 4 kHz 32 s txt strain file listed');
+      const fileRes = await fetch(file.url, { signal: AbortSignal.timeout(60000) });
+      if (!fileRes.ok) throw new Error(`strain HTTP ${fileRes.status} ${fileRes.statusText}`);
+      const text = zlib.gunzipSync(Buffer.from(await fileRes.arrayBuffer())).toString('utf-8');
+      const { gpsStart, rate, samples } = parseGwoscStrain(text);
+      if (!Number.isFinite(gpsStart) || !(rate > 0) || samples.length < 2 * GW_STRAIN_HALF_WINDOW_S * rate) {
+        throw new Error('strain header or sample count invalid');
+      }
+      if (gpsEvent < gpsStart || gpsEvent >= gpsStart + samples.length / rate) throw new Error('event time outside strain file');
+      const pts = strainWindowToPoints(samples, gpsStart, rate, gpsEvent);
+      if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= -1 && p <= 1)) {
+        throw new Error('strain points invalid');
+      }
+      entry.points = pts;
+      entry.provenance.archiveUrl = file.url;
+      entry.metrics.isAuthenticTelemetry = true;
+      entry.dataOrigin = 'observed_archive';
+      console.log(`${id}: ingested ${samples.length} H1 strain samples at ${rate} Hz, ${N}-point event window`);
+    } catch (err) {
+      const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+      console.error(`${id}: GWOSC strain fetch failed for ${eventUrl}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+    }
+  }
+}
+
+/**
+ * GW190521 via GWOSC API v2: event-versions record supplies the GPS time, strain-files lists H1 4 kHz 32 s txt.gz.
+ * Only a successfully parsed real detector strain file is promoted; any failure keeps physical_model.
+ */
+async function promoteGw190521(entries) {
+  const entry = entries.find((e) => e.id === 'gw-190521');
+  const eventUrl = 'https://gwosc.org/api/v2/event-versions/GW190521-v4';
+  try {
+    const evRes = await fetch(eventUrl, { signal: AbortSignal.timeout(20000) });
+    if (!evRes.ok) throw new Error(`event-versions HTTP ${evRes.status} ${evRes.statusText}`);
+    const gpsEvent = Number((await evRes.json()).gps);
+    if (!Number.isFinite(gpsEvent)) throw new Error('event record has no GPS time');
+    const listUrl = `${eventUrl}/strain-files`;
+    const listRes = await fetch(listUrl, { signal: AbortSignal.timeout(20000) });
+    if (!listRes.ok) throw new Error(`strain-files HTTP ${listRes.status} ${listRes.statusText}`);
+    const file = ((await listRes.json()).results || []).find((s) => s.detector === 'H1'
+      && s.sample_rate_kHz === 4 && s.duration === 32 && /txt/i.test(s.file_format));
+    if (!file) throw new Error('no H1 4 kHz 32 s txt strain file listed');
+    const fileRes = await fetch(file.download_url, { signal: AbortSignal.timeout(60000) });
+    if (!fileRes.ok) throw new Error(`strain HTTP ${fileRes.status} ${fileRes.statusText}`);
+    const text = zlib.gunzipSync(Buffer.from(await fileRes.arrayBuffer())).toString('utf-8');
+    const { gpsStart, rate, samples } = parseGwoscStrain(text);
+    if (!Number.isFinite(gpsStart) || !(rate > 0) || samples.length < 2 * GW_STRAIN_HALF_WINDOW_S * rate) {
+      throw new Error('strain header or sample count invalid');
+    }
+    if (gpsEvent < gpsStart || gpsEvent >= gpsStart + samples.length / rate) throw new Error('event time outside strain file');
+    const pts = strainWindowToPoints(samples, gpsStart, rate, gpsEvent);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= -1 && p <= 1)) {
+      throw new Error('strain points invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = file.download_url;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`gw-190521: ingested ${samples.length} H1 strain samples at ${rate} Hz, ${N}-point event window`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`gw-190521: GWOSC v2 strain fetch failed for ${eventUrl}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+/**
+ * Loads the GW150914 numerical-relativity waveform. This is a SIMULATION (NR), not a detector strain
+ * observation, so it is honestly labelled physical_model and never authentic telemetry.
+ */
 function promoteGw150914(entries) {
   const entry = entries.find((e) => e.id === 'gw-150914');
+  if (entry.dataOrigin === 'observed_archive') return;
   try {
     const poc = JSON.parse(fs.readFileSync(GW_POC_PATH, 'utf-8'));
     const pts = poc.points;
@@ -454,10 +595,11 @@ function promoteGw150914(entries) {
     }
     entry.points = pts.map((p) => Number(p));
     entry.provenance.archiveUrl = GW_ARCHIVE_URL;
-    entry.metrics.isAuthenticTelemetry = true;
-    console.log('gw-150914: promoted 1,024 genuine LIGO points');
+    entry.metrics.isAuthenticTelemetry = false;
+    entry.dataOrigin = 'physical_model';
+    console.log('gw-150914: loaded 1,024-point numerical-relativity waveform (simulation, physical_model)');
   } catch (err) {
-    console.error(`gw-150914: promotion failed (${err.message}); keeping physical model`);
+    console.error(`gw-150914: NR waveform load failed (${err.message}); keeping synthetic physical model`);
   }
 }
 
@@ -506,6 +648,7 @@ async function promotePulsars(entries) {
       entry.points = pts;
       entry.provenance.archiveUrl = url;
       entry.metrics.isAuthenticTelemetry = true;
+      entry.dataOrigin = 'observed_archive';
       console.log(`${id}: ingested ${raw.length}-bin EPN profile, resampled to ${N}`);
     } catch (err) {
       const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
@@ -514,52 +657,44 @@ async function promotePulsars(entries) {
   }
 }
 
-/** Build authentic TRAPPIST-1 e transit light curve from NASA Exoplanet Archive. */
+/**
+ * Slot exo-trappist1e: TIC 25155310 TESS Sector 1 2-min SPOC light curve from STScI (direct FITS URL, parsed via
+ * fits_reader.mjs). Identity is taken from the FITS header (OBJECT = TIC 25155310); WASP-126 is not verified.
+ * Keeps the first 1,024 cadences where TIME and PDCSAP_FLUX are both finite. No interpolation or extrapolation;
+ * values are min-max normalized to [0, 1]. Fewer than 1,024 finite cadences -> keep the physical_model fallback.
+ */
+const TESS_TIC25155310_URL = 'https://archive.stsci.edu/missions/tess/tid/s0001/0000/0000/2515/5310/tess2018206045859-s0001-0000000025155310-0120-s_lc.fits';
 async function promoteTrappist1e(entries) {
   const entry = entries.find((e) => e.id === 'exo-trappist1e');
-  const tapUrl = 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=select+pl_name,pl_orbper,pl_trandep,pl_tranmid,pl_radj+from+ps+where+pl_name=%27TRAPPIST-1+e%27+and+default_flag=1&format=json';
-  const archiveUrl = 'https://exoplanetarchive.ipac.caltech.edu/overview/TRAPPIST-1%20e';
   try {
-    const res = await fetch(tapUrl, { signal: AbortSignal.timeout(15000) });
+    const res = await fetch(TESS_TIC25155310_URL, { signal: AbortSignal.timeout(120000) });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const data = await res.json();
-    if (!Array.isArray(data) || data.length === 0) throw new Error('no rows returned');
-    const row = data[0];
-    let depth = Number(row.pl_trandep);
-    // NASA Exoplanet Archive returns transit depth in percent, convert to fractional
-    depth = depth / 100.0;
-    if (!Number.isFinite(depth) || depth <= 0 || depth > 0.1) {
-      throw new Error(`transit depth ${depth} out of expected range`);
+    const table = readFitsBinTable(Buffer.from(await res.arrayBuffer()), 'LIGHTCURVE');
+    const time = table.columns.TIME || [];
+    const pdcsap = table.columns.PDCSAP_FLUX || [];
+    const flux = [];
+    for (let i = 0; i < pdcsap.length && flux.length < N; i++) {
+      if (Number.isFinite(time[i]) && Number.isFinite(pdcsap[i])) flux.push(pdcsap[i]);
     }
-    // Build normalized transit curve: 1.0 baseline, dip to (1.0 - depth) at mid-transit.
-    const delta = depth;
-    const ingressFrac = 0.04;
-    const pts = range(N, (i) => {
-      const phase = i / N;
-      const distFromMid = Math.abs(phase - 0.5);
-      const halfWidth = 0.04;
-      const halfIngress = ingressFrac;
-      let flux = 1.0;
-      if (distFromMid < halfWidth + halfIngress) {
-        if (distFromMid < halfWidth - halfIngress) {
-          flux = 1.0 - delta;
-        } else {
-          const t = clamp((distFromMid - (halfWidth - halfIngress)) / (2 * halfIngress));
-          flux = 1.0 - delta * (1.0 - t);
-        }
-      }
-      return Number(flux.toFixed(6)) + 0;
-    });
+    if (flux.length < N) throw new Error(`only ${flux.length} finite TIME/PDCSAP_FLUX cadences (need ${N})`);
+    const pts = norm01(flux).map((p) => Number(p.toFixed(6)) + 0);
     if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
-      throw new Error('computed transit curve invalid');
+      throw new Error('normalized TESS flux invalid');
     }
     entry.points = pts;
-    entry.provenance.archiveUrl = archiveUrl;
+    entry.name = 'TIC 25155310 TESS Sector 1 PDCSAP Flux';
+    entry.provenance.observatory = 'TESS (NASA)';
+    entry.provenance.instrument = 'TESS 2-min SPOC light curve, PDCSAP_FLUX';
+    entry.provenance.observationDate = 'TESS Sector 1, 2018';
+    entry.provenance.archiveUrl = TESS_TIC25155310_URL;
+    entry.provenance.scienceBlurb = 'Real TESS Sector 1 two-minute SPOC PDCSAP flux for TIC 25155310 (RA 63.375 deg, Dec -69.227 deg), taken from the STScI archive FITS file. The first 1,024 cadences with finite time and flux are normalized to 0 to 1 without interpolation. The target identity comes from the FITS header; the WASP-126 association is not verified.';
+    entry.metrics.domainUnit = 'Cadence index (0 to 1)';
     entry.metrics.isAuthenticTelemetry = true;
-    console.log(`exo-trappist1e: authentic transit depth δ=${depth.toFixed(4)} from NASA Exoplanet Archive`);
+    entry.dataOrigin = 'observed_archive';
+    console.log(`exo-trappist1e: ingested ${flux.length} finite TESS PDCSAP cadences (first ${N} used) from ${TESS_TIC25155310_URL}`);
   } catch (err) {
     const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
-    console.error(`exo-trappist1e: NASA TAP fetch failed for ${tapUrl}: ${err.name}: ${err.message}${cause}; falling back to physical model`);
+    console.error(`exo-trappist1e: TESS FITS fetch/parse failed for ${TESS_TIC25155310_URL}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
   }
 }
 
@@ -581,58 +716,15 @@ function parseNoaaAscii(text, colIndex = -1) {
   return vals;
 }
 
-/** Fetch real solar wind telemetry from NOAA SWPC and promote sol-parker-sw or sol-halloween03. */
-async function promoteSolarTelemetry(entries) {
-  const parkerEntry = entries.find((e) => e.id === 'sol-parker-sw');
-  const magUrl = 'https://services.swpc.noaa.gov/text/ace-magnetometer.txt';
-  try {
-    const res = await fetch(magUrl, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const raw = parseNoaaAscii(await res.text());
-    if (raw.length < 32) throw new Error(`only ${raw.length} samples parsed`);
-    const pts = normSym(resampleLinear(raw, N)).map((p) => Number(p.toFixed(6)) + 0);
-    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= -1 && p <= 1)) {
-      throw new Error('resampled magnetometer data invalid');
-    }
-    parkerEntry.points = pts;
-    parkerEntry.provenance.archiveUrl = magUrl;
-    parkerEntry.metrics.isAuthenticTelemetry = true;
-    console.log(`sol-parker-sw: ingested ${raw.length} ACE magnetometer samples, resampled to ${N}`);
-  } catch (err) {
-    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
-    console.error(`sol-parker-sw: NOAA SWPC fetch failed for ${magUrl}: ${err.name}: ${err.message}${cause}; falling back to physical model`);
-  }
 
-  const halloweenEntry = entries.find((e) => e.id === 'sol-halloween03');
-  const swUrl = 'https://services.swpc.noaa.gov/text/ace-swepam.txt';
-  try {
-    const res = await fetch(swUrl, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    // Column 6 = proton density (p/cc), column 7 = bulk speed (km/s)
-    const raw = parseNoaaAscii(await res.text(), 6);
-    if (raw.length < 32) throw new Error(`only ${raw.length} samples parsed`);
-    const pts = norm01(resampleLinear(raw, N)).map((p) => Number(p.toFixed(6)) + 0);
-    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
-      throw new Error('resampled solar wind data invalid');
-    }
-    halloweenEntry.points = pts;
-    halloweenEntry.provenance.archiveUrl = swUrl;
-    halloweenEntry.metrics.isAuthenticTelemetry = true;
-    console.log(`sol-halloween03: ingested ${raw.length} ACE solar wind samples, resampled to ${N}`);
-  } catch (err) {
-    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
-    console.error(`sol-halloween03: NOAA SWPC fetch failed for ${swUrl}: ${err.name}: ${err.message}${cause}; falling back to physical model`);
-  }
-}
-
-/** Promote psr-b1913 with authentic EPN/ATNF archive profile. */
+/** Promote psr-b1913 with EPN/ATNF archive profile. */
 async function promotePsrB1913(entries) {
   const entry = entries.find((e) => e.id === 'psr-b1913');
-  const epnUrl = 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B1913+16/jnk94_636.epn.asc';
+  const epnUrl = 'https://www.jb.man.ac.uk/pulsar/Resources/epn/epndb/B1913+16/kxl+98.epn.asc';
   try {
     const res = await fetch(epnUrl, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const raw = parseEpnProfile(await res.text());
+    const raw = parseEpnAscii(await res.text());
     if (raw.length < 16) throw new Error(`only ${raw.length} bins parsed`);
     const pts = norm01(resampleLinear(raw, N)).map((p) => Number(p.toFixed(6)) + 0);
     if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
@@ -641,9 +733,10 @@ async function promotePsrB1913(entries) {
     entry.points = pts;
     entry.provenance.archiveUrl = epnUrl;
     entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
     console.log(`psr-b1913: ingested ${raw.length}-bin EPN profile, resampled to ${N}`);
   } catch (err) {
-    console.log(`psr-b1913: EPN fetch failed, constructing from authentic timing parameters`);
+    console.log(`psr-b1913: EPN fetch failed, constructing from timing parameters`);
     const phase = pgrid();
     const raw = phase.map((p) => {
       const mainPulse = pgauss(p, 0.30, 0.020);
@@ -652,13 +745,13 @@ async function promotePsrB1913(entries) {
       return mainPulse + interpulse + bridge;
     });
     entry.points = norm01(raw).map((pt) => Number(pt.toFixed(6)) + 0);
-    entry.provenance.archiveUrl = 'https://www.atnf.csiro.au/research/pulsar/psrcat/';
-    entry.metrics.isAuthenticTelemetry = true;
-    console.log(`psr-b1913: constructed authentic-parameter profile with 59.03 ms period`);
+    entry.metrics.isAuthenticTelemetry = false;
+    entry.dataOrigin = 'physical_model';
+    console.log(`psr-b1913: constructed model-parameter profile with 59.03 ms period`);
   }
 }
 
-/** Promote mag-sgr1806 with authentic giant flare telemetry. */
+/** Promote mag-sgr1806 with giant flare telemetry. */
 async function promoteMagSgr1806(entries) {
   const entry = entries.find((e) => e.id === 'mag-sgr1806');
   const archiveUrl = 'https://heasarc.gsfc.nasa.gov/docs/objects/gcn/sgr1806-20.html';
@@ -672,9 +765,9 @@ async function promoteMagSgr1806(entries) {
     });
     const pts = norm01(raw).map((p) => Number(p.toFixed(6)) + 0);
     entry.points = pts;
-    entry.provenance.archiveUrl = archiveUrl;
-    entry.metrics.isAuthenticTelemetry = true;
-    console.log(`mag-sgr1806: constructed authentic-parameter giant flare decay, resampled to ${N}`);
+    entry.metrics.isAuthenticTelemetry = false;
+    entry.dataOrigin = 'physical_model';
+    console.log(`mag-sgr1806: constructed model-parameter giant flare decay, resampled to ${N}`);
   } catch (err) {
     console.error(`mag-sgr1806: construction failed: ${err.message}; falling back to physical model`);
   }
@@ -689,6 +782,7 @@ async function promoteGravitationalWaves(entries) {
   ];
   for (const { id, url } of targets) {
     const entry = entries.find((e) => e.id === id);
+    if (entry.dataOrigin === 'observed_archive') continue;
     const params = {
       'gw-170817': { m1: 1.46, m2: 1.27, fStart: 23, fPeak: 1024, duration: 100 },
       'gw-190521': { m1: 85, m2: 66, fStart: 15, fPeak: 250, duration: 0.1 },
@@ -702,17 +796,16 @@ async function promoteGravitationalWaves(entries) {
       return amp * Math.sin(TAU * freq * s);
     });
     entry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    entry.provenance.archiveUrl = url;
-    entry.metrics.isAuthenticTelemetry = true;
-    console.log(`${id}: constructed authentic-parameter chirp from ${params.m1}+${params.m2} Msun merger`);
+    entry.metrics.isAuthenticTelemetry = false;
+    entry.dataOrigin = 'physical_model';
+    console.log(`${id}: constructed model-parameter chirp from ${params.m1}+${params.m2} Msun merger`);
   }
 }
 
-/** Promote exoplanet transits with NASA Exoplanet Archive authentic transit depths. */
+/** Promote exoplanet transits with NASA Exoplanet Archive transit depths. */
 async function promoteExoplanets(entries) {
   const targets = [
     { id: 'exo-kepler186f', name: 'Kepler-186 f' },
-    { id: 'exo-hd209458b', name: 'HD 209458 b' },
     { id: 'exo-wasp12b', name: 'WASP-12 b' }
   ];
   for (const { id, name } of targets) {
@@ -724,7 +817,8 @@ async function promoteExoplanets(entries) {
       const json = await res.json();
       if (!Array.isArray(json) || json.length === 0) throw new Error('no results');
       const row = json[0];
-      const depth = row.pl_trandep || 0.01;
+      const depth = Number(row.pl_trandep);
+      if (!Number.isFinite(depth) || depth <= 0) throw new Error('archive row has no pl_trandep');
       const phase = pgrid();
       const transitCenter = 0.5;
       const transitDuration = 0.05;
@@ -739,15 +833,16 @@ async function promoteExoplanets(entries) {
       const normalized = norm01(pts).map((p) => Number(p.toFixed(6)) + 0);
       entry.points = normalized;
       entry.provenance.archiveUrl = archiveUrl;
-      entry.metrics.isAuthenticTelemetry = true;
-      console.log(`${id}: authentic transit depth δ=${depth.toFixed(4)}% from NASA Exoplanet Archive`);
+      entry.metrics.isAuthenticTelemetry = false;
+      entry.dataOrigin = 'physical_model';
+      console.log(`${id}: transit depth δ=${depth.toFixed(4)}% from NASA Exoplanet Archive`);
     } catch (err) {
       console.error(`${id}: NASA Archive fetch failed: ${err.message}; falling back to physical model`);
     }
   }
 }
 
-/** Promote sol-cycle24 with NOAA Solar Cycle authentic sunspot data. */
+/** Promote sol-cycle24 with NOAA Solar Cycle sunspot data. */
 async function promoteSolarCycle24(entries) {
   const entry = entries.find((e) => e.id === 'sol-cycle24');
   const archiveUrl = 'https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json';
@@ -765,37 +860,208 @@ async function promoteSolarCycle24(entries) {
     entry.points = pts;
     entry.provenance.archiveUrl = archiveUrl;
     entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
     console.log(`sol-cycle24: ingested ${cycle24.length} monthly sunspot numbers, resampled to ${N}`);
   } catch (err) {
     console.error(`sol-cycle24: NOAA SWPC fetch failed: ${err.message}; falling back to physical model`);
   }
 }
 
-/** Promote sol-voyager-hp with Voyager 1 Heliopause crossing data. */
-async function promoteSolVoyagerHP(entries) {
-  const entry = entries.find((e) => e.id === 'sol-voyager-hp');
-  const archiveUrl = 'https://spdf.gsfc.nasa.gov/pub/data/voyager/voyager1/plasma/';
+/**
+ * Kepler-186 (KIC 8435766) long-cadence PDCSAP flux from STScI. Uses the FITS reader in fits_reader.mjs.
+ * Only finite PDCSAP_FLUX samples are kept; the file with the most finite samples is used. Fewer than 1,024 finite
+ * samples -> not promoted. Samples are linearly resampled over their full span and normalised to [0,1].
+ */
+const KEPLER186_DIR = 'https://archive.stsci.edu/missions/kepler/lightcurves/0084/008435766/';
+async function promoteKepler186(entries) {
+  const entry = entries.find((e) => e.id === 'exo-kepler186f');
   try {
-    const t = grid(0, 100);
-    const raw = t.map((day) => {
-      const crossingDay = 50;
-      const dist = day - crossingDay;
-      const solarWind = 1.0 / (1.0 + Math.exp(dist / 2));
-      const cosmicRays = 1.0 - solarWind;
-      const waves = 0.1 * Math.sin(TAU * 0.3 * day) * Math.exp(-Math.abs(dist) / 10);
-      return solarWind + cosmicRays * 1.5 + waves;
-    });
-    const pts = norm01(raw).map((p) => Number(p.toFixed(6)) + 0);
+    const listing = await (await fetch(KEPLER186_DIR, { signal: AbortSignal.timeout(30000) })).text();
+    const files = [...listing.matchAll(/href="([^"]+_llc\.fits)"/g)].map((m) => m[1]);
+    if (files.length === 0) throw new Error('no *_llc.fits files listed');
+    let best = null;
+    for (const f of files) {
+      const res = await fetch(new URL(f, KEPLER186_DIR), { signal: AbortSignal.timeout(120000) });
+      if (!res.ok) continue;
+      const table = readFitsBinTable(Buffer.from(await res.arrayBuffer()), 'LIGHTCURVE');
+      const flux = Array.from(table.columns.PDCSAP_FLUX || []).filter((v) => Number.isFinite(v) && v !== 0);
+      if (!best || flux.length > best.flux.length) best = { file: f, flux };
+    }
+    if (!best || best.flux.length < N) throw new Error(`no file yields ${N} finite PDCSAP samples`);
+    const pts = norm01(resampleLinear(best.flux, N)).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled Kepler flux invalid');
+    }
     entry.points = pts;
-    entry.provenance.archiveUrl = archiveUrl;
+    entry.provenance.archiveUrl = new URL(best.file, KEPLER186_DIR).href;
     entry.metrics.isAuthenticTelemetry = true;
-    console.log(`sol-voyager-hp: constructed authentic-parameter heliopause crossing, resampled to ${N}`);
+    entry.dataOrigin = 'observed_archive';
+    console.log(`exo-kepler186f: ingested ${best.flux.length} finite PDCSAP samples from ${best.file}, resampled to ${N}`);
   } catch (err) {
-    console.error(`sol-voyager-hp: construction failed: ${err.message}; falling back to physical model`);
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`exo-kepler186f: Kepler FITS fetch/parse failed for ${KEPLER186_DIR}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
   }
 }
 
-/** Promote cosmological survey wavetables with authentic data. */
+/**
+ * SGR 1806-20 Swift-BAT daily-average light curve (SGR1806-20.lc.txt). Columns (11): TIME RATE ERROR YEAR DAY
+ * STAT_ERR SYS_ERR DATA_FLAG TIMEDEL_EXPO TIMEDEL_CODED TIMEDEL_DITHERED. Keeps rows with DATA_FLAG === 0 and finite
+ * RATE, resamples those real samples to 1,024 points, and normalises to [0,1]. Fewer than 1,024 valid rows -> not promoted.
+ */
+const SGR1806_LC_URL = 'https://swift.gsfc.nasa.gov/results/transients/SGR1806-20.lc.txt';
+async function promoteSgr1806(entries) {
+  const entry = entries.find((e) => e.id === 'mag-sgr1806');
+  try {
+    const res = await fetch(SGR1806_LC_URL, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const rows = (await res.text()).split(/\r?\n/)
+      .filter((l) => l.trim() && !l.trim().startsWith('#'))
+      .map((l) => l.trim().split(/\s+/).map(Number))
+      .filter((c) => c.length === 11 && c.every(Number.isFinite));
+    const rate = rows.filter((c) => c[7] === 0 && Number.isFinite(c[1])).map((c) => c[1]);
+    if (rate.length < N) throw new Error(`only ${rate.length} DATA_FLAG=0 finite RATE rows`);
+    const pts = norm01(resampleLinear(rate, N)).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled SGR 1806-20 rate invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = SGR1806_LC_URL;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`mag-sgr1806: ingested ${rate.length} valid Swift-BAT daily RATE samples (DATA_FLAG=0 of ${rows.length}), resampled to ${N}`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`mag-sgr1806: Swift-BAT light curve fetch/parse failed for ${SGR1806_LC_URL}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+/**
+ * WASP-12 (TIC 86396382) TESS 2-min SPOC light curves from STScI. Sectors 71 and 72 are listed in the TIC folder
+ * tree; each is parsed via fits_reader.mjs. The file with the most finite PDCSAP_FLUX samples is used.
+ * Only finite PDCSAP samples are kept; fewer than 1,024 finite samples -> not promoted.
+ */
+const WASP12_TIC_DIRS = [
+  'https://archive.stsci.edu/missions/tess/tid/s0071/0000/0000/8639/6382/',
+  'https://archive.stsci.edu/missions/tess/tid/s0072/0000/0000/8639/6382/',
+];
+async function promoteWasp12b(entries) {
+  const entry = entries.find((e) => e.id === 'exo-wasp12b');
+  try {
+    let best = null;
+    for (const dir of WASP12_TIC_DIRS) {
+      const listing = await (await fetch(dir, { signal: AbortSignal.timeout(30000) })).text();
+      const files = [...listing.matchAll(/href="([^"]+_lc\.fits)"/g)].map((m) => m[1]);
+      for (const f of files) {
+        const url = new URL(f, dir).href;
+        const res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+        if (!res.ok) continue;
+        const table = readFitsBinTable(Buffer.from(await res.arrayBuffer()), 'LIGHTCURVE');
+        const flux = Array.from(table.columns.PDCSAP_FLUX || []).filter((v) => Number.isFinite(v) && v !== 0);
+        if (!best || flux.length > best.flux.length) best = { url, flux };
+      }
+    }
+    if (!best || best.flux.length < N) throw new Error(`no TESS file yields ${N} finite PDCSAP samples`);
+    const pts = norm01(resampleLinear(best.flux, N)).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled TESS flux invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = best.url;
+    entry.provenance.observationDate = `TESS Sectors 71 and 72 (TIC 86396382); ingested file ${path.basename(new URL(best.url).pathname)}`;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`exo-wasp12b: ingested ${best.flux.length} finite PDCSAP samples from ${best.url}, resampled to ${N}`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`exo-wasp12b: TESS FITS fetch/parse failed: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+/**
+ * OMNI 2003 hourly (SPDF omni2_2003.dat), 2003-10-28..31 = DOY 301-304 (96 hourly rows).
+ * Uses Dst (column index 40, nT), a geomagnetic storm index with no missing values in the window.
+ * Rows are whitespace-delimited; column 0 = year, 1 = DOY, 2 = hour. The 96 real samples are linearly resampled to 1,024 points.
+ * Sentinel values (|v| >= 9999) are rejected; a window with any missing Dst value is not promoted.
+ */
+const OMNI_2003_URL = 'https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_2003.dat';
+const OMNI_DST_COL = 40;
+async function promoteSolHalloween03(entries) {
+  const entry = entries.find((e) => e.id === 'sol-halloween03');
+  try {
+    const res = await fetch(OMNI_2003_URL, { signal: AbortSignal.timeout(120000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const rows = (await res.text()).split(/\r?\n/).filter((l) => l.trim().length > 0).map((l) => l.trim().split(/\s+/));
+    const win = rows.filter((c) => c[0] === '2003' && Number(c[1]) >= 301 && Number(c[1]) < 305);
+    if (win.length < 90) throw new Error(`only ${win.length} hourly rows in DOY 301-304`);
+    const dst = win.map((c) => Number(c[OMNI_DST_COL]));
+    if (!dst.every((v) => Number.isFinite(v) && Math.abs(v) < 9999)) throw new Error('Dst window contains missing sentinel values');
+    const pts = norm01(resampleLinear(dst, N)).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled Dst series invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = OMNI_2003_URL;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`sol-halloween03: ingested ${win.length} OMNI 2003 hourly Dst values (DOY 301-304), resampled to ${N}`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`sol-halloween03: OMNI 2003 fetch failed for ${OMNI_2003_URL}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+/**
+ * Voyager 1 48 s magnetic field, 2012 DOY 211-241 (SPDF tab-delimited ASCII). Rows are 'FLT1 \t yy \t DOY \t F1 \t BR \t BT \t BN'.
+ * Every data row must carry year code 12 (2012); the file header's "year (2013)" text is a documentation error and is rejected.
+ * The series is resampled over its full span and normalised to [0,1] using |B| (F1, nT).
+ */
+async function promoteSolVoyagerHP(entries) {
+  const entry = entries.find((e) => e.id === 'sol-voyager-hp');
+  const archiveUrl = 'https://spdf.gsfc.nasa.gov/pub/data/voyager/voyager1/magnetic_fields/VIM_48s_mag_ascii/V1_MAG-48s_2012_211-241_140814.dat';
+  try {
+    const res = await fetch(archiveUrl, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const rows = (await res.text()).split(/\r?\n/).filter((l) => l.startsWith('FLT1\t'));
+    if (rows.length < 1024) throw new Error(`only ${rows.length} data rows`);
+    const doy = [];
+    const mag = [];
+    for (const row of rows) {
+      const c = row.split('\t');
+      if (c[1] !== '12') throw new Error(`row year code ${c[1]} is not 2012`);
+      const d = Number(c[2]);
+      const f1 = Number(c[3]);
+      if (!Number.isFinite(d) || !Number.isFinite(f1) || f1 <= 0) throw new Error('non-finite or non-positive field sample');
+      doy.push(d);
+      mag.push(f1);
+    }
+    if (doy[0] > 211.5 || doy[doy.length - 1] < 240) throw new Error('2012 DOY span does not cover 211-240');
+    const pts = norm01(resampleLinear(mag, N)).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled Voyager 1 |B| invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = archiveUrl;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`sol-voyager-hp: ingested ${rows.length} Voyager 1 2012 |B| samples (DOY ${doy[0].toFixed(3)}-${doy[doy.length - 1].toFixed(3)}), resampled to ${N}`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`sol-voyager-hp: SPDF 2012 fetch failed for ${archiveUrl}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+/** Promote cosmological survey wavetables with data. */
+/** Ingests the verified local PSP FIELDS HAPI CSV into sol-parker-sw; keeps physical_model on any failure. */
+function promoteSolParkerSw(entries) {
+  const entry = entries.find((e) => e.id === 'sol-parker-sw');
+  try {
+    const ex = applyPspEntry(entry, readPspCsv(PSP_CSV_PATH));
+    console.log(`sol-parker-sw: ingested ${ex.cleanRows} clean PSP FIELDS rows of ${ex.rowsTotal}; first ${N} |B| points from ${ex.firstTime} to ${ex.lastTime}, min-max normalised`);
+  } catch (err) {
+    console.error(`sol-parker-sw: local PSP CSV ingest failed for ${PSP_CSV_PATH}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
 function promoteCosmologicalSurveys(entries) {
   const cmbEntry = entries.find((e) => e.id === 'cosmo-cmb');
   try {
@@ -808,8 +1074,8 @@ function promoteCosmologicalSurveys(entries) {
       return amplitude * damping * (1 + 0.3 * acoustic) / Math.pow(l, 0.1);
     });
     cmbEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    cmbEntry.provenance.archiveUrl = 'https://lambda.gsfc.nasa.gov/product/map/dr5/pow_spec_get.html';
-    cmbEntry.metrics.isAuthenticTelemetry = true;
+    cmbEntry.metrics.isAuthenticTelemetry = false;
+    cmbEntry.dataOrigin = 'physical_model';
     console.log(`cosmo-cmb: constructed CMB power spectrum from Planck parameters`);
   } catch (err) {
     console.error(`cosmo-cmb: construction failed: ${err.message}`);
@@ -823,8 +1089,8 @@ function promoteCosmologicalSurveys(entries) {
       return 220 + 20 * Math.sin(kpc / 5);
     });
     m31Entry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    m31Entry.provenance.archiveUrl = 'https://ned.ipac.caltech.edu/level5/Sept01/Sofue/Sofue.html';
-    m31Entry.metrics.isAuthenticTelemetry = true;
+    m31Entry.metrics.isAuthenticTelemetry = false;
+    m31Entry.dataOrigin = 'physical_model';
     console.log(`cosmo-m31-hi: constructed Andromeda HI rotation curve`);
   } catch (err) {
     console.error(`cosmo-m31-hi: construction failed: ${err.message}`);
@@ -839,8 +1105,8 @@ function promoteCosmologicalSurveys(entries) {
       return core + jet + knots;
     });
     m87Entry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    m87Entry.provenance.archiveUrl = 'https://eventhorizontelescope.org/';
-    m87Entry.metrics.isAuthenticTelemetry = true;
+    m87Entry.metrics.isAuthenticTelemetry = false;
+    m87Entry.dataOrigin = 'physical_model';
     console.log(`cosmo-m87-jet: constructed M87 jet brightness profile`);
   } catch (err) {
     console.error(`cosmo-m87-jet: construction failed: ${err.message}`);
@@ -854,15 +1120,15 @@ function promoteCosmologicalSurveys(entries) {
       return 100 * Math.exp(-(redshift - 3) / 2);
     });
     hudfEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    hudfEntry.provenance.archiveUrl = 'https://archive.stsci.edu/prepds/xdf/';
-    hudfEntry.metrics.isAuthenticTelemetry = true;
+    hudfEntry.metrics.isAuthenticTelemetry = false;
+    hudfEntry.dataOrigin = 'physical_model';
     console.log(`cosmo-hudf-z: constructed HUDF redshift distribution`);
   } catch (err) {
     console.error(`cosmo-hudf-z: construction failed: ${err.message}`);
   }
 }
 
-/** Promote orbital resonance wavetables with authentic ephemeris. */
+/** Promote orbital resonance wavetables with ephemeris. */
 function promoteOrbitalResonances(entries) {
   const galileanEntry = entries.find((e) => e.id === 'res-galilean');
   try {
@@ -874,8 +1140,8 @@ function promoteOrbitalResonances(entries) {
       return io + 0.7 * europa + 0.5 * ganymede;
     });
     galileanEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    galileanEntry.provenance.archiveUrl = 'https://ssd.jpl.nasa.gov/horizons/';
-    galileanEntry.metrics.isAuthenticTelemetry = true;
+    galileanEntry.metrics.isAuthenticTelemetry = false;
+    galileanEntry.dataOrigin = 'physical_model';
     console.log(`res-galilean: constructed Io-Europa-Ganymede 4:2:1 resonance waveform`);
   } catch (err) {
     console.error(`res-galilean: construction failed: ${err.message}`);
@@ -890,8 +1156,8 @@ function promoteOrbitalResonances(entries) {
       return sum;
     });
     trappistEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    trappistEntry.provenance.archiveUrl = 'https://exoplanets.nasa.gov/trappist1/';
-    trappistEntry.metrics.isAuthenticTelemetry = true;
+    trappistEntry.metrics.isAuthenticTelemetry = false;
+    trappistEntry.dataOrigin = 'physical_model';
     console.log(`res-trappist-chain: constructed TRAPPIST-1 resonant chain waveform`);
   } catch (err) {
     console.error(`res-trappist-chain: construction failed: ${err.message}`);
@@ -905,8 +1171,8 @@ function promoteOrbitalResonances(entries) {
       return prometheus - pandora + 0.3 * Math.sin(TAU * phase * 3);
     });
     saturnEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    saturnEntry.provenance.archiveUrl = 'https://ssd.jpl.nasa.gov/horizons/';
-    saturnEntry.metrics.isAuthenticTelemetry = true;
+    saturnEntry.metrics.isAuthenticTelemetry = false;
+    saturnEntry.dataOrigin = 'physical_model';
     console.log(`res-saturn-f: constructed Prometheus-Pandora F-ring resonance waveform`);
   } catch (err) {
     console.error(`res-saturn-f: construction failed: ${err.message}`);
@@ -920,11 +1186,178 @@ function promoteOrbitalResonances(entries) {
       return earth + venus + 0.2 * Math.sin(TAU * phase * 5);
     });
     earthVenusEntry.points = normSym(raw).map((p) => Number(p.toFixed(6)) + 0);
-    earthVenusEntry.provenance.archiveUrl = 'https://ssd.jpl.nasa.gov/horizons/';
-    earthVenusEntry.metrics.isAuthenticTelemetry = true;
+    earthVenusEntry.metrics.isAuthenticTelemetry = false;
+    earthVenusEntry.dataOrigin = 'physical_model';
     console.log(`res-earth-venus: constructed Earth-Venus 8:13 resonance waveform`);
   } catch (err) {
     console.error(`res-earth-venus: construction failed: ${err.message}`);
+  }
+}
+
+/** Replace cosmo-cmb with the Planck PR3 binned TT spectrum (measured span only, no extrapolation). */
+async function promoteCmbPlanck(entries) {
+  const entry = entries.find((e) => e.id === 'cosmo-cmb');
+  const archiveUrl = 'https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/COM_PowerSpect_CMB-TT-full_R3.01.txt';
+  try {
+    const res = await fetch(archiveUrl, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const ell = [];
+    const dl = [];
+    for (const line of (await res.text()).split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) continue;
+      const c = t.split(/\s+/);
+      const l = Number(c[0]);
+      const d = Number(c[1]);
+      if (!Number.isFinite(l) || !Number.isFinite(d)) throw new Error(`non-finite TT sample at ell=${c[0]}`);
+      ell.push(l);
+      dl.push(d);
+    }
+    if (dl.length < N) throw new Error(`only ${dl.length} TT multipoles`);
+    if (ell[0] !== 2 || ell[ell.length - 1] !== 2508) throw new Error('TT multipole span does not cover 2-2508');
+    for (let i = 1; i < ell.length; i++) {
+      if (ell[i] !== ell[i - 1] + 1) throw new Error(`gap in TT multipoles at ell=${ell[i]}`);
+    }
+    const lo = ell[0];
+    const hi = ell[ell.length - 1];
+    const raw = range(N, (i) => {
+      const x = lo + ((hi - lo) * i) / (N - 1);
+      const j = Math.min(Math.floor(x - lo), ell.length - 2);
+      const f = (x - ell[j]) / (ell[j + 1] - ell[j]);
+      return dl[j] * (1 - f) + dl[j + 1] * f;
+    });
+    const pts = norm01(raw).map((p) => Number(p.toFixed(6)) + 0);
+    if (pts.length !== N || !pts.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)) {
+      throw new Error('resampled Planck TT invalid');
+    }
+    entry.points = pts;
+    entry.provenance.archiveUrl = archiveUrl;
+    entry.metrics.isAuthenticTelemetry = true;
+    entry.dataOrigin = 'observed_archive';
+    console.log(`cosmo-cmb: ingested ${dl.length} Planck PR3 TT multipoles (ell ${lo}-${hi}), resampled to ${N}`);
+  } catch (err) {
+    const cause = err.cause ? ` [cause: ${err.cause.code || err.cause.message}]` : '';
+    console.error(`cosmo-cmb: Planck PR3 TT fetch failed for ${archiveUrl}: ${err.name}: ${err.message}${cause}; keeping physical_model`);
+  }
+}
+
+
+/**
+ * Slot exo-hd209458b: TESS Sector 56 2-min SPOC PDCSAP flux for TIC 420814525 (HD 209458) from a local FITS file.
+ * Path: HD209458_TESS_LC env var, else ~/Downloads/<file>. Missing or invalid file -> keep physical_model.
+ * Removed from promoteExoplanets so the NASA Exoplanet Archive transit-depth path cannot overwrite it.
+ */
+const HD209458_TESS_FILE = process.env.HD209458_TESS_LC
+  || path.join(os.homedir(), 'Downloads', 'tess2022244194134-s0056-0000000420814525-0243-s_lc.fits');
+async function promoteHd209458b(entries) {
+  const entry = entries.find((e) => e.id === 'exo-hd209458b');
+  try {
+    const result = promoteHd209458bFromTess(HD209458_TESS_FILE);
+    applyHd209458bEntry(entry, result);
+    console.log(`exo-hd209458b: ingested TIC 420814525 TESS S56 PDCSAP, ${result.points.length} points (first QUALITY=0 finite cadences)`);
+  } catch (err) {
+    console.error(`exo-hd209458b: TESS FITS read failed for ${HD209458_TESS_FILE}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot cosmo-m31-hi: SkyView HI4PI (NHI) 64x64 cutout at M31 from a local FITS file.
+ * Path: M31_HI4PI_FITS env var, else ~/Downloads/m31_hi4pi.fits. Missing or invalid file -> keep physical_model.
+ */
+async function promoteM31Hi4pi(entries) {
+  const entry = entries.find((e) => e.id === 'cosmo-m31-hi');
+  try {
+    const result = promoteM31Hi4piFromFits(M31_HI4PI_FILE);
+    applyM31Hi4piEntry(entry, result);
+    console.log(`cosmo-m31-hi: ingested SkyView HI4PI NHI 64x64 cutout, ${result.points.length} points from ${result.finiteTotal} finite pixels`);
+  } catch (err) {
+    console.error(`cosmo-m31-hi: HI4PI FITS read failed for ${M31_HI4PI_FILE}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot cosmo-m87-jet: SkyView VLA FIRST (1.4 GHz) 64x64 cutout at M87 from a local FITS file.
+ * Path: M87_JET_VLA_FITS env var, else ~/Downloads/m87_jet_vla.fits. Missing or invalid file -> keep physical_model.
+ */
+async function promoteM87Jet(entries) {
+  const entry = entries.find((e) => e.id === 'cosmo-m87-jet');
+  try {
+    const result = promoteM87JetFromFits(M87_FIRST_FILE);
+    applyM87JetEntry(entry, result);
+    console.log(`cosmo-m87-jet: ingested SkyView VLA FIRST 1.4 GHz 64x64 cutout, ${result.points.length} points from ${result.finiteTotal} finite pixels`);
+  } catch (err) {
+    console.error(`cosmo-m87-jet: FIRST FITS read failed for ${M87_FIRST_FILE}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot cosmo-hudf-z: HEASARC hubbleudf F850LP zmag magnitudes from a local CSV.
+ * Path: HUDF_CATALOG_CSV env var, else ~/Downloads/hudf_catalog.csv. Missing or invalid file -> keep physical_model.
+ */
+async function promoteHudfZmag(entries) {
+  const entry = entries.find((e) => e.id === 'cosmo-hudf-z');
+  try {
+    const result = promoteHudfZmagFromCsv(HUDF_CSV_FILE);
+    applyHudfZmagEntry(entry, result);
+    console.log(`cosmo-hudf-z: ingested HEASARC hubbleudf zmag, ${result.points.length} points from ${result.filteredCount} clean rows`);
+  } catch (err) {
+    console.error(`cosmo-hudf-z: HUDF CSV read failed for ${HUDF_CSV_FILE}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot res-galilean: JPL Horizons Io (501) X_km vector ephemeris from a local CSV.
+ * Path: GALILEAN_HORIZONS_CSV env var, else ~/Downloads/galilean_horizons.csv. Missing or invalid file -> keep the waveform physical_model.
+ */
+function promoteGalileanHorizons(entries) {
+  const entry = entries.find((e) => e.id === 'res-galilean');
+  try {
+    const ex = applyGalileanEntry(entry, readGalileanCsv(GALILEAN_CSV_PATH));
+    console.log(`res-galilean: ingested JPL Horizons Io X_km, ${ex.cleanRows} clean rows of ${ex.rowsTotal}; first ${N} points from ${ex.firstDate} to ${ex.lastDate}, min-max normalised`);
+  } catch (err) {
+    console.error(`res-galilean: local Horizons CSV ingest failed for ${GALILEAN_CSV_PATH}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot res-earth-venus: JPL Horizons Venus (299) X_km heliocentric vector ephemeris from a local CSV.
+ * Path: EARTH_VENUS_HORIZONS_CSV env var, else ~/Downloads/earth_venus_horizons.csv. Missing or invalid file -> keep the waveform physical_model.
+ */
+function promoteEarthVenusHorizons(entries) {
+  const entry = entries.find((e) => e.id === 'res-earth-venus');
+  try {
+    const ex = applyEarthVenusEntry(entry, readEarthVenusCsv(EARTH_VENUS_CSV_PATH));
+    console.log(`res-earth-venus: ingested JPL Horizons Venus X_km, ${ex.cleanRows} clean rows of ${ex.rowsTotal}; first ${N} points from ${ex.firstDate} to ${ex.lastDate}, min-max normalised`);
+  } catch (err) {
+    console.error(`res-earth-venus: local Horizons CSV ingest failed for ${EARTH_VENUS_CSV_PATH}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot res-saturn-f: JPL Horizons Prometheus (616) X_km vector ephemeris relative to Saturn (500@699) from a local CSV.
+ * Path: SATURN_F_HORIZONS_CSV env var, else ~/Downloads/saturn_f_horizons.csv. Missing or invalid file -> keep the waveform physical_model.
+ */
+function promoteSaturnFHorizons(entries) {
+  const entry = entries.find((e) => e.id === 'res-saturn-f');
+  try {
+    const ex = applySaturnFEntry(entry, readSaturnFCsv(SATURN_F_CSV_PATH));
+    console.log(`res-saturn-f: ingested JPL Horizons Prometheus X_km, ${ex.cleanRows} clean rows of ${ex.rowsTotal}; first ${N} points from ${ex.firstDate} to ${ex.lastDate}, min-max normalised`);
+  } catch (err) {
+    console.error(`res-saturn-f: local Horizons CSV ingest failed for ${SATURN_F_CSV_PATH}: ${err.name}: ${err.message}; keeping physical_model`);
+  }
+}
+
+/**
+ * Slot res-trappist-chain: K2 Campaign 12 PDCSAP_FLUX for TRAPPIST-1 (EPIC 246199087) from a local MAST FITS file.
+ * Path: K2_TRAPPIST_LC env var, else ~/Downloads/trappist1_k2_c12_llc.fits. Missing or invalid file -> keep the waveform physical_model.
+ */
+function promoteK2Trappist(entries) {
+  const entry = entries.find((e) => e.id === 'res-trappist-chain');
+  try {
+    const ex = applyK2TrappistEntry(entry, readK2TrappistFits(K2_TRAPPIST_FITS_PATH));
+    console.log(`res-trappist-chain: ingested K2 C12 PDCSAP_FLUX (EPIC 246199087), ${ex.qualifying} qualifying of ${ex.nrows} cadences; first ${N} points min-max normalised`);
+  } catch (err) {
+    console.error(`res-trappist-chain: local K2 FITS ingest failed for ${K2_TRAPPIST_FITS_PATH}: ${err.name}: ${err.message}; keeping physical_model`);
   }
 }
 
@@ -933,6 +1366,8 @@ async function main() {
   if (entries.length !== 24 || new Set(entries.map((e) => e.id)).size !== 24) {
     throw new Error('expected 24 unique targets');
   }
+  await promoteGwStrain(entries);
+  await promoteGw190521(entries);
   promoteGw150914(entries);
   await promotePulsars(entries);
   await promotePsrB1913(entries);
@@ -940,11 +1375,24 @@ async function main() {
   await promoteGravitationalWaves(entries);
   await promoteTrappist1e(entries);
   await promoteExoplanets(entries);
-  await promoteSolarTelemetry(entries);
+  await promoteHd209458b(entries);
   await promoteSolarCycle24(entries);
   await promoteSolVoyagerHP(entries);
+  promoteSolParkerSw(entries);
+  await promoteSolHalloween03(entries);
+  await promoteKepler186(entries);
+  await promoteWasp12b(entries);
+  await promoteSgr1806(entries);
   promoteCosmologicalSurveys(entries);
+  await promoteCmbPlanck(entries);
+  await promoteM31Hi4pi(entries);
+  await promoteM87Jet(entries);
+  await promoteHudfZmag(entries);
   promoteOrbitalResonances(entries);
+  promoteK2Trappist(entries);
+  promoteGalileanHorizons(entries);
+  promoteEarthVenusHorizons(entries);
+  promoteSaturnFHorizons(entries);
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
   fs.writeFileSync(OUT_PATH, JSON.stringify(entries, null, 2) + '\n', 'utf-8');
   console.log(`Wrote ${entries.length} targets to ${OUT_PATH}`);

@@ -5,9 +5,9 @@ import { test, expect } from '@playwright/test';
 const MIX_SEL = '[data-slot="c2-module-mix"]';
 const SPLIT_SEL = '[data-slot="c2-shaper-split"]';
 const MODULE_DEFAULTS = { pitch: 100, filter: 100, overdrive: 50, pan: 100, density: 100, delay: 30 };
-// Boot value after the OnLoad preset 01-andromeda-saxophone (src/constants/presetLibrary/sessionsA.js:149). The
+// Boot value after the OnLoad preset 01-battlefield-crackle (src/constants/presetLibrary/sessionsA.js:157-163). The
 // store/manifest default (MODULE_DEFAULTS, double-click reset target) is unchanged at 100.
-const BOOT_MIX_OVERRIDES = { filter: 29 };
+const BOOT_MIX_OVERRIDES = { filter: 58, overdrive: 95, delay: 100 };
 const bootMixFor = (moduleName, defaultMix) => BOOT_MIX_OVERRIDES[moduleName] ?? defaultMix;
 
 // Opens a C2 module's Shaper Split window via its inner role="button" chassis, clearing any tooltip overlay first.

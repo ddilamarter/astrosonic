@@ -16,7 +16,7 @@ vi.mock('../../store/customDatasetDb.js', async (importOriginal) => ({
   }))
 }));
 import {
-  installAudioStub, removeAudioStub, createEossSynth, makeTrack, renderStereo
+  installAudioStub, removeAudioStub, createEossSynth, makeTrack, renderStereo, C2_MODULE_KEYS
 } from '../utils/eossHarness.js';
 
 const RACK_MODULES = Object.freeze({
@@ -27,12 +27,12 @@ const RACK_MODULES = Object.freeze({
   pan: { enabled: true, spread: 50, offset: 40, mix: 100 },
   density: { enabled: true, rate: 4, mix: 100 },
   delay: { enabled: true, time: '1/8', feedback: 30, mix: 30 },
+  arpeggiator: { enabled: true, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, mix: 100 },
 });
 
-// Baseline = every TRACK_FLAG_MODULES entry individually disabled (resolveTrackFlags source of truth).
-const TRACK_FLAG_MODULES = ['pitch', 'velocity', 'filter', 'density', 'overdrive', 'eq', 'delay', 'reverb', 'pan'];
+// Baseline = all 8 faceplate C2 modules individually disabled (C2_MODULE_KEYS, the same set the harness exposes).
 const allDisabled = () => Object.fromEntries(
-  TRACK_FLAG_MODULES.map((k) => [k, { ...(RACK_MODULES[k] || {}), enabled: false }])
+  C2_MODULE_KEYS.map((k) => [k, { ...(RACK_MODULES[k] || {}), enabled: false }])
 );
 
 const maxAbsDiff = (a, b) => {
@@ -49,9 +49,7 @@ describe('Sub-C EOSS: RAW zero-bleed parity (rackBypassed vs 8 C2 modules disabl
     useAppStore.setState({ rackBypassed: false });
   });
 
-  // Stock presets (psr-vela) intentionally render through the synthesized path, not the Vault RAW preview:
-  // the [ RAW ] vs all-off divergence here is documented scope, so this stock case is skipped.
-  it.skip('stock psr-vela: rackBypassed: true matches all 8 C2 insert modules individually disabled (maxDiff < 1e-6)', async () => {
+  it('stock psr-vela: rackBypassed: true matches all 8 C2 insert modules individually disabled (maxDiff < 1e-6)', async () => {
     const { synth: rawSynth } = createEossSynth();
     const rawTrack = makeTrack({ id: 'raw-parity-bypass', mappingModules: { ...RACK_MODULES } });
     const [rawL, rawR] = await renderStereo(rawSynth, rawTrack, { rackBypassed: true });
@@ -75,5 +73,45 @@ describe('Sub-C EOSS: RAW zero-bleed parity (rackBypassed vs 8 C2 modules disabl
 
     expect(maxAbsDiff(rawL, offL), 'left channel maxDiff').toBeLessThan(1e-6);
     expect(maxAbsDiff(rawR, offR), 'right channel maxDiff').toBeLessThan(1e-6);
+  });
+
+  it('stock psr-vela all C2 off (FX ACTIVE): stockRawRoute holds the RAW 0.25 per-channel peak with L === R', async () => {
+    const { synth } = createEossSynth();
+    const track = makeTrack({ id: 'raw-parity-stock-peak', mappingModules: allDisabled() });
+    const [L, R] = await renderStereo(synth, track, { rackBypassed: false });
+    let peakL = 0;
+    let peakR = 0;
+    for (let i = 0; i < L.length; i++) {
+      peakL = Math.max(peakL, Math.abs(L[i]));
+      peakR = Math.max(peakR, Math.abs(R[i]));
+    }
+    expect(Math.abs(peakL - 0.25), 'left channel peak').toBeLessThan(1e-4);
+    expect(Math.abs(peakR - 0.25), 'right channel peak').toBeLessThan(1e-4);
+    expect(maxAbsDiff(L, R), 'L vs R (centre pan)').toBeLessThan(1e-9);
+  });
+
+  it('stock psr-vela all C2 off: C1 Tilt +50% is applied on the stock route (differs from 0%, stays finite)', async () => {
+    const render = async (tilt) => {
+      const { synth } = createEossSynth();
+      const track = { ...makeTrack({ id: `raw-parity-stock-tilt-${tilt}`, mappingModules: allDisabled() }), mixer: { tilt } };
+      const [left] = await renderStereo(synth, track, { rackBypassed: false });
+      return left;
+    };
+    const flat = await render(0);
+    const tilted = await render(50);
+    expect(maxAbsDiff(flat, tilted), 'tilt 50 vs tilt 0 maxDiff').toBeGreaterThan(1e-3);
+    for (let i = 0; i < tilted.length; i++) expect(Number.isFinite(tilted[i])).toBe(true);
+  });
+
+  it('Option 1: all C2 muted + toggling [ RAW ] / [ FX ACTIVE ] leaves the audio unchanged with C1 Tilt +50%', async () => {
+    const render = async (rackBypassed) => {
+      const { synth } = createEossSynth();
+      const track = { ...makeTrack({ id: `raw-toggle-tilt-${rackBypassed}`, mappingModules: allDisabled() }), mixer: { tilt: 50 } };
+      return renderStereo(synth, track, { rackBypassed });
+    };
+    const [fxL, fxR] = await render(false);
+    const [rawL, rawR] = await render(true);
+    expect(maxAbsDiff(rawL, fxL), 'left channel toggle maxDiff').toBeLessThan(1e-6);
+    expect(maxAbsDiff(rawR, fxR), 'right channel toggle maxDiff').toBeLessThan(1e-6);
   });
 });

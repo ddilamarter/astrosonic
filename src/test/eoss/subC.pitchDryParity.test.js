@@ -33,9 +33,14 @@ describe('02 PITCH DRY/WET offline parity (unshifted dry blend)', () => {
   });
 
   it('mix=1 is near-dry (w = 0.01), not fully wet (w = 1.0)', async () => {
+    // Same-route reference: mix=0 on an enabled pitch module is counted as module-off and resolves to the stock RAW
+    // route. To compare the blend weight on the identical FX calibration, the dry reference is forced onto the FX route
+    // (stockRawRoute cleared) with pitch still enabled; wet and mix=1 both render on that same FX route.
     const { synth: a } = createEossSynth();
     const [wet] = await renderStereo(a, makeTrack({ id: 'p-wet', mappingModules: PITCH_FIXTURE({ mix: 100 }) }), { rackBypassed: false });
     const { synth: b } = createEossSynth();
+    const bConfig = b._buildTrackConfig.bind(b);
+    b._buildTrackConfig = (track, globalConfig) => ({ ...bConfig(track, globalConfig), stockRawRoute: false });
     const [dry] = await renderStereo(b, makeTrack({ id: 'p-dry', mappingModules: PITCH_FIXTURE({ mix: 0 }) }), { rackBypassed: false });
     const { synth: c } = createEossSynth();
     const [one] = await renderStereo(c, makeTrack({ id: 'p-one', mappingModules: PITCH_FIXTURE({ mix: 1 }) }), { rackBypassed: false });

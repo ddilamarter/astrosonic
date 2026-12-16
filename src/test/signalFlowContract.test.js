@@ -5,14 +5,51 @@
  * 1:1 raw acoustic parity, and C0 governor preservation per SIGNAL_FLOW.md.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SynthEngine, resolveTrackFlags } from '../dsp/synth-engine.js';
 import { renderRawLoopBuffer, loopSecondsForBars } from '../dsp/raw-renderer.js';
 import { tonicFreqForScale } from '../dsp/conditioning.js';
+import { applyTiltPCM, computeTiltShelfParams } from '../dsp/trackTilt.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { loadStockDataset, defaultArchetypeForId, defaultPeriodMsForId, getStockSamples, resolveDatasetId } from '../data/telemetryLoader.js';
+// Deterministic offline AudioContext double: satisfies every node factory SynthEngine.initAudioContext touches.
+class ParityAudioContextStub {
+  constructor(options = {}) {
+    this.sampleRate = options.sampleRate || 44100;
+    this.currentTime = 0;
+    this.state = 'running';
+    this.destination = { maxChannelCount: 2, connect() {}, disconnect() {} };
+  }
+  _param(v = 0) {
+    return { value: v, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
+  }
+  _node(extra = {}) {
+    return { connect() {}, disconnect() {}, ...extra };
+  }
+  createBuffer(channels, length, sampleRate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (ch) => data[ch], copyToChannel() {} };
+  }
+  createGain() { return this._node({ gain: this._param(1) }); }
+  createBiquadFilter() { return this._node({ type: 'lowpass', frequency: this._param(1000), Q: this._param(0.7), gain: this._param(0) }); }
+  createConvolver() { return this._node({ buffer: null, normalize: false }); }
+  createDelay() { return this._node({ delayTime: this._param(0) }); }
+  createPanner() { return this._node({ pan: this._param(0) }); }
+  createStereoPanner() { return this._node({ pan: this._param(0) }); }
+  createDynamicsCompressor() { return this._node({ threshold: this._param(-24), knee: this._param(30), ratio: this._param(12), attack: this._param(0.003), release: this._param(0.25) }); }
+  createAnalyser() { return this._node({ fftSize: 2048, smoothingTimeConstant: 0.5 }); }
+  createOscillator() { return this._node({ frequency: this._param(440), detune: this._param(0), type: 'sine', start() {}, stop() {} }); }
+  createBufferSource() { return this._node({ buffer: null, playbackRate: this._param(1), detune: this._param(0), start() {}, stop() {} }); }
+  createWaveShaper() { return this._node({ curve: null, oversample: '4x' }); }
+  createChannelSplitter() { return this._node(); }
+  createChannelMerger() { return this._node(); }
+  resume() { return Promise.resolve(); }
+  close() { return Promise.resolve(); }
+}
+
+
 
 /**
  * Estimate fundamental frequency via autocorrelation (zero-crossing method).
@@ -217,41 +254,6 @@ describe('Signal Flow Contract Tests', () => {
     // that ScratchpadSynth.playPreview({ auditionMode: 'A' }) makes, and the Track path through
     // generateTrackBuffer. Both are pure CPU PCM, so no live AudioContext is required.
     describe('Ingest Raw Audition vs Track 1 [ RAW ] parity gate', () => {
-      // Deterministic offline AudioContext double: satisfies every node factory SynthEngine.initAudioContext touches.
-      class ParityAudioContextStub {
-        constructor(options = {}) {
-          this.sampleRate = options.sampleRate || 44100;
-          this.currentTime = 0;
-          this.state = 'running';
-          this.destination = { maxChannelCount: 2, connect() {}, disconnect() {} };
-        }
-        _param(v = 0) {
-          return { value: v, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
-        }
-        _node(extra = {}) {
-          return { connect() {}, disconnect() {}, ...extra };
-        }
-        createBuffer(channels, length, sampleRate) {
-          const data = Array.from({ length: channels }, () => new Float32Array(length));
-          return { numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (ch) => data[ch], copyToChannel() {} };
-        }
-        createGain() { return this._node({ gain: this._param(1) }); }
-        createBiquadFilter() { return this._node({ type: 'lowpass', frequency: this._param(1000), Q: this._param(0.7), gain: this._param(0) }); }
-        createConvolver() { return this._node({ buffer: null, normalize: false }); }
-        createDelay() { return this._node({ delayTime: this._param(0) }); }
-        createPanner() { return this._node({ pan: this._param(0) }); }
-        createStereoPanner() { return this._node({ pan: this._param(0) }); }
-        createDynamicsCompressor() { return this._node({ threshold: this._param(-24), knee: this._param(30), ratio: this._param(12), attack: this._param(0.003), release: this._param(0.25) }); }
-        createAnalyser() { return this._node({ fftSize: 2048, smoothingTimeConstant: 0.5 }); }
-        createOscillator() { return this._node({ frequency: this._param(440), detune: this._param(0), type: 'sine', start() {}, stop() {} }); }
-        createBufferSource() { return this._node({ buffer: null, playbackRate: this._param(1), detune: this._param(0), start() {}, stop() {} }); }
-        createWaveShaper() { return this._node({ curve: null, oversample: '4x' }); }
-        createChannelSplitter() { return this._node(); }
-        createChannelMerger() { return this._node(); }
-        resume() { return Promise.resolve(); }
-        close() { return Promise.resolve(); }
-      }
-
       const PARITY_SR = 44100;
       const PARITY_BPM = 120;
       const PARITY_BARS = 4;
@@ -553,7 +555,16 @@ describe('Signal Flow Contract Tests', () => {
   });
 
   describe('8. End-to-End RAW Bypass & Dynamics Rendering Contract', () => {
-    it.skipIf(typeof window === 'undefined' || !window.AudioContext)('RAW mode renders stereo PCM matching renderRawLoopBuffer with center pan compensation', async () => {
+    let originalAudioContext;
+    beforeEach(() => {
+      originalAudioContext = window.AudioContext;
+      window.AudioContext = ParityAudioContextStub;
+    });
+    afterEach(() => {
+      window.AudioContext = originalAudioContext;
+    });
+
+    it('RAW mode renders stereo PCM matching renderRawLoopBuffer with center pan compensation', async () => {
       // Set up a minimal config with RAW bypass
       engine.audioDataSize = 44100; // 1 second at 44.1 kHz
       engine.currentBpm = 120;
@@ -604,7 +615,7 @@ describe('Signal Flow Contract Tests', () => {
       expect(maxAbs).toBeGreaterThan(0.01); // Should have significant amplitude
     });
 
-    it.skipIf(typeof window === 'undefined' || !window.AudioContext)('enabling Dynamics measurably alters crest factor vs RAW baseline', async () => {
+    it('enabling Dynamics measurably alters crest factor vs RAW baseline', async () => {
       engine.audioDataSize = 44100;
       engine.currentBpm = 120;
       engine.totalBars = 4;
@@ -672,7 +683,7 @@ describe('Signal Flow Contract Tests', () => {
       expect(rmsDiff).toBeGreaterThan(0.001); // At least 0.1% RMS change
     });
 
-    it.skipIf(typeof window === 'undefined' || !window.AudioContext)('RAW bypass returns to identical acoustic parity regardless of previous Dynamics state', async () => {
+    it('RAW bypass returns to identical acoustic parity regardless of previous Dynamics state', async () => {
       engine.audioDataSize = 44100;
       engine.currentBpm = 120;
       engine.totalBars = 4;
@@ -759,6 +770,128 @@ describe('9. Delay Live-Only Topology Contract (10 DELAY, Option 2)', () => {
     expect(src).not.toMatch(/DELAY_DEBOUNCED_KEYS/);
   });
 });
+  describe('10. Stock All-C2-Off RAW Parity Contract (psr-vela)', () => {
+    const LOOP_SEC = loopSecondsForBars(4, 120);
+    const N = Math.round(LOOP_SEC * 44100);
+    const samples = loadStockDataset('psr-vela').datapoints;
+    const archetype = defaultArchetypeForId('psr-vela');
+    const periodMs = defaultPeriodMsForId('psr-vela');
+    const rawReference = () => renderRawLoopBuffer({
+      samples, archetype, periodMs, tonicFreq: tonicFreqForScale('cMajor'), octMultiplier: 1, loopSeconds: LOOP_SEC, sampleRate: 44100
+    });
+    const stockTrack = (id) => ({
+      id, dataType: 'psr-vela', customSamples: samples, customArchetype: archetype, customPeriodMs: periodMs,
+      audioDataSize: N, audioData: new Float32Array(N * 2), telemetryData: new Float32Array(N),
+      dspState: { pitchDepth: 0.5, filtCutoff: 200, filtDepth: 1, panDepth: 1, panOffset: 0, stereoWidth: 1, monoBass: 140, slewAttack: 100, slewDecay: 500 },
+      totalBars: 4, currentDataType: 'psr-vela',
+      reverbState: { enable: false, mode: 'freeverb', preset: 'station', decaySec: 2, dampHz: 6000, wetRatio: 0.3, irPreDelay: 0, irEngine: null, irId: 'deep_space', irDamp: 20000, irReverse: false, size: 35, lowCut: 150 }
+    });
+    const stockConfig = ({ isBypassed = false, rackBypassed = false, stockRawRoute = true, tiltC2Idle = stockRawRoute, tilt = 0 } = {}) => ({
+      scale: 'cMajor', bpm: 120, totalBars: 4, isBypassed, rackBypassed, stockRawRoute, tiltC2Idle, tilt, mapPitch: false, mapVelocity: false,
+      mapFilter: false, mapDensity: false, enableOverdrive: false, enableEQ: false, enableDelay: false,
+      enableReverb: false, mapPan: false, exciterMode: 'harmonic'
+    });
+    const maxDiff = (a, b) => {
+      let m = 0;
+      for (let i = 0; i < Math.min(a.length, b.length); i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+      return m;
+    };
+
+    it('_buildTrackConfig: stock psr-vela with every C2 idle derives stockRawRoute and leaves isBypassed false', () => {
+      const cfg = engine._buildTrackConfig({ id: 'stock-idle', dataType: 'psr-vela', mappingModules: {} }, { rackBypassed: false, scale: 'cMajor' });
+      expect(cfg.stockRawRoute).toBe(true);
+      expect(cfg.isBypassed).toBe(false);
+      expect(cfg.vaultRawRoute).toBe(false);
+    });
+
+    it('_buildTrackConfig: an active C2 module or a non-harmonic exciter clears stockRawRoute', () => {
+      const withFilter = engine._buildTrackConfig(
+        { id: 'stock-filter', dataType: 'psr-vela', mappingModules: { filter: { enabled: true, cutoff: 2500, mix: 100 } } },
+        { rackBypassed: false }
+      );
+      expect(withFilter.stockRawRoute).toBe(false);
+      const chime = engine._buildTrackConfig({ id: 'stock-chime', dataType: 'psr-vela', exciterMode: 'chime', mappingModules: {} }, { rackBypassed: false });
+      expect(chime.stockRawRoute).toBe(false);
+      expect(chime.isBypassed).toBe(false);
+    });
+
+    it('stock psr-vela all C2 off (FX ACTIVE route, 0% tilt) matches renderRawLoopBuffer per sample (maxDiff < 1e-6)', async () => {
+      const track = stockTrack('stock-allc2off-parity');
+      await engine._renderTrackPCM(track, stockConfig({ tilt: 0 }));
+      expect(maxDiff(track.audioData.slice(0, N), rawReference())).toBeLessThan(1e-6);
+    });
+
+    it('stock psr-vela all C2 off: C1 Tilt +50% applies applyTiltPCM to the raw buffer (not a RAW no-op)', async () => {
+      const track = stockTrack('stock-allc2off-tilt');
+      await engine._renderTrackPCM(track, stockConfig({ tilt: 50 }));
+      const out = track.audioData.slice(0, N);
+      const expected = applyTiltPCM(Float32Array.from(rawReference()), 50);
+      expect(maxDiff(out, expected)).toBeLessThan(1e-6);
+      expect(maxDiff(out, rawReference())).toBeGreaterThan(1e-3);
+    });
+
+    it('RAW relay with C2 modules active still ignores C1 Tilt: tilt +50 leaves the RAW buffer untouched', async () => {
+      const track = stockTrack('raw-relay-tilt');
+      await engine._renderTrackPCM(track, stockConfig({ isBypassed: true, rackBypassed: true, stockRawRoute: false, tiltC2Idle: false, tilt: 50 }));
+      expect(maxDiff(track.audioData.slice(0, N), rawReference())).toBeLessThan(1e-6);
+    });
+
+    it('Option 1: all C2 muted, toggling [ RAW ] keeps C1 Tilt (+50) in both the rendered buffer and the audio', async () => {
+      const idleTrack = { id: 'tilt-toggle', dataType: 'psr-vela', mappingModules: {}, mixer: { tilt: 50 } };
+      const fxCfg = engine._buildTrackConfig(idleTrack, { rackBypassed: false, scale: 'cMajor', tempo: 120, timeStretch: 4 });
+      const rawCfg = engine._buildTrackConfig(idleTrack, { rackBypassed: true, scale: 'cMajor', tempo: 120, timeStretch: 4 });
+      const fxTrack = stockTrack('tilt-toggle-fx');
+      await engine._renderTrackPCM(fxTrack, { ...stockConfig({ tilt: 50 }), tiltC2Idle: fxCfg.tiltC2Idle, stockRawRoute: fxCfg.stockRawRoute });
+      const rawTrack = stockTrack('tilt-toggle-raw');
+      await engine._renderTrackPCM(rawTrack, { ...stockConfig({ tilt: 50 }), isBypassed: true, rackBypassed: true, stockRawRoute: false, tiltC2Idle: rawCfg.tiltC2Idle });
+      const fxOut = fxTrack.audioData.slice(0, N);
+      const rawOut = rawTrack.audioData.slice(0, N);
+      expect(maxDiff(rawOut, fxOut)).toBeLessThan(1e-6);
+      expect(maxDiff(rawOut, rawReference())).toBeGreaterThan(1e-3);
+    });
+
+    it('Option 1 invariant: C1 Tilt must not change when [ RAW ] is toggled with all C2 muted (fault-injection guard)', async () => {
+      const off = engine._buildTrackConfig({ id: 'toggle-off', dataType: 'psr-vela', mappingModules: {} }, { rackBypassed: false, scale: 'cMajor' });
+      const on = engine._buildTrackConfig({ id: 'toggle-on', dataType: 'psr-vela', mappingModules: {} }, { rackBypassed: true, scale: 'cMajor' });
+      expect(on.tiltC2Idle).toBe(true);
+      expect(off.tiltC2Idle).toBe(true);
+      expect(on.tilt).toBe(off.tilt);
+      expect(on.stockRawRoute).toBe(false);
+      expect(off.stockRawRoute).toBe(true);
+    });
+
+    it('live C1 Tilt shelves (_applyVoiceTilt) drive tiltLow/tiltHigh and dry shelves to computeTiltShelfParams(pct) for every pct', () => {
+      const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
+      const voice = {
+        tiltLow: { gain: param() }, tiltHigh: { gain: param() },
+        dryTiltLow: { gain: param() }, dryTiltHigh: { gain: param() },
+      };
+      const ctx = { audioCtx: { currentTime: 0 } };
+      for (const pct of [-100, -50, 0, 25, 50, 100]) {
+        SynthEngine.prototype._applyVoiceTilt.call(ctx, voice, { id: `tilt-${pct}`, mixer: { tilt: pct }, mappingModules: {} }, { isBypassed: false });
+        const p = computeTiltShelfParams(pct);
+        expect(voice.tiltLow.gain.value).toBeCloseTo(p.lowShelf.gainDb, 9);
+        expect(voice.tiltHigh.gain.value).toBeCloseTo(p.highShelf.gainDb, 9);
+        expect(voice.dryTiltLow.gain.value).toBeCloseTo(p.lowShelf.gainDb, 9);
+        expect(voice.dryTiltHigh.gain.value).toBeCloseTo(p.highShelf.gainDb, 9);
+      }
+    });
+
+    it('live C1 Tilt: RAW with C2 modules active forces tiltLow/tiltHigh and dry shelves to 0 dB', () => {
+      const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
+      const voice = {
+        tiltLow: { gain: param() }, tiltHigh: { gain: param() },
+        dryTiltLow: { gain: param() }, dryTiltHigh: { gain: param() },
+      };
+      const track = { id: 'raw-live-tilt', mixer: { tilt: 60 }, mappingModules: { filter: { enabled: true, cutoff: 2500, mix: 100 } } };
+      SynthEngine.prototype._applyVoiceTilt.call({ audioCtx: { currentTime: 0 } }, voice, track, { isBypassed: true });
+      expect(voice.tiltLow.gain.value).toBeCloseTo(0, 9);
+      expect(voice.tiltHigh.gain.value).toBeCloseTo(0, 9);
+      expect(voice.dryTiltLow.gain.value).toBeCloseTo(0, 9);
+      expect(voice.dryTiltHigh.gain.value).toBeCloseTo(0, 9);
+    });
+  });
+
 
 });
 

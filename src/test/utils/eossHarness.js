@@ -11,8 +11,9 @@ export const EOSS_SR = 44100;
 export const EOSS_BPM = 120;
 export const EOSS_BARS = 4;
 export const EOSS_SCALE = 'cMinorPent';
+// The 8 faceplate C2 modules (mirrors C2_STRIP_MODULE_KEYS in blueprintManifest.js). 03 VELOCITY and 07 EQ are retired from the faceplate.
 export const C2_MODULE_KEYS = Object.freeze([
-  'pitch', 'velocity', 'filter', 'overdrive', 'eq', 'pan', 'delay', 'density', 'reverb', 'arpeggiator'
+  'pitch', 'reverb', 'filter', 'overdrive', 'pan', 'density', 'delay', 'arpeggiator'
 ]);
 
 /** Deterministic offline AudioContext double. Param setters write .value so gain state is observable. */

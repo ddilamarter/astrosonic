@@ -38,19 +38,19 @@ function QuickstartTab() {
       </p>
       <ul style={LIST}>
         <li>
-          <strong>Turn a Cosmic 808 into a Floating Pad:</strong> load <code>06 Event Horizon 808</code>,
+          <strong>Turn a Percussive Loop into a Floating Pad:</strong> load <code>02 Beat Juice</code>,
           raise Octave in <code>PITCH</code>, then raise Mix in <code>REVERB</code>.
         </li>
         <li>
-          <strong>Turn a Melodic Pad into a Snappy Drum Beat:</strong> load <code>17 Orion Nebula Pad</code>
-          (or <code>01 Celestial Bird</code>), engage{' '}
+          <strong>Turn a Melodic Pad into a Snappy Drum Beat:</strong> load <code>05 Celestial Bluebird</code>
+          (or <code>16 Moondance</code>), engage{' '}
           <code>RHYTHM</code> (<code>RATCHET PULSE</code> at <code>1/8</code>), and add{' '}
           <code>OVERDRIVE</code> grit.
         </li>
       </ul>
       <p style={SECTION_TITLE}>2-Minute Quickstart</p>
       <ol style={LIST}>
-        <li>Start with <code>01 Celestial Bird</code> (or click <code>S</code> to solo one track on a multi-track preset).</li>
+        <li>Start with <code>01 Battlefield Crackle</code> (or click <code>S</code> to solo one track on a multi-track preset).</li>
         <li>Open <code>PITCH</code>.</li>
         <li>Engage <code>[ SHAPER ON ]</code> on the right.</li>
         <li>Toggle <code>FREE WAVE</code> versus <code>1/2</code> / <code>1/4</code> / <code>1/8</code>.</li>
@@ -63,8 +63,14 @@ function QuickstartTab() {
 function CockpitTab() {
   return (
     <div data-slot="help-tab-cockpit">
+      <p style={SECTION_TITLE}>Zone C0: Conductor Bar</p>
       <ul style={LIST}>
-        <li><strong>Zone C0 (Top Bar):</strong> Timing (BPM / TAP), Key, Bars, Presets, and Session Save.</li>
+        <li><strong>Beats (BPM &amp; TAP):</strong> Sets the global master tempo driving <code>RHYTHM</code> subdivisions (<code>1/2</code>–<code>1/32</code>), <code>DELAY</code> sync, <code>Sound Shaper</code> phrase clocks, and <code>LFO</code> rates across all tracks. <code>TAP</code> taps the tempo in.</li>
+        <li><strong>Bars (1/2–16 Bars):</strong> Sets the global loop length (<code>loopLengthBars</code>), stretching or compressing how each dataset's time series unfolds over the loop.</li>
+        <li><strong>Key:</strong> Sets the global root note and musical scale (<code>C Minor Pentatonic</code>, <code>A Natural Minor (Aeolian)</code>, etc.), quantizing pitch across all tracks when <code>Tune to Scale</code> is enabled.</li>
+        <li><strong>Global Scope:</strong> C0 governs global timing and harmonic framing across all tracks. It stays active in both <code>[ RAW ]</code> and <code>[ FX ACTIVE ]</code> rack modes. Presets and Session Save also live here.</li>
+      </ul>
+      <ul style={LIST}>
         <li><strong>Zone C1 (Observatory):</strong> 30+ datasets, custom CSV/FITS intake, and up to 4 tracks with Vol/Field plus square-handle Tilt EQ.</li>
         <li><strong>Zone C2 (Deck):</strong> Waveform visualizer, Amalgamation Lab CV matrix, <code>[ FX ACTIVE ] / [ RAW ]</code>, and 8 modular processors.</li>
         <li><strong>Zone C3 (Master Rack):</strong> Meter Bridge, Master COMP, 4-Band EQ, Spatial, Limiter, and <code>.wav</code> / <code>.mid</code> / <code>.md</code> export.</li>

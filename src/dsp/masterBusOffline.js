@@ -107,7 +107,8 @@ function applyLimiter(l, r, p) {
 }
 
 // Full offline master chain. `params` is merged over DEFAULT_MASTER_PARAMS and sanitized.
-// RAW (rackBypassed) bypasses EQ, COMP, SPATIAL and LIMITER, matching the live relay.
+// Offline-only: rackBypassed short-circuits the whole chain. The live C3 bus stays active in RAW (dry 0 / wet 1),
+// so this is a known live/offline divergence, not a parity target (see subC.masterBusParity.test.js).
 export function processMasterBusOffline(left, right, params = {}, { rackBypassed = false, sampleRate = DEFAULT_SAMPLE_RATE } = {}) {
   const outL = new Float32Array(left.length);
   const outR = new Float32Array(right.length);

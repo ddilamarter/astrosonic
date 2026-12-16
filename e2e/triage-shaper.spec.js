@@ -77,8 +77,8 @@ const resetModule = async (page, mod) => {
 };
 const boot = async (page) => {
   await page.goto('/', { waitUntil: 'networkidle' });
-  // Boot default session (real key from FACTORY_GLOBAL_PRESETS; stale '02-pulsar-whistle' was removed with the preset replacement).
-  await page.locator('[data-slot="c0-preset-select"]').selectOption('01-andromeda-saxophone');
+  // Boot default session (real key from FACTORY_GLOBAL_PRESETS; '01-andromeda-saxophone' was removed with the 26-preset conversion).
+  await page.locator('[data-slot="c0-preset-select"]').selectOption('01-battlefield-crackle');
   for (const m of SHAPER_MODULES) await resetModule(page, m);
   // Transport is the global Spacebar toggle (App.jsx). Blur any focused control first so Space is not swallowed.
   await page.evaluate(() => document.activeElement?.blur?.());
@@ -129,7 +129,15 @@ test.describe('SHAPER_TRIAGE sweep auditor (Watch + Listen)', () => {
       const swing = on.audio.stereoSwing;
       // Overdrive: saturation compresses linear envDepth while modulating harmonics, so spectral relZcrDepth also counts.
       const dRelZcr = Math.abs((on.audio.relZcrDepth ?? 0) - (off.audio.relZcrDepth ?? 0));
-      const audioMoved = dEnv > 0.02 || zcrDelta > 0.08 || (swing > 0.22 && zcrDelta > 0.02) || (mod.id === 'overdrive' && (dRelZcr > 0.04 || (on.audio.relZcrDepth ?? 0) > 0.12));
+      // 10 DELAY dub-throw: wet/feedback modulates the echo tail (no envelope or ZCR jump), so spectral relZcrDepth and
+      // the echo-tail RMS delta (on.totalRms vs off.totalRms) are the audible signature.
+      const dTail = Math.abs((on.audio.totalRms ?? 0) - (off.audio.totalRms ?? 0)) / Math.max(off.audio.totalRms ?? 0, 1e-6);
+      // Echo-tail check: the live targetFeedback tap is absent with SHAPER OFF and moves with SHAPER ON 4/4 (additive OR branch).
+      const dlyTap = mod.id === 'delay' ? await shaperCall(page, 'captureLiveDspTrajectory', [mod.id, FOUR_FOUR_MS]) : null;
+      const echoTapOn = (dlyTap?.sampleCount ?? 0) >= 3 && (dlyTap?.dspSpan ?? 0) > 0.05;
+      const audioMoved = dEnv > 0.02 || zcrDelta > 0.08 || (swing > 0.22 && zcrDelta > 0.02)
+        || (mod.id === 'overdrive' && (dRelZcr > 0.04 || (on.audio.relZcrDepth ?? 0) > 0.12))
+        || (mod.id === 'delay' && (dRelZcr > 0.05 || dTail > 0.05 || echoTapOn));
       const audioOk = audible && (mod.id === 'pan' ? swing > 0.08 : audioMoved);
       await record(mod, 'SHAPER ON 4/4 audio', audioOk, '-', `swing=${fmt(on.audio.stereoSwing)} dEnv=${fmt(on.audio.envDepth - off.audio.envDepth)} zcr=${fmt(on.audio.zcrHz, 1)}/${fmt(off.audio.zcrHz, 1)} relZcr=${(on.audio.relZcrDepth ?? 0).toFixed(3)} rms=${fmt(on.audio.totalRms, 4)}`);
       // 3. FREE WAVE: RATE 15 vs 85.

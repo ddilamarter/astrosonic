@@ -2,7 +2,7 @@
  * Sub-C EOSS: live SynthEngine Master Bus full-chain contract. Drives the real live graph through a
  * recording AudioContext and asserts edge-by-edge that no track / sum / reverb / legacy-EQ path bypasses
  * masterBusEngine, that Master EQ / COMP / SPATIAL / LIMITER updates reach the nodes feeding masterGainNode,
- * and that [ RAW ] relays dry = 1 / wet = 0.
+ * and that [ RAW ] keeps the C3 bus active (dry = 0 / wet = 1, same as FX).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createEossSynth, makeTrack, removeAudioStub } from '../utils/eossHarness.js';

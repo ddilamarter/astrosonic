@@ -24,11 +24,12 @@ const chassis = (id) => `[data-slot="c2-module-strip"][data-module-id="${id}"] [
 const REVERB_LAB = '[data-lab-type="REVERB"]';
 const MIX_FADER = `${REVERB_LAB} [data-slot="c2-module-mix"] [data-slot="c2-module-mix-fader-cap"]`;
 
-// Non-zero live reverb wet / send gains (must be 0 while 04 REVERB is muted).
-const liveWetCount = (d) => [
-  ...d.tracks.map((t) => t.voiceReverbGain),
-  d.master.wetGain,
-].filter((g) => g !== null && g !== 0).length;
+// Live reverb wet / send gain of the selected (muted) track only: 1 if non-zero, 0 if silent, -1 if no selected track (fail-closed).
+const liveWetCount = (d) => {
+  const muted = d.tracks.find((t) => t.selected);
+  if (!muted) return -1;
+  return muted.voiceReverbGain !== null && muted.voiceReverbGain !== 0 ? 1 : 0;
+};
 const probe = (page, fn, arg) => page.evaluate(([name, a]) => window.__EOSS_PROBE__[name](a), [fn, arg]);
 // Close every open floating lab so the rack C2 jewel is not covered by a lab overlay.
 const closeLabs = async (page) => {

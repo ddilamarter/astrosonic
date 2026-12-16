@@ -87,4 +87,30 @@ describe('Sub-C EOSS: Zone C1 Track Exciter routing (RFC-002 Slice 2A)', () => {
     expect(cfgFor(undefined).vaultRawRoute).toBe(true);
     expect(cfgFor('bogus').exciterMode).toBe('harmonic');
   });
+
+  it('stockRawRoute: stock psr-vela with every C2 idle is harmonic-only and never sets isBypassed', () => {
+    const { synth } = createEossSynth();
+    const base = makeTrack({ id: 'stock-route', dataType: STOCK_ID, mappingModules: { pitch: { enabled: false } } });
+    const cfgFor = (exciterMode) => synth._buildTrackConfig(withMode(base, exciterMode), { rackBypassed: false });
+    const harmonic = cfgFor('harmonic');
+    expect(harmonic.stockRawRoute).toBe(true);
+    expect(harmonic.isBypassed).toBe(false);
+    expect(harmonic.vaultRawRoute).toBe(false);
+    for (const mode of NON_HARMONIC_MODES) {
+      const cfg = cfgFor(mode);
+      expect(cfg.stockRawRoute).toBe(false);
+      expect(cfg.isBypassed).toBe(false);
+    }
+  });
+
+  it.each(NON_HARMONIC_MODES)('%s stock all-C2-off: exciter renders distinct from the RAW route (not the stock RAW calibration)', async (exciterMode) => {
+    const idle = { pitch: { enabled: false } };
+    const { synth: rawSynth } = createEossSynth();
+    const [rawL] = await renderStereo(rawSynth, makeTrack({ id: `stock-raw-${exciterMode}`, dataType: STOCK_ID, mappingModules: idle }), { rackBypassed: true });
+    const { synth: excSynth } = createEossSynth();
+    const [excL] = await renderStereo(excSynth, withMode(makeTrack({ id: `stock-exc-${exciterMode}`, dataType: STOCK_ID, mappingModules: idle }), exciterMode), { rackBypassed: false });
+    let maxDiff = 0;
+    for (let i = 0; i < Math.min(rawL.length, excL.length); i++) maxDiff = Math.max(maxDiff, Math.abs(rawL[i] - excL[i]));
+    expect(maxDiff).toBeGreaterThan(1e-3);
+  });
 });

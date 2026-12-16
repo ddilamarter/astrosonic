@@ -42,7 +42,7 @@
 - **Self-Regulating Micro-Loop:** During active debugging or edits, run ONLY targeted tests with compressed output: `npx vitest related <file> --run --reporter=dot` or `npx playwright test e2e/<spec>.spec.js --retries=0 --reporter=line`. Never run full suites mid-loop.
 - **No Assertion Cheating or Sleeps:** Never delete, skip, or weaken existing assertions to force a green exit. Never use `page.waitForTimeout`; use web-first Playwright assertions (`toBeVisible`, `toHaveText`) or deterministic probe polls.
 - **Final Verification Gate:** Once the targeted check passes, run `npm run test:eoss -- --reporter=dot` and `npm run test:e2e -- --reporter=line` once before reporting completion. Fix every failure.
-- **Audit Gate (DSP / Deck / Primitive):** Any change to `src/dsp/**`, `src/components/Deck/**`, or `src/components/Primitives/**` MUST pass `npm run test:audit` at `24/24 PASS` before requesting user UAT. If the output prints `GATE STATUS: BLOCKED`, DO NOT RUN MANUAL UAT.
+- **Audit Gate (DSP / Deck / Primitive):** Any change to `src/dsp/**`, `src/components/Deck/**`, or `src/components/Primitives/**` MUST pass `npm run test:audit` at `30/30 PASS` before requesting user UAT. If the output prints `GATE STATUS: BLOCKED`, DO NOT RUN MANUAL UAT.
 - **Test Harness Scope:** Keep every new test file under 150 lines. EOSS unit tests belong in `src/test/eoss/` (reusing `src/test/utils/dspAnalyzer.js` and `src/test/utils/eossHarness.js`). Playwright E2E specs live in `e2e/` (auto-starts port 3000; never start servers manually).
 
 ## RATIFIED MODULES (DO NOT MODIFY WITHOUT EXPLICIT PM UNLOCK)
@@ -51,3 +51,12 @@
 - `src/dsp/midWiden.js`
 - `src/components/Deck/drawers/OverdriveDrawerView.jsx`
 - `src/components/Deck/drawers/PanDrawerView.jsx`
+
+## Signal-Chain Block Diagram & Truth Rules (Non-Negotiable)
+- **C0 (Global Transport & Harmonic Framing):** `bars`, `tempo`/BPM, and `key`/scale apply globally across C1, C2, and C3 as timing and pitch context. C0 never acts as an unannounced DSP shaper or bypass override.
+- **C1 Observatory (Zero-DSP Baseline):** Plays the zero-DSP baseline sound of genuine `observed_archive` telemetry. No hidden extra voices/oscillators during audition or playback, and no unannounced signal-chain branches.
+- **C1 Track (Tilt EQ & Allowed Track Exciters):** Track-level DSP is limited to **Tilt EQ** and **C1 Track Exciters** (treated as equivalent/allowed at the C1 Track stage). No hidden non-module synthesis/envelope rewrites or silent drops across live, offline, visualizer, or export paths without explicit contract clarity.
+- **C2 Rack & Modules (Individual Controls + Convenience "Mute All"):** Each C2 module is individually on or off. The rack bypass/mode toggle (`[ FX ACTIVE ]` / `[ RAW ]` / "mute all") acts strictly as a convenience that auto-offs/bypasses the C2 modules—no hidden synthesis/shaping divergence when all modules are off ("off = off").
+- **C3 Bus / Output (Individual Controls):** Each C3 module is controlled individually; there is no "all off" toggle. Live vs. offline bus/gain/pad behavior and test assertions must not contradict each other.
+- **Visualizer Truth:** The visualizer must reflect the actual signal/buffer/stage at the active view without unannounced divergence between sound and meter.
+- **Anti-Corner-Cutting & Verification Rule:** Never leave parity tests skipped (`it.skip`) or hollow (discarding compared renders) to mask mismatches, and never rely on prose alone—back rule and DSP/routing changes with automated tests and `SCOUT_DOSSIER.md` updates.

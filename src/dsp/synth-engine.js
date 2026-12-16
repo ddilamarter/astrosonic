@@ -310,6 +310,16 @@ export function resolveTrackFlags(track, globalConfig) {
 }
 
 /**
+ * True when every Zone C2 module on the track is idle (pitch counts as live only with enabled and mix > 0).
+ * Independent of rackBypassed: used so C1 Tilt holds across the [ RAW ] / [ FX ACTIVE ] toggle.
+ */
+export function isC2IdleTrack(track) {
+    const mm = (track && track.mappingModules) || {};
+    const pitchLive = Boolean(mm.pitch && mm.pitch.enabled) && dspMixWet(mm.pitch?.mix) > 0;
+    return !pitchLive && !TRACK_FLAG_MODULES.some((k) => k !== 'pitch' && Boolean(mm[k] && mm[k].enabled));
+}
+
+/**
  * 04 REVERB live parameters for ONE track. Single mapping shared by the per-voice insert (updateLiveTrackReverb)
  * and the selected-track bus. enabled honours RAW via resolveTrackFlags; the shaper target is the global UI selector.
  */
@@ -1067,11 +1077,18 @@ export class SynthEngine {
      */
     _applyVoiceTilt(voice, track, flags) {
         if (!voice || !voice.tiltLow || !voice.tiltHigh || !this.audioCtx) return;
-        const pct = flags && flags.isBypassed ? 0 : Number(track?.mixer?.tilt ?? 0);
+        // RAW strips C2 modules only: with every C2 module idle the track tilt holds across the RAW toggle.
+        const stripTilt = Boolean(flags && flags.isBypassed) && !isC2IdleTrack(track);
+        const pct = stripTilt ? 0 : Number(track?.mixer?.tilt ?? 0);
         const { tiltDb } = computeTiltShelfParams(pct);
         const now = this.audioCtx.currentTime;
         voice.tiltLow.gain.setTargetAtTime(-tiltDb, now, 0.02);
         voice.tiltHigh.gain.setTargetAtTime(tiltDb, now, 0.02);
+        // Dry wire shelves (RAW relay path) carry the same gains so the RAW toggle keeps the tilted sound.
+        if (voice.dryTiltLow && voice.dryTiltHigh) {
+            voice.dryTiltLow.gain.setTargetAtTime(-tiltDb, now, 0.02);
+            voice.dryTiltHigh.gain.setTargetAtTime(tiltDb, now, 0.02);
+        }
     }
 
     /**
@@ -1628,7 +1645,18 @@ export class SynthEngine {
 
         // Dry wire: filterNode → dryGainNode → gainNode
         filterNode.connect(dryGainNode);
-        dryGainNode.connect(gainNode);
+        // C1 TILT on the dry wire (RAW relay): same shelves as the wet chain, so tilt holds when C2 is idle.
+        const dryTiltLow = ctx.createBiquadFilter();
+        dryTiltLow.type = 'lowshelf';
+        dryTiltLow.frequency.setValueAtTime(350, now);
+        dryTiltLow.gain.setValueAtTime(0, now);
+        const dryTiltHigh = ctx.createBiquadFilter();
+        dryTiltHigh.type = 'highshelf';
+        dryTiltHigh.frequency.setValueAtTime(1800, now);
+        dryTiltHigh.gain.setValueAtTime(0, now);
+        dryGainNode.connect(dryTiltLow);
+        dryTiltLow.connect(dryTiltHigh);
+        dryTiltHigh.connect(gainNode);
         
         // Wet FX chain: filterNode → preFilterDriveNode → formantFilterNode → preDriveGain → [10 modules] → pannerNode → wetGainNode → gainNode
         filterInputNode.connect(filterNode);
@@ -1752,7 +1780,7 @@ export class SynthEngine {
             filterInputNode, filterNode, preFilterDryGain, preFilterDriveGain, preFilterDriveNode, preFilterCompGain, preFilterWetGain,
             formantFilterNode, preDriveGain, preHpf, midFocusEq, driveNode, postLpf, eqLow, eqLowMid, eqMid, eqHighMid, eqHigh,
             dynComp,
-            tiltLow, tiltHigh,
+            tiltLow, tiltHigh, dryTiltLow, dryTiltHigh,
             delayIn, delayDry, delayNode, delayFeedback, delayWet, delayOut,
             baseDelayFb: delayFeedback.gain.value,
             eqNodes: {
@@ -2867,7 +2895,7 @@ export class SynthEngine {
         if (voice.pitchWetGain) { try { voice.pitchWetGain.disconnect(); } catch (e) {} voice.pitchWetGain = null; }
         [
             voice.filterNode, voice.preDriveGain, voice.preHpf, voice.midFocusEq, voice.driveNode, voice.postLpf, voice.eqLow, voice.eqLowMid, voice.eqMid, voice.eqHighMid, voice.eqHigh,
-            voice.dynComp, voice.tiltLow, voice.tiltHigh,
+            voice.dynComp, voice.tiltLow, voice.tiltHigh, voice.dryTiltLow, voice.dryTiltHigh,
             voice.delayIn, voice.delayDry, voice.delayNode, voice.delayFeedback, voice.delayWet, voice.delayOut,
             voice.reverbIn, voice.reverbDry, voice.reverbConvolver, voice.reverbDampFilter, voice.reverbGain, voice.reverbOut,
             voice.gateNode, voice.pannerNode, voice.gainNode, voice.analyser
@@ -3386,6 +3414,14 @@ export class SynthEngine {
         // Zone C1 EXCITER: non-harmonic exciters bypass the Vault RAW preview so they actually render (mirrors TerraSonic).
         const exciterMode = EXCITER_MODES.includes(track?.exciterMode) ? track.exciterMode : 'harmonic';
         cfg.vaultRawRoute = String(track?.dataType || '').startsWith('custom_') && !anyC2Active && exciterMode === 'harmonic';
+        // Stock all-C2-off parity: a stock track with every C2 module idle and a harmonic exciter renders through the RAW
+        // calibration (0.25 peak per channel). Derived only: cfg.isBypassed (the hard RAW relay) is untouched.
+        // Effective idle matches the mix-0 == module-off convention used by mapPitch / mapFilter / mapDensity.
+        const pitchLive = flags.pitch && dspMixWet(mm.pitch?.mix) > 0;
+        const stockC2Live = pitchLive || TRACK_FLAG_MODULES.some((k) => k !== 'pitch' && Boolean(flags[k]));
+        cfg.stockRawRoute = !cfg.isBypassed && !cfg.vaultRawRoute && !stockC2Live && exciterMode === 'harmonic';
+        // C1 TILT holds across the RAW toggle whenever every C2 module on the track is idle (independent of rackBypassed).
+        cfg.tiltC2Idle = isC2IdleTrack(track);
         // C1 TILT (-100..+100 %). RAW bypass is applied in _renderTrackPCM via isBypassed.
         cfg.tilt = Math.max(-100, Math.min(100, Number(track?.mixer?.tilt) || 0));
         // Zone C1 EXCITER: HARMONIC (default) is a bypass; the domain comes from the track's dataset category.
@@ -3980,7 +4016,7 @@ export class SynthEngine {
         // (no processFreq slew, no offline biquad filters, no mono-bass HP, no M/S matrix).
         // Applies unity center stereo pan so each channel peaks at 0.25 (mono buffer peak).
         // RAW mode ALWAYS uses C0 conductorScale (ignoring Track Pitch module scale overrides).
-        if (config && (config.isBypassed || config.vaultRawRoute)) {
+        if (config && (config.isBypassed || config.vaultRawRoute || config.stockRawRoute)) {
             // C0 conductorScale drives tonic; bpm/bars fall back to the tempo/timeStretch keys carried by globalConfig.
             const rawParams = resolveRawRenderParams({
                 datasetId: st.currentDataType,
@@ -3996,6 +4032,8 @@ export class SynthEngine {
             const samples = rawParams.samples;
             if (samples && samples.length > 0) {
                 const monoRaw = renderRawLoopBuffer(rawParams);
+                // C1 TILT applies only on the stock all-C2-off route (RAW relay and Vault route stay tilt-free). 0% is an exact no-op.
+                if (config.tiltC2Idle) applyTiltPCM(monoRaw, Number(config.tilt) || 0);
                 // Unity center stereo pan: cos(π/4) = sin(π/4) = √2/2, comp = √2 so each channel peaks at 0.25
                 const panLawComp = Math.sqrt(2);
                 const halfSqrt2 = 1 / Math.sqrt(2);
@@ -4032,7 +4070,7 @@ export class SynthEngine {
         const PROCEDURAL_STOCK_TYPES = new Set([
             'sdo-quiet', 'sdo-flare', 'sdo-cme', 'pulsar-vela', 'pulsar-crab', 'pulsar-grs1915', 'magnetar-sgr',
             'solar-parker', 'exo-hd189733b', 'exo-trappist', 'exo-kepler', 'exo-wasp', 'plasma-juno', 'plasma-cassini',
-            'transient-kic', 'cmb-planck', 'voyager-plasma', 'smbh-perseus', 'frb-repeater', 'quasar-3c273'
+            'transient-kic', 'cmb-planck', 'voyager-plasma', 'frb-repeater'
         ]);
         const isProceduralStock = PROCEDURAL_STOCK_TYPES.has(st.currentDataType) || st.currentDataType.startsWith('ligo');
         const twoPassStockRender = densityGridActive && isProceduralStock;
@@ -4609,31 +4647,6 @@ export class SynthEngine {
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
-        else if (st.currentDataType === 'smbh-perseus') {
-            let p1 = 0, p2 = 0;
-            const subDrone = tonicFreq * 0.0625 * octMultiplier;
-            const s1 = {val: subDrone}, s2 = {val: subDrone * 2.0}, sVel = {val: 0};
-
-            for (let i = 0; i < audioDataSize; i++) {
-                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
-                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
-                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
-                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
-                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
-
-                const t = i / audioDataSize;
-                const ripple = 0.5 + 0.5 * Math.sin(2 * Math.PI * t * (2.0 * totalBars));
-                const rawEnv = (telemetryData[i] = processSlew(processInvert(ripple)));
-
-                p1 += (processFreq(subDrone + (ripple * 8 * dspState.pitchDepth), s1) / 44100) * Math.PI * 2;
-                p2 += (processFreq((subDrone * 2.0) + (ripple * 16 * dspState.pitchDepth), s2) / 44100) * Math.PI * 2;
-
-                const cavernAir = (seededRandom() * 2 - 1) * 0.05 * ripple;
-                const tone = (Math.sin(p1) * 0.75) + (Math.sin(p2) * 0.3) + cavernAir;
-                const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
-                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
-            }
-        }
         else if (st.currentDataType === 'frb-repeater') {
             let p1 = 0;
             const tonicFRB = tonicFreq * octMultiplier;
@@ -4658,31 +4671,6 @@ export class SynthEngine {
                 const radioStatic = (seededRandom() * 2 - 1) * 0.1 * burstEnv;
                 const tone = (Math.sin(p1) * 0.85 + radioStatic) * burstEnv;
                 const amp = tone * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
-                audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
-            }
-        }
-        else if (st.currentDataType === 'quasar-3c273') {
-            let p1 = 0, p2 = 0;
-            const tonicQuasar = tonicFreq * 0.5 * octMultiplier;
-            const s1 = {val: tonicQuasar}, s2 = {val: tonicQuasar * modalFifthRatio}, sVel = {val: 0};
-
-            for (let i = 0; i < audioDataSize; i++) {
-                dspState.pitchDepth += (targetPDepth - dspState.pitchDepth) * paramSlewAlpha;
-                dspState.filtCutoff += (targetFCutoff - dspState.filtCutoff) * paramSlewAlpha;
-                dspState.filtDepth += (targetFDepth - dspState.filtDepth) * paramSlewAlpha;
-                dspState.slewAttack += (targetSlewAttack - dspState.slewAttack) * paramSlewAlpha;
-                dspState.slewDecay += (targetSlewDecay - dspState.slewDecay) * paramSlewAlpha;
-
-                const t = i / audioDataSize;
-                const flicker = 0.55 + 0.3 * Math.sin(2 * Math.PI * t * 3.5) + 0.15 * (seededRandom() - 0.5);
-                const rawEnv = (telemetryData[i] = processSlew(processInvert(Math.max(0.05, Math.min(1.0, flicker)))));
-
-                const f1 = tonicQuasar * (1.0 + (flicker * dspState.pitchDepth * 0.4));
-                p1 += (processFreq(f1, s1) / 44100) * Math.PI * 2;
-                p2 += (processFreq(f1 * modalFifthRatio, s2) / 44100) * Math.PI * 2;
-
-                const relativisticChirp = (Math.sin(p1) * 0.6) + (Math.sin(p2) * 0.35);
-                const amp = relativisticChirp * processVelocity(rawEnv, sVel) * processDensity(i, rawEnv);
                 audioData[i] = applySVF(amp, getCutoffHz(rawEnv));
             }
         }
@@ -5025,7 +5013,7 @@ export class SynthEngine {
           }, arpBase);
         }
         // C1 TILT (offline mirror of the live shelves): same coefficients, RAW bypasses. Pre-pan mono PCM.
-        applyTiltPCM(audioData, Number(config && config.tilt != null ? config.tilt : 0), { bypass: Boolean(config && config.isBypassed) });
+        applyTiltPCM(audioData, Number(config && config.tilt != null ? config.tilt : 0), { bypass: Boolean(config && config.isBypassed) && !config.tiltC2Idle });
 
         this.applyStereoPan(st, config);
 

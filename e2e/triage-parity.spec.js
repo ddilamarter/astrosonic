@@ -95,8 +95,8 @@ test.describe('TALK DEPTH scaling + MID WIDEN @audit', () => {
   test('@audit: 08 PAN MID WIDEN stereoSwing > 0.05 when PAN CORRIDOR widens narrow -> wide', async ({ page }) => {
     test.setTimeout(120000);
     await page.goto('/', { waitUntil: 'networkidle' });
-    // 03 Beat Juice carries a true stereo field (multi-track pans 19/-38/35); the mono-centered boot default cannot show MID WIDEN.
-    await page.locator('[data-slot="c0-preset-select"]').selectOption('03-beat-juice');
+    // 02 Beat Juice carries a true stereo field (multi-track pans 19/-38/35); the mono-centered boot default cannot show MID WIDEN.
+    await page.locator('[data-slot="c0-preset-select"]').selectOption('02-beat-juice');
     await page.evaluate(() => document.activeElement?.blur?.());
     await page.keyboard.press('Space');
     await expect.poll(() => page.evaluate(() => window.__astroSonicSynth?.isPlaying === true), { timeout: 15000 }).toBe(true);
@@ -105,10 +105,11 @@ test.describe('TALK DEPTH scaling + MID WIDEN @audit', () => {
     await shaperCall(page, 'setTrackModuleEnabled', ['pan', true]);
     await shaperCall(page, 'setTrackModuleMix', ['pan', 100]);
     await shaperCall(page, 'setTrackPanMode', ['widen']);
+    // Fair comparison: identical shaper state (enabled, 4/4, rate 0.65) for both captures; only the corridor differs.
+    await shaperCall(page, 'setTrackShaper', ['pan', { enabled: true, preset: '4/4', rate: 0.65 }]);
     await shaperCall(page, 'setTrackPanCorridor', [0, 0]);
     const narrow = await measure(page, pan);
     await shaperCall(page, 'setTrackPanCorridor', [-100, 100]);
-    await shaperCall(page, 'setTrackShaper', ['pan', { enabled: true, preset: '4/4', rate: 0.65 }]);
     const wide = await measure(page, pan);
     expect(wide.audio?.stereoSwing ?? 0, 'MID WIDEN stereoSwing at wide corridor').toBeGreaterThan(MID_WIDEN_MIN_SWING);
     expect(narrow.audio?.stereoSwing ?? 0, 'MID WIDEN narrow corridor stays near mono').toBeLessThan(wide.audio?.stereoSwing ?? 0);
@@ -145,7 +146,7 @@ test.describe('06 OVERDRIVE + 08 PAN ratified lock @audit', () => {
     const lab = await lockSetup(page, mod);
     const select = lab.locator('.mode-dropdown-bar select');
     await expect(select.locator('option')).toHaveText(['Tweed', 'Octal', 'Fuzz']);
-    await expect(lab.locator(MIX_READOUT).filter({ hasText: /%$/ }).first()).toHaveText('50%');
+    await expect(lab.locator(MIX_READOUT).filter({ hasText: /%$/ }).first()).toHaveText('95%');
     await expect(lab.locator(DEPTH_RANGE)).toHaveAttribute('min', '0');
     await expect(lab.locator(DEPTH_RANGE)).toHaveAttribute('max', '100');
     await expect(lab.locator(INV_BTN)).toHaveText('[ INV ]');

@@ -20,14 +20,20 @@ describe('Chunk 1: Filter + Stereo Field drag / settle lifecycle', () => {
   let live;
   let spies;
   let id;
+  let pendingFrames;
 
   beforeEach(() => {
     originalTracks = useAppStore.getState().tracks;
     regenerated = [];
     live = [];
+    pendingFrames = new Set();
     spies = [
       vi.spyOn(irModule, 'getSharedIREngine').mockReturnValue({}),
-      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0)),
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+        const handle = setTimeout(() => { pendingFrames.delete(handle); cb(0); }, 0);
+        pendingFrames.add(handle);
+        return handle;
+      }),
       vi.spyOn(SynthEngine.prototype, 'initAudioContext').mockImplementation(() => {}),
       vi.spyOn(SynthEngine.prototype, 'generateCosmicData').mockResolvedValue(undefined),
       vi.spyOn(SynthEngine.prototype, 'regenerateTrackBuffer').mockImplementation(async (track) => { regenerated.push(track.id); }),
@@ -40,9 +46,14 @@ describe('Chunk 1: Filter + Stereo Field drag / settle lifecycle', () => {
     ];
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     endParamGesture('filter');
     endParamGesture('pan');
+    // Drain pending mocked rAF callbacks (useSynthEngine's regen frame) while the spies are still installed, so no
+    // callback can fire after initAudioContext / generateCosmicData are restored.
+    await settle();
+    for (const handle of pendingFrames) clearTimeout(handle);
+    pendingFrames.clear();
     spies.forEach((s) => s.mockRestore());
     useAppStore.setState({ tracks: originalTracks, rackBypassed: false });
   });

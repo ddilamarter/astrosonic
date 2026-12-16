@@ -23,9 +23,9 @@ const memoryStorage = () => {
 };
 globalThis.localStorage = memoryStorage();
 
-describe('v1 Onboarding Pt2: 24-preset factory library', () => {
-  it('ships exactly 24 curated factory presets', () => {
-    expect(Object.keys(FACTORY_GLOBAL_PRESETS).length).toBe(24);
+describe('v1 Onboarding Pt2: 26-preset factory library', () => {
+  it('ships exactly 26 curated factory presets', () => {
+    expect(Object.keys(FACTORY_GLOBAL_PRESETS).length).toBe(26);
   });
 
   it('every preset references only valid registry dataset IDs', () => {
@@ -48,36 +48,37 @@ describe('v1 Onboarding Pt2: 24-preset factory library', () => {
   });
 });
 
-describe('v1 Onboarding Pt2: Andromeda Saxophone OnLoad default', () => {
+describe('v1 Onboarding Pt2: 01 Battlefield Crackle OnLoad default', () => {
   beforeEach(() => {
     useAppStore.getState().applyGlobalPreset(DEFAULT_GLOBAL_PRESET_KEY);
   });
 
-  it('is the boot default preset and uses 75 BPM / 2 bars / D Dorian', () => {
-    expect(DEFAULT_GLOBAL_PRESET_KEY).toBe('01-andromeda-saxophone');
+  it('is the boot default preset and uses 110 BPM / 16 bars / A Minor', () => {
+    expect(DEFAULT_GLOBAL_PRESET_KEY).toBe('01-battlefield-crackle');
     const s = useAppStore.getState();
-    expect(s.globalPresetKey).toBe('01-andromeda-saxophone');
-    expect(s.bpm).toBe(75);
-    expect(s.totalBars).toBe(2);
-    expect(s.scale).toBe('dDorian');
+    expect(s.globalPresetKey).toBe('01-battlefield-crackle');
+    expect(s.bpm).toBe(110);
+    expect(s.totalBars).toBe(16);
+    expect(s.scale).toBe('aMinor');
   });
 
-  it('uses the cosmo-m31-hi single-track patch with the exact master bus values', () => {
+  it('uses the psr-vela single-track patch with the session master bus values', () => {
     const s = useAppStore.getState();
     expect(s.tracks.length).toBe(1);
-    expect(s.tracks[0].dataType).toBe('cosmo-m31-hi');
-    expect(s.tracks[0].toneIndex).toBe(3);
-    expect(s.tracks[0].mixer.tilt).toBe(42);
-    expect(s.masterBus.thresh).toBeCloseTo(-14.5, 3);
-    expect(s.masterBus.ceil).toBe(-0.3);
-    expect(s.masterBus.width).toBe(1);
+    expect(s.tracks[0].dataType).toBe('psr-vela');
+    expect(s.tracks[0].toneIndex).toBe(1);
+    expect(s.tracks[0].mixer.tilt).toBe(0);
+    expect(s.masterBus.thresh).toBeCloseTo(-36, 3);
+    expect(s.masterBus.ceil).toBeCloseTo(-2.5715, 3);
+    expect(s.masterBus.width).toBeCloseTo(1.23, 3);
     expect(s.masterBus.mono).toBe(0);
+    expect(s.masterLimiterMode).toBe('warm');
   });
 });
 
-describe('v1 Onboarding Pt2: 03 Beat Juice multi-track preservation', () => {
+describe('v1 Onboarding Pt2: 02 Beat Juice multi-track preservation', () => {
   it('keeps the 3-track session groove intact', () => {
-    useAppStore.getState().applyGlobalPreset('03-beat-juice');
+    useAppStore.getState().applyGlobalPreset('02-beat-juice');
     const s = useAppStore.getState();
     expect(s.tracks.length).toBe(3);
     expect(s.tracks.map((t) => t.dataType)).toEqual(['psr-vela', 'gw-150914', 'exo-kepler186f']);

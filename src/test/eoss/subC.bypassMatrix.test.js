@@ -12,25 +12,31 @@ import {
 // Enabling payloads for each C2 module (store-default shapes, forced enabled).
 const MODULE_ENABLE = Object.freeze({
   pitch: { enabled: true, register: 0, snap: 0, depth: 50, glide: 0, coarse: 0, fine: 0 },
-  velocity: { enabled: true, sensitivity: 80 },
   filter: { enabled: true, cutoff: 2500, resonance: 1.5 },
   overdrive: { enabled: true, mode: 'silicon', drive: 15, tone: 800, warmth: 5, mix: 50 },
-  eq: { enabled: true, topology: 'api', low: 6, lowMid: -3, mid: 2, highMid: -2, high: 4 },
   pan: { enabled: true, spread: 50, offset: 40 },
   delay: { enabled: true, time: '1/8', feedback: 30, mix: 30 },
   density: { enabled: true, rate: 4 },
-  reverb: { enabled: true, mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25 }
+  reverb: { enabled: true, mode: 'conv', irId: 'observatory', preDelay: 12, decay: 1.4, size: 35, lowCut: 150, mix: 25 },
+  arpeggiator: { enabled: true, direction: 'up', division: '1/16', steps: 4, cascade: 35, shimmer: 0, mix: 100 }
 });
 
-// Live CV matrix (telemetry -> pitch detune): RAW must zero every CV attenuverter via _isRackBypassed().
+// Live CV matrix (telemetry -> FLT Cutoff, a live destination in _modDestInfo): RAW must zero every CV attenuverter via _isRackBypassed().
 const CV_MATRIX = Object.freeze({
-  telemetry: { polarity: 'normal', targets: [{ dest: 'PIT Detune', depth: 100, muted: false }] }
+  telemetry: { polarity: 'normal', targets: [{ dest: 'FLT Cutoff', depth: 100, muted: false }] }
 });
 
 const countNonFinite = (channel) => {
   let bad = 0;
   for (let i = 0; i < channel.length; i++) if (!Number.isFinite(channel[i])) bad++;
   return bad;
+};
+
+const maxAbsDiff = (a, b) => {
+  let m = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+  return m;
 };
 
 const buildTrack = (key) => makeTrack({ id: `matrix-${key}`, mappingModules: { [key]: MODULE_ENABLE[key] } });
@@ -60,17 +66,17 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
     expect(measureRmsDb(left)).toBeGreaterThan(-60);
   });
 
-  it.each([...C2_MODULE_KEYS])('%s enabled in FX ACTIVE collapses to RAW baseline', async (key) => {
+  it.each([...C2_MODULE_KEYS])('%s enabled in FX ACTIVE engages the chain, and RAW collapses to the RAW baseline', async (key) => {
     const { synth } = createEossSynth();
     const track = buildTrack(key);
-
-    // Step 1: FX ACTIVE (module engaged; pass is meaningful only if the chain actually runs).
-    useAppStore.setState({ rackBypassed: false });
-    await renderStereo(synth, track, { rackBypassed: false });
-
-    // Step 2: RAW (rackBypassed: true) on the same track; assert against baseline.
-    const [testL, testR] = await renderStereo(synth, track, { rackBypassed: true });
     const [rawL] = rawBaseline;
+
+    // Step 1: FX ACTIVE. The render is asserted (not discarded): the module must audibly change the buffer.
+    const [fxL] = await renderStereo(synth, track, { rackBypassed: false });
+    expect(maxAbsDiff(fxL, rawL), 'FX ACTIVE must differ from RAW baseline').toBeGreaterThan(1e-4);
+
+    // Step 2: RAW (rackBypassed: true) on the same track must collapse onto the baseline.
+    const [testL, testR] = await renderStereo(synth, track, { rackBypassed: true });
 
     expect(Math.abs(measureRmsDb(testL) - measureRmsDb(rawL))).toBeLessThan(0.1);
     expect(Math.abs(estimateFundamentalHz(testL, EOSS_SR) - estimateFundamentalHz(rawL, EOSS_SR))).toBeLessThan(0.5);
@@ -87,24 +93,32 @@ describe('Sub-C EOSS bypass matrix: psr-vela RAW vs FX ACTIVE per C2 module', ()
     expect(measureRmsDb(fxL)).toBeGreaterThan(-60);
   });
 
-  it('live strip under RAW: dry = 1.0, wet = 0.0, and every CV attenuverter depth is zeroed', () => {
+  it('live strip under RAW: C2 relay dry = 1.0 / wet = 0.0; CV bySource + attenuverters zeroed; FX restores depth', () => {
     const { synth } = createEossSynth();
     synth.initAudioContext();
     const track = makeTrack({ id: 'matrix-cv', modulationMatrix: CV_MATRIX });
-    const globalConfig = { rackBypassed: true, scale: 'cMinorPent' };
-
     synth.createTrackChannelStrip(track.id, track);
     const voice = synth.trackVoices.get(track.id);
     expect(voice).toBeDefined();
 
-    synth._syncVoiceFromTrack(voice, track, globalConfig);
+    // FX control leg: the stored depth must be non-zero so the RAW zeroing below is meaningful.
+    synth._syncVoiceFromTrack(voice, track, { rackBypassed: false, scale: 'cMinorPent' });
+    synth.updateLiveModDepth(track.id, 'FLT Cutoff', 100, 'telemetry');
+    const fxAtt = voice.modNodes.bySource.telemetry['FLT Cutoff'];
+    expect(fxAtt).toBeDefined();
+    expect(Math.abs(fxAtt.gain.value)).toBeGreaterThan(0);
+
+    // RAW leg.
+    synth._syncVoiceFromTrack(voice, track, { rackBypassed: true, scale: 'cMinorPent' });
     expect(voice.dryGainNode.gain.value).toBe(1.0);
     expect(voice.wetGainNode.gain.value).toBe(0.0);
+    synth.updateLiveModDepth(track.id, 'FLT Cutoff', 100, 'telemetry');
 
-    synth.updateLiveModDepth(track.id, 'PIT Detune', 100, 'telemetry');
-    const attenuverters = voice.modNodes?.attenuverters || {};
-    for (const node of Object.values(attenuverters)) {
-      expect(node.gain.value).toBe(0);
-    }
+    const sourceAtts = Object.values(voice.modNodes.bySource.telemetry || {});
+    expect(sourceAtts.length).toBeGreaterThan(0);
+    for (const att of sourceAtts) expect(att.gain.value).toBe(0);
+    const attenuverters = Object.values(voice.modNodes.attenuverters || {});
+    expect(attenuverters.length).toBeGreaterThan(0);
+    for (const att of attenuverters) expect(att.gain.value).toBe(0);
   });
 });

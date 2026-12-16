@@ -6,7 +6,7 @@ import { useAppStore } from '../../store/useAppStore.js';
 // Five-step spotlight tour. Each step targets an existing data-slot; the spotlight is purely visual
 // (pointer-events: none) so the app stays fully interactive underneath.
 export const WALKTHROUGH_STEPS = Object.freeze([
-  { slot: 'conductorTransport', title: 'Conductor Bar', tip: 'Set tempo, key, and loop length in the C0 top bar. Presets live here too.' },
+  { slot: 'conductorTransport', title: 'Conductor Bar', tip: 'C0 global framing: Beats (BPM & TAP) set master tempo and rhythmic subdivisions. Bars (1/2–16 Bars) set the global loop cycle length. Key sets the global root note and scale across all tracks. Presets and Session Save live here too.' },
   { slot: 'launcher-observatory', title: 'Observatory', tip: 'Open the Observatory to pick a real astronomical dataset for the active track.' },
   { slot: 'c2-module-strip', module: 'pitch', title: 'Pitch Module', tip: 'Open PITCH, then engage [ SHAPER ON ] and try FREE WAVE versus 1/4.' },
   { slot: 'c2-master-bypass', title: 'Master FX Bypass', tip: 'RAW bypasses every Rule The Cosmos insert module for an instant A/B against the source.' },

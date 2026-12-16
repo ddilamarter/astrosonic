@@ -99,6 +99,22 @@ const normalizeMasterBusState = (incoming, fallback) => {
     limiterMode: normalizeLimiterMode(src.limiterMode ?? src.masterLimiterMode ?? base.limiterMode),
   };
 };
+// Shared session/preset hydration for the master bus. A .astrosonic masterBus is { spatial, masterLimiterMode, eq, console };
+// legacy flat masterBus snapshots (user presets) are still accepted. Both loadSessionState and applyGlobalPreset use this.
+const hydrateMasterBusSnapshot = (mb, s) => {
+  const src = mb && typeof mb === 'object' ? mb : {};
+  const con = src.console && typeof src.console === 'object' ? src.console : src;
+  const spatialBase = s.spatial || {};
+  return {
+    masterBus: normalizeMasterBusState(con, s.masterBus),
+    masterLimiterMode: normalizeLimiterMode(src.masterLimiterMode ?? src.limiterMode ?? con.limiterMode ?? s.masterLimiterMode),
+    spatial: src.spatial && typeof src.spatial === 'object'
+      ? { ...spatialBase, ...src.spatial }
+      : { ...spatialBase, stereoWidth: Math.round(Number(con.width ?? 1) * 100), monoBass: Number(con.mono ?? 0) },
+    eq: src.eq && typeof src.eq === 'object' ? { ...(s.eq || {}), ...src.eq } : s.eq,
+  };
+};
+
 // Per-lab minimum size floor. Enforced on open and on every rect write, overriding any narrower cached rect.
 const LAB_MIN_SIZE = Object.freeze({ REVERB: Object.freeze({ w: 820, h: 460 }) });
 const enforceLabFloor = (type, rect) => {
@@ -490,7 +506,9 @@ export const useAppStore = create(persist((set, get) => ({
         ? { ...t, dataType: CUSTOM_FALLBACK_DATA_TYPE, modulationMatrix: cloneMatrixForDataType(t.modulationMatrix, CUSTOM_FALLBACK_DATA_TYPE) }
         : t
     ));
-    const selected = tracks.find((t) => t.id === s0.selectedTrackId) || tracks[0];
+    const selected = tracks.find((t) => t.id === preset.selectedTrackId)
+      || tracks.find((t) => t.id === s0.selectedTrackId)
+      || tracks[0];
     set({
       tracks,
       selectedTrackId: selected.id,
@@ -499,9 +517,8 @@ export const useAppStore = create(persist((set, get) => ({
       totalBars: Number(gt.totalBars) || s0.totalBars,
       scale: gt.scale || s0.scale,
       masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s0.masterVolume)),
-      masterBus: normalizeMasterBusState(mb, s0.masterBus),
-      masterLimiterMode: normalizeLimiterMode(mb.limiterMode ?? mb.masterLimiterMode ?? s0.masterLimiterMode),
-      spatial: { ...s0.spatial, stereoWidth: Math.round(Number(mb.width ?? 1) * 100), monoBass: Number(mb.mono ?? 0) },
+      ...hydrateMasterBusSnapshot(mb, s0),
+      visualizerSource: ['track', 'master'].includes(preset.visualizerSource) ? preset.visualizerSource : s0.visualizerSource,
       globalPresetKey: presetKey,
       userGlobalPresets: user,
     });
@@ -921,7 +938,6 @@ export const useAppStore = create(persist((set, get) => ({
       };
     });
     const selected = tracks.find((t) => t.id === d.selectedTrackId) || tracks[0];
-    const merge = (cur, inc) => (inc && typeof inc === 'object' ? { ...cur, ...inc } : cur);
     return {
       isPlaying: false,
       activeModal: null,
@@ -938,10 +954,7 @@ export const useAppStore = create(persist((set, get) => ({
       totalBars: Number(gt.totalBars) || s.totalBars,
       scale: gt.scale || s.scale,
       masterVolume: Math.max(0, Math.min(100, Number.isFinite(Number(gt.masterVolume)) ? Number(gt.masterVolume) : s.masterVolume)),
-      masterBus: normalizeMasterBusState(mb, s.masterBus),
-      masterLimiterMode: normalizeLimiterMode(mb.limiterMode ?? mb.masterLimiterMode ?? s.masterLimiterMode),
-      spatial: merge(s.spatial, mb.spatial),
-      eq: merge(s.eq, mb.eq),
+      ...hydrateMasterBusSnapshot(mb, s),
       sessionMetadata: d.sessionMetadata && typeof d.sessionMetadata === 'object' ? { ...d.sessionMetadata } : {},
       visualizerSource: ['track', 'master'].includes(d.visualizerSource) ? d.visualizerSource : s.visualizerSource
     };
