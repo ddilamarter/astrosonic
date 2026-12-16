@@ -5,10 +5,10 @@ export const SESSION_PRESETS_B = {
     "id": "10-galactic-whalesong",
     "name": "10 Galactic Whalesong",
     "globalTransport": {
-      "bpm": 75,
-      "totalBars": 4,
+      "bpm": 40,
+      "totalBars": 16,
       "scale": "aMinor",
-      "masterVolume": 85
+      "masterVolume": 31
     },
     "masterBus": {
       "spatial": {
@@ -49,7 +49,7 @@ export const SESSION_PRESETS_B = {
         "limiterEnabled": true,
         "width": 1,
         "mono": 139.50010299682617,
-        "push": 5.8500000000000005,
+        "push": 5,
         "ceil": -0.3,
         "limiterMode": "clean"
       }
@@ -120,8 +120,8 @@ export const SESSION_PRESETS_B = {
             "enabled": true,
             "register": -2,
             "snap": 10,
-            "depth": 0,
-            "glide": 50,
+            "depth": 19,
+            "glide": 145,
             "glideMode": "glide",
             "coarse": 0,
             "fine": 0,
@@ -244,9 +244,9 @@ export const SESSION_PRESETS_B = {
           },
           "delay": {
             "enabled": true,
-            "time": "1/16",
+            "time": "1/2",
             "feedback": 65,
-            "mix": 100,
+            "mix": 15,
             "soundShaper": {
               "enabled": false,
               "preset": "4/4",
@@ -269,18 +269,18 @@ export const SESSION_PRESETS_B = {
           "density": {
             "enabled": true,
             "rate": 2,
-            "mix": 100,
+            "mix": 43,
             "shift": 0,
             "grooveLock": false,
             "grooveSlices": 0,
             "grooveSeed": 0,
             "grooveSteps": [
               "normal",
+              "accent",
               "normal",
-              "normal",
-              "normal",
-              "normal",
-              "normal",
+              "accent",
+              "rest",
+              "rest",
               "normal",
               "normal"
             ],
@@ -299,35 +299,36 @@ export const SESSION_PRESETS_B = {
                 0
               ],
               "contour": "pluck",
-              "rate": 0.4,
-              "depth": -0.75
+              "rate": 0.2,
+              "depth": -0.75,
+              "phraseSync": false
             },
             "thresh": 0,
-            "depth": 47,
-            "gate": 43,
+            "depth": 16,
+            "gate": 95,
             "grid": 2
           },
           "arpeggiator": {
-            "enabled": false,
+            "enabled": true,
             "direction": "up",
-            "division": "1/16",
+            "division": "1/2",
             "steps": 4,
             "cascade": 35,
             "shimmer": 0,
-            "timbre": 0,
-            "mix": 100
+            "timbre": 100,
+            "mix": 12
           },
           "reverb": {
             "mode": "conv",
-            "preset": "Warm Chamber",
-            "preDelay": 18,
-            "decay": 1.65,
-            "size": 46,
-            "diffusion": 62,
-            "lowCut": 90,
-            "highDamp": 2800,
-            "damping": 2800,
-            "mix": 100,
+            "preset": "Infinite Ambient Cloud",
+            "preDelay": 45,
+            "decay": 12.5,
+            "size": 96,
+            "diffusion": 98,
+            "lowCut": 120,
+            "highDamp": 1800,
+            "damping": 1800,
+            "mix": 51,
             "enabled": true,
             "soundShaper": {
               "enabled": false,

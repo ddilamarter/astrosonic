@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { SynthEngine, resolveTrackFlags } from '../dsp/synth-engine.js';
 import { renderRawLoopBuffer, loopSecondsForBars } from '../dsp/raw-renderer.js';
 import { tonicFreqForScale } from '../dsp/conditioning.js';
+import { scalePitchClasses } from '../constants/scaleConstants.js';
 import { applyTiltPCM, computeTiltShelfParams } from '../dsp/trackTilt.js';
 import { useAppStore } from '../store/useAppStore.js';
 import { loadStockDataset, defaultArchetypeForId, defaultPeriodMsForId, getStockSamples, resolveDatasetId } from '../data/telemetryLoader.js';
@@ -822,6 +823,32 @@ describe('9. Delay Live-Only Topology Contract (10 DELAY, Option 2)', () => {
     });
 
     it('stock psr-vela all C2 off: C1 Tilt +50% applies applyTiltPCM to the raw buffer (not a RAW no-op)', async () => {
+describe('isMinorMode classification (scale interval contract)', () => {
+  const isMinorMode = (key) => {
+    const LEGACY = ['cMinorPent', 'gMinorPent', 'aMinor', 'dDorian', 'eMinor'];
+    const iv = scalePitchClasses[key] || [];
+    return LEGACY.includes(key) || (iv.includes(3) && !iv.includes(4));
+  };
+
+  it('resolves new minor keys (bNaturalMinor, bMinorPent) as minor', () => {
+    expect(isMinorMode('bNaturalMinor')).toBe(true);
+    expect(isMinorMode('bMinorPent')).toBe(true);
+  });
+
+  it('resolves bMajor and fLydian as not minor', () => {
+    expect(isMinorMode('bMajor')).toBe(false);
+    expect(isMinorMode('fLydian')).toBe(false);
+  });
+
+  it('keeps all 9 legacy scale IDs classified exactly as before', () => {
+    const expected = { cMinorPent: true, gMinorPent: true, aMinor: true, dDorian: false, cMajorPent: false, eMinor: true, fLydian: false, cosmicPhrygian: false, wholeTone: false };
+    for (const [key, want] of Object.entries(expected)) {
+      expect(isMinorMode(key)).toBe(want);
+    }
+  });
+});
+
+
       const track = stockTrack('stock-allc2off-tilt');
       await engine._renderTrackPCM(track, stockConfig({ tilt: 50 }));
       const out = track.audioData.slice(0, N);

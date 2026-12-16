@@ -83,7 +83,7 @@ export function Header({ triggerBufferUpdate } = {}) {
   ];
 
   return (
-    <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-1.5 flex-nowrap w-full max-w-full">
+    <div className="app-header h-14 px-3 bg-[#0d1117] border-b border-white/10 gap-1.5 flex-nowrap w-full max-w-full" data-slot="c0-conductor-bar">
       {/* C0.1 Brand Hub */}
       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap -ml-1.5 mr-4" data-slot="c0-logo">
         <div className="logo text-base font-bold tracking-widest text-white">
@@ -161,15 +161,55 @@ export function Header({ triggerBufferUpdate } = {}) {
           onChange={(e) => setScale(e.target.value)}
           title="Key / Scale"
         >
-          <option value="cMinorPent">C Minor Pentatonic</option>
-          <option value="gMinorPent">G Minor Pentatonic</option>
-          <option value="aMinor">A Natural Minor (Aeolian)</option>
-          <option value="dDorian">D Dorian Mode</option>
-          <option value="cMajorPent">C Major Pentatonic</option>
-          <option value="eMinor">E Natural Minor</option>
-          <option value="fLydian">F Lydian Mode</option>
-          <option value="cosmicPhrygian">D Phrygian Dominant</option>
-          <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+          <optgroup label="Minor Pentatonic (Foolproof)">
+            <option value="cMinorPent">C Minor Pentatonic</option>
+            <option value="dbMinorPent">C# / Db Minor Pentatonic</option>
+            <option value="dMinorPent">D Minor Pentatonic</option>
+            <option value="ebMinorPent">Eb Minor Pentatonic</option>
+            <option value="eMinorPent">E Minor Pentatonic</option>
+            <option value="fMinorPent">F Minor Pentatonic</option>
+            <option value="fsMinorPent">F# / Gb Minor Pentatonic</option>
+            <option value="gMinorPent">G Minor Pentatonic</option>
+            <option value="abMinorPent">Ab Minor Pentatonic</option>
+            <option value="aMinorPent">A Minor Pentatonic</option>
+            <option value="bbMinorPent">Bb Minor Pentatonic</option>
+            <option value="bMinorPent">B Minor Pentatonic</option>
+          </optgroup>
+          <optgroup label="Natural Minor (Cinematic)">
+            <option value="cNaturalMinor">C Natural Minor</option>
+            <option value="dbNaturalMinor">C# / Db Natural Minor</option>
+            <option value="dNaturalMinor">D Natural Minor</option>
+            <option value="ebNaturalMinor">Eb Natural Minor</option>
+            <option value="eMinor">E Natural Minor</option>
+            <option value="fNaturalMinor">F Natural Minor</option>
+            <option value="fsNaturalMinor">F# / Gb Natural Minor</option>
+            <option value="gNaturalMinor">G Natural Minor</option>
+            <option value="abNaturalMinor">Ab Natural Minor</option>
+            <option value="aMinor">A Natural Minor (Aeolian)</option>
+            <option value="bbNaturalMinor">Bb Natural Minor</option>
+            <option value="bNaturalMinor">B Natural Minor</option>
+          </optgroup>
+          <optgroup label="Major (Bright)">
+            <option value="cMajor">C Major</option>
+            <option value="cMajorPent">C Major Pentatonic</option>
+            <option value="dbMajor">C# / Db Major</option>
+            <option value="dMajor">D Major</option>
+            <option value="ebMajor">Eb Major</option>
+            <option value="eMajor">E Major</option>
+            <option value="fMajor">F Major</option>
+            <option value="fsMajor">F# / Gb Major</option>
+            <option value="gMajor">G Major</option>
+            <option value="abMajor">Ab Major</option>
+            <option value="aMajor">A Major</option>
+            <option value="bbMajor">Bb Major</option>
+            <option value="bMajor">B Major</option>
+          </optgroup>
+          <optgroup label="Modes &amp; Exotic">
+            <option value="dDorian">D Dorian Mode</option>
+            <option value="fLydian">F Lydian Mode</option>
+            <option value="cosmicPhrygian">D Phrygian Dominant</option>
+            <option value="wholeTone">Whole Tone (Cosmic Drift)</option>
+          </optgroup>
         </select>
       </div>
 

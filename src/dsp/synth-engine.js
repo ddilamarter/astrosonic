@@ -3790,7 +3790,11 @@ export class SynthEngine {
         const activeScaleKey = (config ? config.scale : 'gMinorPent');
         const tonicMidi = scaleRootMidi[activeScaleKey] || 60;
         const tonicFreq = 440 * Math.pow(2, (tonicMidi - 69) / 12);
-        const isMinorMode = (activeScaleKey === 'cMinorPent' || activeScaleKey === 'gMinorPent' || activeScaleKey === 'aMinor' || activeScaleKey === 'dDorian' || activeScaleKey === 'eMinor');
+        // Legacy 5 IDs keep their exact prior classification; newer keys are classified by interval (minor third 3, no major third 4).
+        const LEGACY_MINOR_SCALE_KEYS = ['cMinorPent', 'gMinorPent', 'aMinor', 'dDorian', 'eMinor'];
+        const activeIntervals = scalePitchClasses[activeScaleKey] || [];
+        const isMinorMode = LEGACY_MINOR_SCALE_KEYS.includes(activeScaleKey)
+            || (activeIntervals.includes(3) && !activeIntervals.includes(4));
         const modalThirdRatio = isMinorMode ? Math.pow(2, 3/12) : Math.pow(2, 4/12);
         const modalFifthRatio = Math.pow(2, 7/12);
 
@@ -5331,6 +5335,8 @@ export class SynthEngine {
             }
             this.activeAudioBuffer = null;
             this._pendingSeekSec = 0;
+            // Park the transport: the store-driven buffer rebuild must not restart voices mid-swap; restarted cold below.
+            this.isPlaying = false;
 
             // Apply the new preset. Bumping waveformVersion now invalidates the visualizer peak cache so it
             // paints the new track datapoints instantly; the PCM upgrade follows when regeneration completes.
@@ -5339,12 +5345,15 @@ export class SynthEngine {
             await this._settleRenders();
 
             // Restart the loop on the regenerated buffers, then fade back in to the preset's master volume.
+            // Cold restart from bar 0 (no stale loop phase or tails), unless the user stopped during the swap.
+            if (useAppStore.getState().isPlaying) this.start(useAppStore.getState().tracks);
             const now = this.audioCtx.currentTime;
-            if (this.isPlaying) this.start(useAppStore.getState().tracks);
             g.cancelScheduledValues(now);
             g.setValueAtTime(0, now);
             g.linearRampToValueAtTime(this.masterVolVal, now + IN_S);
         } finally {
+            // Recovery: a failed swap must never leave the transport silently parked while the store is playing.
+            if (!this.isPlaying && this.audioCtx && useAppStore.getState().isPlaying) this.start(useAppStore.getState().tracks);
             this._presetPreviewActive = false;
             this._presetTransitioning = false;
             this.waveformVersion++;

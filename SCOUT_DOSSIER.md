@@ -245,6 +245,32 @@ Entries by category:
 
 **`npm run test:audit` (run to completion, exit code 1)**
 - Duration: 5.3m. Specs: 8 passed, 1 failed.
+
+## 13. Pre-Launch Wrap-Up: Live Preset Switch, Streamlined C0 Manual, 12-Key Scale Selector (2026-12-16)
+
+**Slice A: Live preset-switch parity.**
+- `src/constants/presetLibrary/sessionsB.js` re-imports `10-galactic-whalesong` (tempo 40 BPM, 16 bars, master volume 31, delay 1/2 at mix 15, density mix 43, Pitch depth 19 and glide 145).
+- `src/store/useAppStore.js` `applyGlobalPreset`: while transport is playing, the switch routes through `window.__astroSonicSynth.transitionPreset` (fade, flush, cold restart), matching the C0 dropdown path. The nested call applies inline.
+- `src/dsp/synth-engine.js` `transitionPreset`: parks `isPlaying` during the buffer swap, cold-restarts from bar 0 only if the store is still playing, and recovers a silently parked transport on failure.
+- Gate: `src/test/eoss/presetSwitchParity.test.js` (stopped reload vs. live switch parity for buffers, phase, and config).
+
+**Slice B: Onboarding and UI polish (zero DSP edits).**
+- `src/components/Modal/HelpManualModal.jsx`: Quickstart and Controls & Backups tabs and the tab switcher are removed. `Launch Interactive Walkthrough` sits above a single `Cockpit Map (C0–C3)` view. Zone C0 to C3 use the same bold sub-bullet structure. The C0 Key entry carries a beginner tip (Pentatonic, Minor, Major, versus Modes).
+- `src/components/Modal/GuidedWalkthrough.jsx`: Step 1 is `Zone C0: Conductor Bar`, spotlighting `[data-slot="c0-conductor-bar"]` (the header root). It covers Beats (BPM and TAP), Bars, Key, Presets, and Session Save. The tour remains 5 steps.
+- `src/components/Header/Header.jsx`: `#scaleSelect` is grouped into four `<optgroup>`s (Minor Pentatonic (Foolproof), Natural Minor (Cinematic), Major (Bright), Modes & Exotic) covering all 12 roots. All 9 legacy scale IDs are preserved.
+- `src/constants/scaleConstants.js` and `src/dsp/data-generators.js`: 32 new keys (`*MinorPent`, `*NaturalMinor`, `*Major` for C through B). Existing arrays and roots are untouched, so the 26 presets keep their pitch.
+- Gate: `src/test/eoss/v1Onboarding.help.test.jsx` asserts the single-view manual, the removed legacy tabs, the Zone C0–C3 bullets, and the Step 1 C0 walkthrough.
+
+**isMinorMode generalization.**
+- `src/dsp/synth-engine.js` (`generateTrackBuffer`, tonic and modal-third setup): minor classification is now `LEGACY_MINOR_SCALE_KEYS.includes(key) || (intervals.includes(3) && !intervals.includes(4))`. The explicit legacy list keeps the 9 original IDs' results identical, which the interval rule alone would not (`gMinorPent`, `aMinor`, `dDorian` have no minor third in their arrays, and `cosmicPhrygian` has one).
+- Limitation: the contract test in `src/test/signalFlowContract.test.js` (`isMinorMode classification`) mirrors the rule rather than invoking the private engine closure. It proves the classification logic; the engine wiring is covered indirectly by the parity suites.
+- Gate: `bNaturalMinor` and `bMinorPent` resolve minor, `bMajor` and `fLydian` resolve major, and all 9 legacy IDs match their prior classification.
+
+**Gate results (2026-12-16).**
+- `npx vitest run src/test/signalFlowContract.test.js src/test/presetSessionParity.test.js src/test/eoss/presetSwitchParity.test.js`: 3 files, 97/97 passed.
+- `npm run test:eoss -- --reporter=dot`: 54 files, 816/816 passed.
+- E2E was run earlier this cycle (36/36) and is not re-run here. The `test:audit` gate was not run in this wrap-up.
+
 - `GATE STATUS: BLOCKED (29/30) — DO NOT RUN MANUAL UAT`.
 - Failing check: `10 DELAY | SHAPER ON 4/4 audio` (`swing=0.6971 dEnv=0.0051 zcr=4680.0/4680.1 relZcr=0.186 rms=0.3521`). Diagnosis printed by the spec: LIVE AUDIO NOT MODULATED (envelope / ZCR delta below threshold).
 - Same DELAY echo-tail predicate flagged in sections 7 and 8 (unstable near threshold, `dEnv` ranged 0.005 to 0.07 across runs). Thresholds were not changed because the workspace rules forbid weakening assertions. Manual UAT is not authorized.

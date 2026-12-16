@@ -494,6 +494,13 @@ export const useAppStore = create(persist((set, get) => ({
   globalPresetKey: DEFAULT_GLOBAL_PRESET_KEY,
   userGlobalPresets: readUserGlobalPresets(),
   applyGlobalPreset: (presetKey) => {
+    // Live switch: while the transport runs, route through the engine's fade -> flush -> cold restart path
+    // (identical to the C0 dropdown). The nested call from transitionPreset sees _presetTransitioning and applies inline.
+    const liveEngine = typeof window !== 'undefined' ? window.__astroSonicSynth : null;
+    if (get().isPlaying && liveEngine && typeof liveEngine.transitionPreset === 'function' && !liveEngine._presetTransitioning) {
+      liveEngine.transitionPreset(() => get().applyGlobalPreset(presetKey));
+      return;
+    }
     const user = readUserGlobalPresets();
     const preset = FACTORY_GLOBAL_PRESETS[presetKey] || user[presetKey];
     if (!preset || !Array.isArray(preset.tracks) || preset.tracks.length === 0) return;

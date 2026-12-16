@@ -24,21 +24,31 @@ describe('v1 Onboarding Pt2: Help & Field Manual modal', () => {
     useAppStore.setState({ activeModal: null, walkthroughStep: 0 });
   });
 
-  it('renders the Launch Interactive Walkthrough CTA and three tabs', () => {
-    render(<HelpManualModal onClose={() => {}} />);
+  it('renders the Launch Interactive Walkthrough CTA above a single Cockpit Map view', () => {
+    const { container } = render(<HelpManualModal onClose={() => {}} />);
     expect(screen.getByText('Launch Interactive Walkthrough')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Quickstart & Recipes' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Cockpit Map (C0–C3)' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Controls & Backups' })).toBeTruthy();
+    expect(screen.getByText('Cockpit Map (C0–C3)')).toBeTruthy();
+    expect(container.querySelector('[data-slot="help-cockpit-map"]')).toBeTruthy();
   });
 
-  it('switches tabs and shows the matching guide content', () => {
+  it('removes the legacy tabs and the tab switcher', () => {
     const { container } = render(<HelpManualModal onClose={() => {}} />);
-    expect(container.querySelector('[data-slot="help-tab-quickstart"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Cockpit Map (C0–C3)' }));
-    expect(container.querySelector('[data-slot="help-tab-cockpit"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Controls & Backups' }));
-    expect(container.querySelector('[data-slot="help-tab-controls"]')).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Quickstart & Recipes' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Controls & Backups' })).toBeNull();
+    expect(container.querySelector('[data-slot="help-tab-quickstart"]')).toBeNull();
+    expect(container.querySelector('[data-slot="help-tab-controls"]')).toBeNull();
+    expect(container.querySelector('[data-slot="eoss-control-manifest"]')).toBeNull();
+  });
+
+  it('expands Zone C0–C3 with the structured bold sub-bullets', () => {
+    render(<HelpManualModal onClose={() => {}} />);
+    for (const zone of ['Zone C0: Conductor Bar', 'Zone C1: Observatory & Track Manager', 'Zone C2: Channel Inspector & Rule The Cosmos', 'Zone C3: Master Bus & Export']) {
+      expect(screen.getByText(zone)).toBeTruthy();
+    }
+    for (const bullet of ['Beats (BPM & TAP):', 'Bars (1/2–16 Bars):', 'Key:', 'Global Scope:', 'Observatory (24 Sets):', 'User Vault & Data Set Conditioning:', 'Track Manager (Up to 4 Tracks):', 'Track Strips (VOL, PAN, TILT & M/S):', 'Phrase Visualizer (TRACK | MASTER):', 'Rack Mode ([ FX ACTIVE ] / [ RAW ]):', 'Amalgamation Lab (CV Matrix):', '7 Modular Processors (Pitch, Filter, Overdrive, Rhythm, Delay, Reverb, Stereo Field + Sound Shapers):', 'Bus Meter (OUT L/R + GR):', 'Master COMP & 4-Band EQ:', 'Spatial (Width & Mono-Maker) & Limiter:', 'Export & Render (.wav, .mid, Auto-bundle Manifest):']) {
+      expect(screen.getByText(bullet)).toBeTruthy();
+    }
   });
 
   it('Launch Walkthrough closes Help and starts step 1', () => {
@@ -52,6 +62,15 @@ describe('v1 Onboarding Pt2: Help & Field Manual modal', () => {
 });
 
 describe('v1 Onboarding Pt2: 5-step spotlight walkthrough', () => {
+  it('Step 1 spotlights Zone C0: Conductor Bar with all five C0 items', () => {
+    const step1 = WALKTHROUGH_STEPS[0];
+    expect(step1.title).toBe('Zone C0: Conductor Bar');
+    expect(step1.slot).toBe('c0-conductor-bar');
+    for (const term of ['Beats', 'BPM', 'TAP', 'Bars', 'Key', 'Presets', 'Session Save']) {
+      expect(step1.tip).toContain(term);
+    }
+  });
+
   beforeEach(() => {
     useAppStore.setState({ walkthroughStep: 1 });
   });
