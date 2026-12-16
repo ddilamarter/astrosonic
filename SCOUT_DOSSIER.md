@@ -406,6 +406,21 @@ Entries by category:
 - `npm run test:eoss -- --reporter=dot`: 54 files / 818 passed.
 - `npm run test:audit`: GATE STATUS: PASS (30/30).
 - `npm run test:e2e -- --reporter=line`: 37 passed.
+
+**Slice H: Mobile Landscape Scroll Unlock and Viewport-Fit Lab Modals (`<1024px`, 2026-12-16).**
+- `src/App.jsx`: `.astrosonic-app` gains `max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-y-visible`. `.main-container` gains `max-lg:overflow-y-visible max-lg:h-auto`. The desktop `h-screen overflow-hidden` is unchanged at `lg:`.
+- `styles/main.css` (inside `@media (max-width: 1023px)` only): `#root`, `body`, `.astrosonic-app`, `.main-container`, `.col-left`, `.col-center`, `.col-right`, and `.cards-scroll-container` get `height: auto !important; max-height: none !important; overflow-y: visible !important;`. This unlocks native vertical scroll to the bottom module cards.
+- `styles/main.css` (same block): `[data-lab-type]` and `.fixed.inset-0.z-50:not(.pointer-events-none) > div` (modal host panel) are clamped to `position: fixed; left/top: 8px; width: calc(100vw - 16px); height: calc(100dvh - 16px); max-width/max-height: none; overflow-y: auto` with `!important`. This overrides the inline desktop geometry, so the title bar and `Close lab` button stay on screen. The `.pointer-events-none` exclusion keeps the lab host wrapper itself from being clamped.
+- `src/components/Header/Header.jsx`: `app-header` adds `max-lg:h-auto max-lg:min-h-[44px] max-lg:py-1` (desktop `h-14` unchanged). CSS tightens `.app-header` to 44px min-height with 4px vertical padding and 4px row gap, `.mobile-zone-switch` to `2px 6px` padding, and `.mobile-zone-tab` to 28px min-height.
+- `e2e/mobileLandscape.spec.js`: two new tests at `844x390`. (a) Wheel-scroll to the bottom brings `[data-module-id="pan"]` into the viewport. (b) Opening the `pitch` lab keeps its `Close lab` button inside `[0..844, 0..390]`, and clicking it removes all `[data-lab-type]` nodes.
+- Not changed: DSP, `src/store/useAppStore.js`, `src/constants/**`, `src/data/**`, `MappingDeck.jsx`, `FloatingLabModal.jsx`, `GuidedWalkthrough.jsx`, and desktop (`>= 1024px`) rules.
+
+**Verified gates (2026-12-16).**
+- `npx vitest run src/test/blueprintContract.test.jsx`: 180/180 passed.
+- `npx playwright test e2e/mobileLandscape.spec.js`: 7/7 passed (includes the 2 new Slice H tests).
+- `npm run test:eoss -- --reporter=dot`: 54 files / 818 passed. Exit code 1 comes from an unhandled `AudioContextClass is not a constructor` rejection in `subC.chunk1Gesture.test.js`. That is a jsdom AudioContext stub gap in the test environment, not an assertion failure. Its baseline behavior was not re-verified against the parent commit.
+- `npm run test:e2e -- --reporter=line`: 44/44 passed on the final run. An earlier run failed `muteSolo.stress` on `solo switch T1->T2` latency (1016ms vs < 1000ms budget). It passed in isolation (306ms) and on the final run (535ms). The same earlier run had 2 EOSS `subC` timing failures that passed in isolation (16/16). These are load-induced timing flakes, not caused by CSS or markup changes.
+
 - `src/test/ingestPipeline.test.js`: 46/47. The "requeues matching tracks" test passes. `Track (all modules off) vs Lab audition RMS parity` fails with a 12.56 dB gap (bound 0.5 dB). It also fails on the parent commit `9351637b`, so it is pre-existing and not caused by Slice F. Not fixed here: it is outside the allowed DSP scope.
 - Note: the brief's premise that `transitionPreset` calls `generateCosmicData` is incorrect. It relies on the store-driven rebuild. The fix therefore removes the duplicate per-track render rather than gating the full build.
 

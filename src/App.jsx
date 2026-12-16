@@ -80,7 +80,7 @@ export function App() {
   }, [triggerBufferUpdate]);
 
   return (
-    <div className="astrosonic-app h-screen flex flex-col overflow-hidden bg-space-darkest text-space-text">
+    <div className="astrosonic-app h-screen max-lg:h-auto max-lg:min-h-dvh flex flex-col overflow-hidden max-lg:overflow-y-visible bg-space-darkest text-space-text">
       {/* 1. Header (Logo, Link, Theme, Profile) */}
       <Header triggerBufferUpdate={triggerBufferUpdate} />
 
@@ -111,7 +111,7 @@ export function App() {
       )}
 
       {/* 2. Three-Column Workspace */}
-      <div className="main-container w-full flex-1 flex overflow-hidden min-h-0" data-mobile-zone={mobileZone}>
+      <div className="main-container w-full flex-1 flex overflow-hidden max-lg:overflow-y-visible max-lg:h-auto min-h-0" data-mobile-zone={mobileZone}>
         {/* Column 1: Celestial Library + Track Manager */}
         <div className="col-left flex flex-col h-full min-h-0 bg-space-dark border-r border-space-border overflow-hidden">
           <DatasetLibrary />

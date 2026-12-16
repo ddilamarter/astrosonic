@@ -1388,6 +1388,50 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
     .mobile-track-pill [data-slot="c2-mobile-track-mute"][aria-pressed="true"] {
         color: #fbbf24;
     }
+    /* Slice H: unlock native vertical scrolling so all module cards and columns reach the bottom. */
+    #root,
+    body,
+    .astrosonic-app,
+    .main-container,
+    .col-left,
+    .col-center,
+    .col-right,
+    .cards-scroll-container {
+        height: auto !important;
+        max-height: none !important;
+        overflow-y: visible !important;
+    }
+
+    /* Slice H: slimmer mobile top chrome (C0 header + zone switcher). */
+    .app-header {
+        min-height: 44px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        row-gap: 4px;
+    }
+    .mobile-zone-switch {
+        padding: 2px 6px;
+    }
+    .mobile-zone-tab {
+        min-height: 28px;
+    }
+    /* Slice H: floating labs and modal panels fit inside an 8px inset on phones. */
+    [data-lab-type],
+    .fixed.inset-0.z-50:not(.pointer-events-none) > div {
+        position: fixed !important;
+        left: 8px !important;
+        top: 8px !important;
+        right: auto !important;
+        bottom: auto !important;
+        width: calc(100vw - 16px) !important;
+        height: calc(100dvh - 16px) !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        max-width: none !important;
+        max-height: none !important;
+        overflow-y: auto !important;
+    }
+
 }
 
 .portrait-nudge {
