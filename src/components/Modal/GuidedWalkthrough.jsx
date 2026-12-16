@@ -11,9 +11,10 @@ export const WALKTHROUGH_STEPS = Object.freeze([
   { slot: 'loopLengthSelect', title: 'C0 · Bars (Loop Length)', tip: 'Set the global loop length from 1/2 bar up to 16 bars. Bars never change tempo or scale.' },
   { slot: 'c0-preset-select', title: 'C0 · Presets (Load & Save)', tip: 'Load a curated session from the PRESET menu. Save Preset stores your current setup under a new name.' },
   { slot: 'saveSessionBtn', title: 'C0 · Session Save (Open & Save)', tip: 'Open an .astrosonic session file to restore a whole setup, or Save to store your current setup as one.' },
-  { slot: 'launcher-observatory', title: 'Zone C1: Observatory & Track Manager', tip: 'Open the Observatory to pick a real astronomical dataset for the active track. Track Manager holds up to 4 tracks with VOL, PAN, TILT and M/S strips.' },
-  { slot: 'c2-module-strip', module: 'pitch', title: 'Zone C2: Channel Inspector & Rule The Cosmos', tip: 'Open a module such as PITCH and engage [ SHAPER ON ]. [ RAW ] bypasses every insert module for an instant A/B against the source.' },
-  { slot: 'c3-master-rack', title: 'Zone C3: Master Bus & Export', tip: 'Shape the final mix with COMP / EQ / Limiter and Spatial, then export via the export dock (.wav, .mid, manifest).' },
+  { slot: 'launcher-observatory', title: 'Observatory', tip: 'Open the Observatory to pick a real astronomical dataset for the active track.' },
+  { slot: 'c2-module-strip', module: 'pitch', title: 'Pitch Module', tip: 'Open PITCH, then engage [ SHAPER ON ] and try FREE WAVE versus 1/4.' },
+  { slot: 'c2-master-bypass', title: 'Master FX Bypass', tip: 'RAW bypasses every Rule The Cosmos insert module for an instant A/B against the source.' },
+  { slot: 'c3-master-rack', title: 'Master Rack & Export', tip: 'Shape the final mix with COMP / EQ / Limiter, then export via the c3 export dock.' },
 ]);
 
 const findTarget = ({ slot, module }) => {

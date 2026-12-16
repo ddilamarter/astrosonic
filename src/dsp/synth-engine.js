@@ -3587,9 +3587,14 @@ export class SynthEngine {
         const primaryIdx = Math.max(0, list.findIndex((t) => t.id === primaryId));
         const liveOpts = { skipReverb: true };
         const primaryFresh = list.length > 0 ? await this.generateTrackBuffer(list[primaryIdx], globalConfig, liveOpts) : null;
-        const backgroundFresh = await Promise.all(
-            list.map((t, idx) => (idx === primaryIdx ? null : this.generateTrackBuffer(t, globalConfig, liveOpts)))
-        );
+        // Background tracks render one at a time, yielding a macrotask before each render so multi-track
+        // presets (16 bars @ 40 BPM) never hold the UI thread for the full batch.
+        const backgroundFresh = [];
+        for (let idx = 0; idx < list.length; idx++) {
+            if (idx === primaryIdx) { backgroundFresh.push(null); continue; }
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            backgroundFresh.push(await this.generateTrackBuffer(list[idx], globalConfig, liveOpts));
+        }
         const results = backgroundFresh.map((b, idx) => (idx === primaryIdx ? primaryFresh : b));
 
 
@@ -5289,12 +5294,13 @@ export class SynthEngine {
     /* === [MODULE: SILENT TRANSPORT SCRUB] START === */
 
     /**
-     * Leak-free preset swap. While playing: 45 ms master fade-out, stop every voice source and flush
+     * Leak-free preset swap. While playing: 20 ms gain ramp to zero (25 ms wait), stop every voice source and flush
      * delay / reverb tails, commit the new preset via `apply()`, wait for the new buffers to render,
      * then 60 ms master fade-in to the preset's masterVolume. When stopped, applies immediately.
      */
     async transitionPreset(apply) {
-        const OUT_S = 0.045;
+        const OUT_S = 0.020;
+        const OUT_WAIT_MS = 25;
         const IN_S = 0.06;
         const gate = this.audioCtx && this.masterGainNode;
         if (!gate || !this.isPlaying) {
@@ -5321,7 +5327,7 @@ export class SynthEngine {
             g.cancelScheduledValues(t0);
             g.setValueAtTime(g.value, t0);
             g.linearRampToValueAtTime(0, t0 + OUT_S);
-            await new Promise((resolve) => setTimeout(resolve, OUT_S * 1000 + 2));
+            await new Promise((resolve) => setTimeout(resolve, OUT_WAIT_MS));
 
             // Flush: silence every stale source, stop CV timers and zero the delay / reverb wet paths so the
             // previous preset's echo and reverb tails die with the fade-out (no node teardown: graph stays wired).

@@ -253,7 +253,8 @@ export function useSynthEngine() {
         const liveTracks = state.tracks && state.tracks.length > 0 ? state.tracks : state.currentDataType;
         await synth.generateCosmicData(liveTracks, config);
 
-        if (synth.isPlaying) {
+        // transitionPreset owns the cold restart once its swap settles; a late-firing rebuild must not restart again.
+        if (synth.isPlaying && !synth._presetTransitioning) {
           synth.start(Array.isArray(liveTracks) ? liveTracks : undefined);
         }
       } finally {
@@ -328,7 +329,7 @@ export function useSynthEngine() {
       Promise.all(targets.map((t) => synth.regenerateTrackBuffer(t, config)))
         .then(() => {
           // Read live store state: mute / solo may have changed while the render was in flight
-          if (!disposed && synth.isPlaying && !skipRestart) synth.start(useAppStore.getState().tracks);
+          if (!disposed && synth.isPlaying && !skipRestart && !synth._presetTransitioning) synth.start(useAppStore.getState().tracks);
         })
         .finally(() => {
           isUpdatingRef.current = false;

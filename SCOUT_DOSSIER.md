@@ -349,3 +349,24 @@ Entries by category:
 - `src/components/Modal/GuidedWalkthrough.jsx`: the C0 step is split into 5 spotlights (`tempoInput`, `scaleSelect`, `loopLengthSelect`, `c0-preset-select`, `saveSessionBtn`), followed by Zone C1, C2 and C3. The tour is now 8 steps.
 - `src/dsp/synth-engine.js` `transitionPreset`: one `requestAnimationFrame` yield (`setTimeout` fallback) runs after the store commit and before `_settleRenders()`, so the dropdown closes and the new title paints before the PCM rebuild. Fade, flush, `isMinorMode`, Tilt, RAW and reverb logic are unchanged.
 - Gates: targeted vitest set 4 files / 107 passed; `npm run test:eoss` 54 files / 817 passed; `npm run test:e2e` 36 / 36 passed; `npm run test:audit` GATE STATUS: PASS (30/30).
+
+## 14. Slice D — Full 9-Step C0-C3 Walkthrough & Fast Non-Blocking Preset Switching (2026-12-16)
+
+**Walkthrough (`src/components/Modal/GuidedWalkthrough.jsx`).** The tour has 9 steps covering every area. Steps 1-5 are the individual C0 spotlights (`tempoInput`, `scaleSelect`, `loopLengthSelect`, `c0-preset-select`, `saveSessionBtn`). Steps 6-9 are C1 `launcher-observatory`, C2 `c2-module-strip` (pitch), C2 `c2-master-bypass` (Master FX Bypass, restored from `HEAD~1`), and C3 `c3-master-rack`. All targets exist in the live UI.
+
+**Preset switching (`src/dsp/synth-engine.js`, `src/hooks/useSynthEngine.js`).**
+- `transitionPreset`: fade-out ramp is 20 ms and the wait before the flush is 25 ms (was 45 ms + 2 ms). The `isMinorMode`, Tilt, RAW, reverb, and dry/wet invariants are unchanged.
+- `_generateCosmicDataInner`: background tracks render sequentially with a `setTimeout(0)` yield before each track, instead of one `Promise.all` batch, so long multi-track presets do not block the UI thread.
+- `useSynthEngine.js`: both rebuild-path `synth.start()` calls are skipped while `synth._presetTransitioning` is true, so `transitionPreset` alone owns the cold restart. The rebuild still runs, since it is the only synthesis of the new preset.
+
+**Tests.** `src/test/eoss/v1Onboarding.help.test.jsx` asserts 9 steps, the C0 → C1 → C2 → C3 order, and the `1 / 9` / `9 / 9` counters. `e2e/v1Onboarding.header.spec.js` asserts `1 / 9` and `2 / 9`. No other E2E spec hardcodes a walkthrough step count.
+
+**Verified gates (2026-12-16).**
+- Targeted vitest (`v1Onboarding.help`, `presetSwitchParity`, `presetSessionParity`, `signalFlowContract`): 4 files, 108/108 passed.
+- `npm run test:eoss -- --reporter=dot`: 54 files, 818/818 passed.
+- `npm run test:e2e -- --reporter=line`: 36/36 passed.
+- `npm run test:audit`: **GATE STATUS: PASS (30/30)**, 9/9 specs, exit 0.
+
+**Flake notes.** Two earlier audit runs were not clean. The first had one `08 PAN MID WIDEN` failure (`narrow < wide` stereo swing, 0.589 vs 0.581) that passed on isolated rerun. The second failed with `ERR_CONNECTION_REFUSED` because a prior run still held port 3000. The final run was clean. The `MID WIDEN` assertion is threshold-sensitive and worth watching.
+
+**Scope.** Edited `GuidedWalkthrough.jsx`, `synth-engine.js`, `useSynthEngine.js`, `v1Onboarding.help.test.jsx`, `e2e/v1Onboarding.header.spec.js` (step-count assertions only), and this dossier. Protected sets (`src/constants/presetLibrary/**`, `factoryPresets.js`, `scaleConstants.js`, `telemetryRegistry.json`, `useAppStore.js`) are untouched.
