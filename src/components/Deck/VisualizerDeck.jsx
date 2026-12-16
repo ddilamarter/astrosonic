@@ -41,6 +41,9 @@ export function VisualizerDeck({ synth }) {
     return t?.color || '#00e5ff';
   });
 
+  const tracks = useAppStore((s) => s.tracks);
+  const setSelectedTrackId = useAppStore((s) => s.setSelectedTrackId);
+  const updateTrackMixer = useAppStore((s) => s.updateTrackMixer);
   const bpm = useAppStore((s) => s.bpm);
   const totalBars = useAppStore((s) => s.totalBars);
   const rackBypassed = useAppStore((s) => s.rackBypassed);
@@ -162,6 +165,35 @@ export function VisualizerDeck({ synth }) {
   };
 
   return (
+    <>
+    <div className="mobile-track-pills lg:hidden" data-slot="c2-mobile-track-strip">
+      {(tracks || []).map((track, i) => {
+        const isSel = track.id === selectedTrackId;
+        const isMuted = Boolean(track.mixer?.mute ?? track.mute ?? false);
+        return (
+          <span key={track.id} className="mobile-track-pill">
+            <button
+              type="button"
+              data-slot="c2-mobile-track-pill"
+              data-track-id={track.id}
+              aria-pressed={isSel}
+              onClick={() => setSelectedTrackId(track.id)}
+            >
+              TRK {i + 1}
+            </button>
+            <button
+              type="button"
+              data-slot="c2-mobile-track-mute"
+              aria-pressed={isMuted}
+              aria-label={`Mute TRK ${i + 1}`}
+              onClick={() => updateTrackMixer(track.id, 'mute', !isMuted)}
+            >
+              M
+            </button>
+          </span>
+        );
+      })}
+    </div>
     <div data-slot="c2-visualizer" className="cyber-panel col-inspector visualizer-deck flex-shrink-0 h-[160px] overflow-hidden" style={{ height: '160px', minHeight: '160px', maxHeight: '160px' }}>
       <div className="deck-top-row">
         <div className="deck-title-group min-w-0 flex-1 flex items-center gap-2">
@@ -273,5 +305,6 @@ export function VisualizerDeck({ synth }) {
         />
       </div>
     </div>
+    </>
   );
 }

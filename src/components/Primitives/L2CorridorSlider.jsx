@@ -166,7 +166,7 @@ export function L2CorridorSlider({
       <div
         ref={trackRef}
         className="relative h-6"
-        style={{ width: '100%' }}
+        style={{ width: '100%', touchAction: 'none' }}
         data-slot={sl.track}
         onPointerDown={(e) => { raiseNearestHandle(e); if (gestureKey) beginPointerParamGesture(gestureKey); }}
         onKeyDown={gestureKey ? () => settleParamGesture(gestureKey) : undefined}

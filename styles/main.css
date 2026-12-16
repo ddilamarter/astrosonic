@@ -1266,3 +1266,154 @@ body[data-theme="monolith"] .play-btn { color: #fff; }
   font-weight: 700;
 }
 
+
+/* ============================================================
+   Slice G: Mobile Landscape Pocket-Synth Mode (<1024px only).
+   Desktop (>=1024px) rules above are unchanged.
+   ============================================================ */
+@media (max-width: 1023px) {
+    body {
+        height: auto;
+        min-height: 100dvh;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+    #root {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+    .astrosonic-app {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+    .app-header {
+        height: auto;
+        min-height: 56px;
+        flex-wrap: wrap;
+        row-gap: 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+    }
+    .main-container {
+        flex: 1 0 auto;
+        overflow: visible;
+        min-height: 0;
+    }
+    .main-container > .col-left,
+    .main-container > .col-right {
+        width: 100%;
+        max-width: 100%;
+        height: auto;
+        min-height: 0;
+    }
+    .main-container > .col-center {
+        flex: 1 0 auto;
+        height: auto;
+        min-height: 0;
+        overflow: visible;
+    }
+    .main-container[data-mobile-zone="c1"] > .col-center,
+    .main-container[data-mobile-zone="c1"] > .col-right,
+    .main-container[data-mobile-zone="c2"] > .col-left,
+    .main-container[data-mobile-zone="c2"] > .col-right,
+    .main-container[data-mobile-zone="c3"] > .col-left,
+    .main-container[data-mobile-zone="c3"] > .col-center {
+        display: none !important;
+    }
+    [data-slot="c2-visualizer"] {
+        height: 112px !important;
+        min-height: 112px !important;
+        max-height: 112px !important;
+    }
+    [data-lab-type] {
+        max-width: calc(100vw - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
+    }
+    .mobile-zone-switch {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px 8px;
+        background: rgba(0, 0, 0, 0.5);
+        border-bottom: 1px solid var(--border);
+    }
+    .mobile-zone-tab {
+        min-height: 32px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--panel-bg);
+        color: var(--text-muted);
+        cursor: pointer;
+    }
+    .mobile-zone-tab.is-active {
+        color: var(--accent);
+        border-color: var(--accent);
+    }
+    .mobile-track-pills {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 0 2px;
+    }
+    .mobile-track-pill {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        overflow: hidden;
+        flex-shrink: 0;
+    }
+    .mobile-track-pill button {
+        min-height: 28px;
+        padding: 3px 8px;
+        border: 0;
+        background: var(--bg-color);
+        color: var(--text-muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.7rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .mobile-track-pill button[aria-pressed="true"] {
+        color: var(--accent);
+        background: rgba(255, 255, 255, 0.06);
+    }
+    .mobile-track-pill [data-slot="c2-mobile-track-mute"][aria-pressed="true"] {
+        color: #fbbf24;
+    }
+}
+
+.portrait-nudge {
+    display: none;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+    .portrait-nudge {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        background: rgba(0, 0, 0, 0.6);
+        border-bottom: 1px solid var(--border);
+        font-size: 0.72rem;
+        color: var(--text-main);
+    }
+    .portrait-nudge button {
+        min-width: 32px;
+        min-height: 32px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--panel-bg);
+        color: var(--text-main);
+        cursor: pointer;
+    }
+}
+

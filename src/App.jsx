@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Header } from './components/Header/Header.jsx';
 import { DatasetLibrary } from './components/Library/DatasetLibrary.jsx';
 import { VisualizerDeck } from './components/Deck/VisualizerDeck.jsx';
@@ -27,6 +27,14 @@ const isSpaceIgnoredTarget = (target) => {
 export function App() {
   const { synth, irEngine, exportMidi, exportWav, triggerBufferUpdate } = useSynthEngine();
   const walkthroughActive = useAppStore((s) => s.walkthroughStep > 0);
+  // Mobile landscape (<1024px) active zone. CSS hides the inactive columns; all columns stay mounted.
+  const [mobileZone, setMobileZone] = useState('c2');
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const MOBILE_ZONES = [
+    { id: 'c1', label: 'C1: TRACKS' },
+    { id: 'c2', label: 'C2: DECK & FX' },
+    { id: 'c3', label: 'C3: MASTER' },
+  ];
 
   // Global Spacebar transport toggle (Play/Stop)
   useEffect(() => {
@@ -76,8 +84,34 @@ export function App() {
       {/* 1. Header (Logo, Link, Theme, Profile) */}
       <Header triggerBufferUpdate={triggerBufferUpdate} />
 
+      {/* 1b. Mobile zone switcher (<1024px only) */}
+      <div className="mobile-zone-switch lg:hidden" data-slot="mobile-zone-switch" role="tablist" aria-label="Workspace zone">
+        {MOBILE_ZONES.map((z) => (
+          <button
+            key={z.id}
+            type="button"
+            role="tab"
+            data-slot="mobile-zone-tab"
+            data-zone={z.id}
+            aria-selected={mobileZone === z.id}
+            className={`mobile-zone-tab${mobileZone === z.id ? ' is-active' : ''}`}
+            onClick={() => setMobileZone(z.id)}
+          >
+            [ {z.label} ]
+          </button>
+        ))}
+      </div>
+
+      {/* Portrait nudge (<768px portrait only; CSS-gated, dismissible) */}
+      {!nudgeDismissed && (
+        <div className="portrait-nudge" data-slot="mobile-portrait-nudge" role="status">
+          <span>Rotate to landscape for the full pocket-synth layout.</span>
+          <button type="button" data-slot="mobile-portrait-nudge-dismiss" aria-label="Dismiss orientation hint" onClick={() => setNudgeDismissed(true)}>✕</button>
+        </div>
+      )}
+
       {/* 2. Three-Column Workspace */}
-      <div className="main-container w-full flex-1 flex overflow-hidden min-h-0">
+      <div className="main-container w-full flex-1 flex overflow-hidden min-h-0" data-mobile-zone={mobileZone}>
         {/* Column 1: Celestial Library + Track Manager */}
         <div className="col-left flex flex-col h-full min-h-0 bg-space-dark border-r border-space-border overflow-hidden">
           <DatasetLibrary />

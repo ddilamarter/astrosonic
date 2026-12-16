@@ -409,3 +409,19 @@ Entries by category:
 - `src/test/ingestPipeline.test.js`: 46/47. The "requeues matching tracks" test passes. `Track (all modules off) vs Lab audition RMS parity` fails with a 12.56 dB gap (bound 0.5 dB). It also fails on the parent commit `9351637b`, so it is pre-existing and not caused by Slice F. Not fixed here: it is outside the allowed DSP scope.
 - Note: the brief's premise that `transitionPreset` calls `generateCosmicData` is incorrect. It relies on the store-driven rebuild. The fix therefore removes the duplicate per-track render rather than gating the full build.
 
+
+**Slice G: Mobile Landscape Pocket-Synth Mode (`<1024px`, 2026-12-16).**
+- `src/App.jsx`: `mobileZone` state (default `c2`) and a `lg:hidden` zone switcher (`C1: TRACKS` / `C2: DECK & FX` / `C3: MASTER`). `.main-container` carries `data-mobile-zone`. A dismissible portrait nudge renders with `.portrait-nudge`, which CSS shows only at `max-width: 767px` in portrait. All columns stay mounted.
+- `src/components/Deck/VisualizerDeck.jsx`: `lg:hidden` track pill strip (`TRK N` select and `M` mute) above the visualizer. New slots: `c2-mobile-track-strip`, `c2-mobile-track-pill`, `c2-mobile-track-mute`. Uses `setSelectedTrackId` and `updateTrackMixer`.
+- `src/components/Primitives/L2CorridorSlider.jsx`: `touchAction: 'none'` on the track wrapper. The path in the brief (`src/components/L2/`) does not exist.
+- `styles/main.css`: new `@media (max-width: 1023px)` block appended after the desktop rules. It unlocks `body`, `#root`, `.astrosonic-app`, and `.main-container` for vertical scroll, switches the columns to full width and hides inactive zones with `display: none !important`, sets `[data-slot="c2-visualizer"]` to 112px, and clamps `[data-lab-type]` to the viewport. Header wraps (`flex-wrap: wrap`). Desktop rules are untouched.
+- Not changed: DSP, the store, `FloatingLabModal.jsx`, `MappingDeck.jsx`, `GuidedWalkthrough.jsx`, `src/constants/**`, `src/data/**`.
+- Deviation: the brief asked for C0 to split into two explicit rows. It wraps naturally via `flex-wrap` instead, which avoids restructuring the protected header markup.
+- New spec: `e2e/mobileLandscape.spec.js` at 844×390 (5 tests: no horizontal overflow, C2 default, Play toggles, C1/C2/C3 zone tabs, TRK pill switches track).
+
+**Verified gates (2026-12-16).**
+- `npx vitest run src/test/blueprintContract.test.jsx`: 180/180 passed.
+- `npm run test:eoss -- --reporter=dot`: 54 files / 818 passed.
+- `npm run test:e2e -- --reporter=line`: 42/42 passed (includes the 5 new mobile tests).
+- `npm run test:audit`: GATE STATUS: PASS (30/30), 9/9 specs. The first run hit a port 3000 conflict from a leftover process; the rerun was clean.
+
